@@ -6412,7 +6412,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "clap",
  "eframe",
@@ -6439,7 +6439,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-app"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -6467,7 +6467,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-appearance"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "egui",
  "fastframe-emoji",
@@ -6483,7 +6483,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-backend"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "egui",
@@ -6504,7 +6504,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-cast"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "egui",
  "if-addrs",
@@ -6523,7 +6523,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "jiff",
  "serde",
@@ -6532,7 +6532,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-desktop"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "directories",
  "egui",
@@ -6550,7 +6550,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-i18n"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "fastframe-i18n",
  "serde",
@@ -6559,7 +6559,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-logic"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "jiff",
  "youtfast-core",
@@ -6569,7 +6569,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-mpv"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "eframe",
  "egui",
@@ -6579,7 +6579,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-storage"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "apple-native-keyring-store",
@@ -6606,7 +6606,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-ui"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "egui",
  "fastframe-scroll",
@@ -6626,7 +6626,7 @@ dependencies = [
 
 [[package]]
 name = "youtfast-youtube"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "base64 0.23.1",
  "egui",

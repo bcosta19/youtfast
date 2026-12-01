@@ -8,6 +8,8 @@ are the distribution record.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-01
+
 ### Added
 
 - **Device sync** marks each local address with a VPN or local network icon, hides known container and VM bridges, and lets you copy any displayed address with a click.
@@ -21,6 +23,10 @@ are the distribution record.
 ### Fixed
 
 - Pause new YouTube requests after rate limits or bot checks instead of repeatedly retrying. The app shows the cooldown, and one deliberate request can check the connection after it ends.
+
+### Security
+
+- Updated the device-sync encryption library (`snow` 0.10.3, `curve25519-dalek` 5.1) for [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620). The affected AVX-512 code path needs a nightly compiler in the old version, so earlier release builds are not known to be affected.
 
 ## [0.11.0] - 2026-11-24
 
@@ -556,7 +562,8 @@ macOS Apple Silicon. Interactive Windows/macOS qualification is still pending.
 These exclusions are scope decisions, not completed features promised for a
 specific next version. See [ROADMAP.md](ROADMAP.md) for follow-up gates.
 
-[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/bcosta19/youtfast/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/bcosta19/youtfast/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/bcosta19/youtfast/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/bcosta19/youtfast/compare/v0.9.0...v0.9.1

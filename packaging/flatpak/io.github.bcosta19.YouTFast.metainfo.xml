@@ -15,6 +15,9 @@
   <url type="bugtracker">https://github.com/bcosta19/youtfast/issues</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.12.0" date="2026-12-01">
+      <description><p>Home → For you gets topic chips and blended local recommendations, device sync labels and copies each local address, YouTube rate limits now pause requests instead of retrying, and YouTFast presents itself as an independent, unofficial client.</p></description>
+    </release>
     <release version="0.11.0" date="2026-11-24">
       <description><p>Device sync now finds your other computers on its own, members-only videos are marked, playback memory is reclaimed on stop, and a crash on multibyte YouTube metadata is fixed.</p></description>
     </release>
