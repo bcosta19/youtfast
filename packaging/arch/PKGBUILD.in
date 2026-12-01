@@ -3,7 +3,7 @@
 pkgname=youtfast
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='A native YouTube client built with Rust, egui and libmpv'
+pkgdesc='Unofficial native desktop client for YouTube built with Rust, egui and libmpv'
 arch=('x86_64')
 url='https://github.com/bcosta19/youtfast'
 license=('GPL-3.0-only')

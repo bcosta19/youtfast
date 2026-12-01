@@ -36,7 +36,7 @@ the 0.6.1 tag/draft is preserved. Before publishing a version or promoting one t
   disconnect, network loss and the TV's reported video identity. Bundling the
   helper, Flatpak qualification, live remote-status synchronization and broader
   DIAL TV model qualification remain separate work.
-- Live chat and downloads need their own design and resource/privacy limits.
+- Live chat needs its own design and resource/privacy limits.
 - Cookies.txt accounts have no signed-in playback retry; any future session
   handoff to extraction tools must preserve the no-session-file boundary.
 - Improve upstream extraction compatibility as YouTube changes.

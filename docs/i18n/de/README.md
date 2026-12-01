@@ -2,7 +2,7 @@
   <img src="../../../packaging/icons/youtfast.svg" width="96" height="96" alt="YouTFast-Symbol">
 </p>
 <h1 align="center">YouTFast</h1>
-<p align="center"><strong>YouTube, nativ und schnell.</strong></p>
+<p align="center"><strong>Ein schneller, nativer Desktop-Client für YouTube.</strong></p>
 <p align="center">
   <a href="https://github.com/bcosta19/youtfast/actions/workflows/ci.yml"><img src="https://github.com/bcosta19/youtfast/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/bcosta19/youtfast/releases/latest"><img src="https://img.shields.io/github/v/release/bcosta19/youtfast?sort=semver" alt="Neueste Version"></a>

@@ -15,6 +15,7 @@ are the distribution record.
 
 ### Changed
 
+- The top bar shows YouTFast's own purple fast-forward emblem instead of a red play badge, and the app, website, README and package descriptions now name YouTFast as an independent, unofficial client for YouTube that is not affiliated with YouTube or Google. The website recommends using YouTFast signed out.
 - **Local recommendations** space out YouTube lookups and reuse recent candidates in memory, so changing local ranking preferences uses cached candidates only. Retry and manual refresh can fetch missing candidates, including a previously failed date fallback. Slow sources no longer discard usable recommendations that have already loaded. Signed-in users can adjust the device fallback without reloading their account feed.
 
 ### Fixed

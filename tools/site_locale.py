@@ -7,9 +7,9 @@ from urllib.parse import urlsplit
 # Each page: its public path (Cloudflare Pages serves `install.html` as
 # `/install`), and its Portuguese title and description.
 PAGES = {
-    'index.html': ('', 'YouTFast — Cliente YouTube nativo para desktop',
-                   'YouTFast é um cliente YouTube gratuito e de código aberto para Linux, '
-                   'Windows e macOS. Reprodução nativa, biblioteca local e sem telemetria.'),
+    'index.html': ('', 'YouTFast — Cliente desktop não oficial e nativo para YouTube',
+                   'YouTFast é um cliente desktop gratuito, de código aberto e não oficial para YouTube '
+                   'no Linux, Windows e macOS. Reprodução nativa, biblioteca local e sem telemetria.'),
     'install.html': ('install', 'Instalar o YouTFast — Linux, Windows e macOS',
                      'Passo a passo para instalar, atualizar e remover o YouTFast no Linux '
                      '(Flatpak, Arch, Ubuntu, Debian, Fedora), no Windows e no macOS.'),

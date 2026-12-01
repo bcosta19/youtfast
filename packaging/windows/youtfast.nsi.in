@@ -19,7 +19,7 @@ ShowUnInstDetails show
 VIProductVersion "@VI_VERSION@"
 VIAddVersionKey "ProductName" "YouTFast"
 VIAddVersionKey "CompanyName" "bcosta19"
-VIAddVersionKey "FileDescription" "YouTFast native YouTube desktop client"
+VIAddVersionKey "FileDescription" "YouTFast unofficial native desktop client for YouTube"
 VIAddVersionKey "FileVersion" "@VERSION@"
 VIAddVersionKey "ProductVersion" "@VERSION@"
 VIAddVersionKey "LegalCopyright" "GPL-3.0-only"

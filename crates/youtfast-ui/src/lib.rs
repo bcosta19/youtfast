@@ -368,16 +368,18 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
     }
 }
 
-/// Brand mark in the top bar: a crisp rounded play emblem beside the wordmark.
+/// Brand mark in the top bar: YouTFast's circular fast-forward emblem beside the wordmark.
 fn brand_mark(ui: &mut egui::Ui, palette: &youtfast_appearance::theme::Palette) -> egui::Response {
+    const BRAND_PURPLE: egui::Color32 = egui::Color32::from_rgb(0x8f, 0x6b, 0xff);
+    const BRAND_INK: egui::Color32 = egui::Color32::from_rgb(0x0b, 0x0e, 0x0c);
+
     let galley =
         ui.painter()
             .layout_no_wrap("YouTFast".to_owned(), theme::bold(17.0), palette.text);
-    let badge_w = 20.0;
-    let badge_h = 14.0;
-    let gap = 5.0;
+    let badge_d = 18.0;
+    let gap = 6.0;
     let pad_x = 4.0;
-    let total = vec2(pad_x * 2.0 + badge_w + gap + galley.size().x, 32.0);
+    let total = vec2(pad_x * 2.0 + badge_d + gap + galley.size().x, 32.0);
     let (rect, response) = ui.allocate_exact_size(total, Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "YouTFast"));
     if response.hovered() {
@@ -392,25 +394,26 @@ fn brand_mark(ui: &mut egui::Ui, palette: &youtfast_appearance::theme::Palette) 
         );
     }
     widgets::focus_outline(ui, &response, CornerRadius::same(RADIUS));
-    let badge = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + pad_x + badge_w / 2.0, rect.center().y),
-        vec2(badge_w, badge_h),
-    );
+    let center = egui::pos2(rect.left() + pad_x + badge_d / 2.0, rect.center().y);
+    let radius = badge_d / 2.0;
     let painter = ui.painter();
-    painter.rect_filled(badge, CornerRadius::same(4), palette.accent);
-    let cx = badge.center().x + 0.5;
-    let cy = badge.center().y;
-    painter.add(egui::Shape::convex_polygon(
-        vec![
-            egui::pos2(cx - 2.5, cy - 3.5),
-            egui::pos2(cx + 3.5, cy),
-            egui::pos2(cx - 2.5, cy + 3.5),
-        ],
-        palette.on_accent,
-        Stroke::NONE,
-    ));
+    painter.circle_filled(center, radius, BRAND_PURPLE);
+    // Double fast-forward triangles matching packaging/icons/youtfast-small.svg.
+    let s = badge_d / 128.0;
+    let pt =
+        |x: f32, y: f32| egui::pos2(center.x + (x - 64.0 + 3.0) * s, center.y + (y - 64.0) * s);
+    for (x0, x1) in [(30.0, 60.0), (62.0, 92.0)] {
+        painter.add(egui::Shape::convex_polygon(
+            vec![pt(x0, 42.0), pt(x1, 64.0), pt(x0, 86.0)],
+            BRAND_INK,
+            Stroke::NONE,
+        ));
+    }
     painter.galley(
-        egui::pos2(badge.right() + gap, rect.center().y - galley.size().y / 2.0),
+        egui::pos2(
+            center.x + radius + gap,
+            rect.center().y - galley.size().y / 2.0,
+        ),
         galley,
         palette.text,
     );

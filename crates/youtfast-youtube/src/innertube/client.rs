@@ -332,8 +332,7 @@ impl Client {
     }
 
     /// Fetches an unauthenticated `player` response using the Android client
-    /// context, which returns storyboards and timedtext caption tracks
-    /// without requiring a web PoToken or signature timestamp.
+    /// context to retrieve public storyboard and timedtext caption metadata.
     pub async fn post_player_unauthenticated(&self, video_id: &str) -> Result<Value, Error> {
         const ANDROID_VERSION: &str = "20.10.38";
         const ANDROID_UA: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";

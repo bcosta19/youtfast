@@ -1,6 +1,6 @@
 [package]
 name = "youtfast"
-description = "A native YouTube client built with Rust, egui and libmpv"
+description = "Unofficial native desktop client for YouTube built with Rust, egui and libmpv"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

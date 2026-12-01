@@ -1496,8 +1496,8 @@ msgstr "Petit (50 Mio d'avance, 20 Mio en arrière) limite l'utilisation de la R
 msgid "YouTFast {version}"
 msgstr "YouTFast {version}"
 
-msgid "Small native YouTube client built with Rust, egui, and libmpv (GPL-3.0-only)."
-msgstr "Client YouTube natif et léger conçu avec Rust, egui et libmpv (GPL-3.0-only)."
+msgid "Small, unofficial native desktop client for YouTube built with Rust, egui, and libmpv (GPL-3.0-only). Not affiliated with YouTube or Google."
+msgstr "Client de bureau natif, léger et non officiel pour YouTube, conçu avec Rust, egui et libmpv (GPL-3.0-only). Sans lien avec YouTube ni Google."
 
 msgid "Checking for updates…"
 msgstr "Recherche de mises à jour…"

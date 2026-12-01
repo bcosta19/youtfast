@@ -101,8 +101,8 @@ def render_winget(version: str, windows_sha256: str, installer_url: str | None =
         "PackageUrl: https://github.com/bcosta19/youtfast\n"
         "License: GPL-3.0-only\n"
         f"LicenseUrl: https://github.com/bcosta19/youtfast/blob/v{version}/LICENSE\n"
-        "ShortDescription: Small native YouTube client built with Rust, egui, and libmpv\n"
-        "Description: YouTFast is a native desktop YouTube client built with Rust, egui, and libmpv with local library persistence, privacy guards, and SponsorBlock support.\n"
+        "ShortDescription: Unofficial native desktop client for YouTube built with Rust, egui, and libmpv\n"
+        "Description: YouTFast is an independent, unofficial desktop client for YouTube built with Rust, egui, and libmpv with local library persistence and privacy guards. Not affiliated with YouTube or Google.\n"
         "Moniker: youtfast\n"
         "Tags:\n"
         "  - youtube\n"
@@ -135,7 +135,7 @@ def render_homebrew_cask(version: str, macos_sha256: str, archive_url: str | Non
         "\n"
         f'  url "{url}"\n'
         '  name "YouTFast"\n'
-        '  desc "Small native YouTube client built with Rust, egui, and libmpv"\n'
+        '  desc "Unofficial native desktop client for YouTube built with Rust, egui, and libmpv"\n'
         '  homepage "https://github.com/bcosta19/youtfast"\n'
         "\n"
         "  depends_on arch: :arm64\n"

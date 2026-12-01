@@ -25,7 +25,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             let status_description = match &state.update {
                 UpdateState::Idle => tr(
                     locale,
-                    "Small native YouTube client built with Rust, egui, and libmpv (GPL-3.0-only).",
+                    "Small, unofficial native desktop client for YouTube built with Rust, egui, and libmpv (GPL-3.0-only). Not affiliated with YouTube or Google.",
                 )
                 .into_owned(),
                 UpdateState::Checking => tr(locale, "Checking for updates…").into_owned(),
