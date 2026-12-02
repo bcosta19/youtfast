@@ -112,6 +112,19 @@ impl<C> VideoTabs<C> {
             .take()
     }
 
+    /// Mutable access to every stashed tab context, e.g. to clear
+    /// account-scoped data when switching accounts.
+    pub fn contexts_mut(&mut self) -> impl Iterator<Item = &mut C> {
+        self.tabs.iter_mut().filter_map(|tab| tab.context.as_mut())
+    }
+
+    /// Whether opening `id` keeps the currently active tab in the strip
+    /// instead of replacing it.
+    pub fn will_keep_active_on_open(&self, id: &str) -> bool {
+        self.active.as_deref().is_some_and(|active| active != id)
+            && (self.new_tab_pending || self.video(id).is_some())
+    }
+
     pub fn close(&mut self, id: &str) {
         let Some(index) = self.tabs.iter().position(|tab| tab.video.id == id) else {
             return;
@@ -210,5 +223,25 @@ mod tests {
         tabs.close("missing");
         assert_eq!(tabs.active(), None);
         assert_eq!(tabs.videos().count(), 0);
+    }
+
+    #[test]
+    fn contexts_mut_and_will_keep_active_on_open() {
+        let mut tabs = VideoTabs::<String>::default();
+        tabs.open(Video::from_id("a".into()));
+        tabs.add(Video::from_id("b".into()));
+        assert!(!tabs.will_keep_active_on_open("a"));
+        assert!(tabs.will_keep_active_on_open("b"));
+        assert!(!tabs.will_keep_active_on_open("c"));
+        tabs.request_new_tab();
+        assert!(tabs.will_keep_active_on_open("c"));
+
+        tabs.stash("a", "secret".into());
+        tabs.stash("b", "other".into());
+        for ctx in tabs.contexts_mut() {
+            ctx.clear();
+        }
+        assert_eq!(tabs.take_context("a").as_deref(), Some(""));
+        assert_eq!(tabs.take_context("b").as_deref(), Some(""));
     }
 }

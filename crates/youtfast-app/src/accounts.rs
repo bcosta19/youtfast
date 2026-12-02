@@ -119,6 +119,9 @@ impl App {
         self.state.playing_more = None;
         self.state.playing_more_state = Fetch::Idle;
         self.state.playing_waiting = None;
+        for snapshot in self.state.video_tabs.contexts_mut() {
+            snapshot.clear_account_data();
+        }
         self.set_playback_cookies(None);
         self.state.forget_account_data(self.backend.context());
         self.revoke_topic_search();

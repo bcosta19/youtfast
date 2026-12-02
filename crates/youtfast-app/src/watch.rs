@@ -69,6 +69,21 @@ pub(super) fn take_bot_check_retry(
     permit.is_probe() && player.has_browser_session() && bot_checked.remove(video)
 }
 
+/// How a video open was triggered: from a listing/link or by selecting a tab.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpenOrigin {
+    List,
+    Tab,
+}
+
+/// Which watch-page panes were restored from a stashed tab snapshot.
+#[derive(Default)]
+struct RestoredWatch {
+    details: bool,
+    comments: bool,
+    segments: bool,
+}
+
 impl State {
     /// Hands over what the playing video plays from, leaving nothing.
     fn take_playing_context(&mut self) -> PlayingContext {
@@ -87,6 +102,84 @@ impl State {
         self.playing_waiting = None;
     }
 
+    /// Captures the watch page's UI state into a bounded snapshot for an
+    /// inactive tab, leaving the active watch fields empty.
+    fn take_watch_snapshot(&mut self) -> WatchSnapshot {
+        let details = match std::mem::take(&mut self.details) {
+            Fetch::Ready(details) => Some(details),
+            _ => None,
+        };
+        let mut comments = match std::mem::take(&mut self.comments) {
+            Fetch::Ready(rows) => Some(rows),
+            _ => None,
+        };
+        let mut comments_next = self.comments_next.take();
+        if let Some(rows) = &mut comments
+            && rows.len() > TAB_STASH_COMMENTS_MAX
+        {
+            rows.truncate(TAB_STASH_COMMENTS_MAX);
+            comments_next = None;
+        }
+        let mut comment_pages = std::mem::take(&mut self.comment_pages);
+        let mut replies = std::mem::take(&mut self.replies);
+        let mut comments_open = std::mem::take(&mut self.comments_open);
+        if let Some(rows) = &comments {
+            let kept: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+            comment_pages.retain(|id, _| kept.contains(id.as_str()));
+            replies
+                .retain(|id, fetch| kept.contains(id.as_str()) && !matches!(fetch, Fetch::Loading));
+            comments_open.retain(|id| kept.contains(id.as_str()));
+        } else {
+            comment_pages.clear();
+            replies.clear();
+            comments_open.clear();
+        }
+        WatchSnapshot {
+            details,
+            comments,
+            comments_next,
+            comments_visitor_data: self.comments_visitor_data.take(),
+            comment_pages,
+            replies,
+            description_open: std::mem::take(&mut self.description_open),
+            comments_open,
+            segments: std::mem::take(&mut self.segments),
+            skipped: std::mem::take(&mut self.skipped),
+            segments_loaded: std::mem::take(&mut self.segments_loaded),
+            resolutions: std::mem::take(&mut self.resolutions),
+            scroll_offset: self.watch_scroll_offset,
+        }
+    }
+
+    /// Restores a previously stashed watch-page snapshot onto `State`.
+    fn restore_watch_snapshot(&mut self, watch: WatchSnapshot) -> RestoredWatch {
+        let mut restored = RestoredWatch::default();
+        if let Some(details) = watch.details {
+            self.details = Fetch::Ready(details);
+            restored.details = true;
+        }
+        if let Some(comments) = watch.comments {
+            self.comments = Fetch::Ready(comments);
+            self.comments_next = watch.comments_next;
+            self.comments_visitor_data = watch.comments_visitor_data;
+            self.comment_pages = watch.comment_pages;
+            self.replies = watch.replies;
+            self.comments_open = watch.comments_open;
+            restored.comments = true;
+        }
+        self.description_open = watch.description_open;
+        if self.settings.sponsorblock && watch.segments_loaded {
+            self.segments = watch.segments;
+            self.skipped = watch.skipped;
+            self.segments_loaded = true;
+            restored.segments = true;
+        }
+        self.resolutions = watch.resolutions;
+        self.watch_scroll_to_video = false;
+        self.watch_restore_scroll = Some(watch.scroll_offset);
+        restored
+    }
+
     /// Nothing plays any more: what came with the last video goes too, so
     /// the desktop's media keys cannot start a video from its list.
     fn forget_playback(&mut self) {
@@ -94,6 +187,7 @@ impl State {
         self.give_playing_context(PlayingContext::default());
         self.autoplay = None;
         self.segments.clear();
+        self.segments_loaded = false;
         self.skipped.clear();
         self.sponsor_muted = None;
         self.resolutions.clear();
@@ -349,18 +443,43 @@ impl App {
         }
     }
 
-    /// Plays a tab with the list it was playing from; the tab left keeps its
-    /// own. A tab opened in the background has none: related videos follow.
-    pub(super) fn select_video_tab(&mut self, video: Video) {
-        if let Some(playing) = self.state.watching.as_ref().map(|v| v.id.clone()) {
-            let context = self.state.take_playing_context();
-            self.state.video_tabs.stash(&playing, context);
+    /// Captures the active video tab's playback, list, and watch-page state
+    /// before switching to another tab.
+    fn capture_tab_snapshot(&mut self) -> TabSnapshot {
+        let playing = self.state.take_playing_context();
+        let watch = self.state.take_watch_snapshot();
+        let live = self.state.watching_live();
+        let playback = match &self.player {
+            Some(player) => {
+                let status = player.status();
+                let position = (!status.idle
+                    && !live
+                    && status.position.is_finite()
+                    && status.position >= 0.0)
+                    .then_some(status.position);
+                PlaybackSnapshot {
+                    position,
+                    paused: status.paused,
+                    audio_only: self.state.audio_only,
+                    manual_speed: self.speed_manual.then_some(status.speed),
+                }
+            }
+            None => PlaybackSnapshot {
+                audio_only: self.state.audio_only,
+                ..PlaybackSnapshot::default()
+            },
+        };
+        TabSnapshot {
+            playing,
+            playback,
+            watch,
         }
-        let context = self.state.video_tabs.take_context(&video.id);
-        self.open(video);
-        // Drops the answers to page requests for the list left.
-        self.playing_generation += 1;
-        self.state.give_playing_context(context.unwrap_or_default());
+    }
+
+    /// Plays a tab with the list and watch state it had before; the tab left
+    /// keeps its own. A tab opened in the background starts fresh.
+    pub(super) fn select_video_tab(&mut self, video: Video) {
+        self.open_video(video, true, OpenOrigin::Tab);
     }
 
     /// Closing the playing tab plays its neighbour where the video was shown:
@@ -422,7 +541,11 @@ impl App {
         self.open_with_intent(video, true);
     }
 
-    pub(super) fn open_with_intent(&mut self, mut video: Video, allow_probe: bool) {
+    pub(super) fn open_with_intent(&mut self, video: Video, allow_probe: bool) {
+        self.open_video(video, allow_probe, OpenOrigin::List);
+    }
+
+    fn open_video(&mut self, mut video: Video, allow_probe: bool, origin: OpenOrigin) {
         let admission = self
             .player
             .as_ref()
@@ -436,25 +559,55 @@ impl App {
         self.playback_report = history_sync::PlaybackReport::default();
         self.playback_tick = Instant::now();
         self.remember_position();
-        if self.state.view != View::Watch {
-            self.playing_generation += 1;
-            self.state.playing_playlist = match &self.state.page {
-                Some(Page::Playlist { id, .. }) if self.state.view == View::Playlist => {
-                    Some(id.clone())
-                }
-                _ => None,
-            };
-            self.state.playing_more = if self.state.playing_playlist.is_some() {
-                self.state.page_more.clone()
-            } else {
-                None
-            };
-            self.state.playing_more_state = Fetch::Idle;
+        let keep_outgoing = matches!(origin, OpenOrigin::Tab)
+            || self.state.video_tabs.will_keep_active_on_open(&video.id);
+        if keep_outgoing
+            && let Some(playing) = self.state.watching.as_ref().map(|v| v.id.clone())
+            && playing != video.id
+            && self.state.video_tabs.video(&playing).is_some()
+        {
+            let snapshot = self.capture_tab_snapshot();
+            self.state.video_tabs.stash(&playing, snapshot);
         }
-        self.state.playing_waiting = None;
-        if self.state.view != View::Watch {
-            self.state.up_next = visible_videos(&self.state, &video);
-            self.push_location();
+        let snapshot = self.state.video_tabs.take_context(&video.id);
+        let (playing_context, playback_snapshot, watch_snapshot) = match snapshot {
+            Some(snapshot) => (
+                Some(snapshot.playing),
+                Some(snapshot.playback),
+                Some(snapshot.watch),
+            ),
+            None => (None, None, None),
+        };
+        match origin {
+            OpenOrigin::Tab => {
+                if self.state.view != View::Watch {
+                    self.push_location();
+                }
+                // Drops the answers to page requests for the list left.
+                self.playing_generation += 1;
+                self.state
+                    .give_playing_context(playing_context.unwrap_or_default());
+            }
+            OpenOrigin::List => {
+                if self.state.view != View::Watch {
+                    self.playing_generation += 1;
+                    self.state.playing_playlist = match &self.state.page {
+                        Some(Page::Playlist { id, .. }) if self.state.view == View::Playlist => {
+                            Some(id.clone())
+                        }
+                        _ => None,
+                    };
+                    self.state.playing_more = if self.state.playing_playlist.is_some() {
+                        self.state.page_more.clone()
+                    } else {
+                        None
+                    };
+                    self.state.playing_more_state = Fetch::Idle;
+                    self.state.up_next = visible_videos(&self.state, &video);
+                    self.push_location();
+                }
+                self.state.playing_waiting = None;
+            }
         }
         // What plays now leaves the queue.
         self.state.queue.retain(|queued| queued.id != video.id);
@@ -462,14 +615,22 @@ impl App {
         self.state.playback_loop = false;
         self.state.mini_closed = false;
         self.state.watch_scroll_to_video = true;
+        self.state.watch_restore_scroll = None;
         self.state.player_menu = crate::PlayerMenu::Closed;
         self.clear_sponsor_mute();
         self.state.segments.clear();
+        self.state.segments_loaded = false;
         self.state.skipped.clear();
-        if self.state.audio_only || self.player.as_ref().is_some_and(|p| p.audio_only()) {
-            self.state.audio_only = false;
+        let target_audio_only = playback_snapshot.as_ref().is_some_and(|p| p.audio_only);
+        if self.state.audio_only != target_audio_only
+            || self
+                .player
+                .as_ref()
+                .is_some_and(|p| p.audio_only() != target_audio_only)
+        {
+            self.state.audio_only = target_audio_only;
             if let Some(player) = &mut self.player
-                && let Err(error) = player.set_audio_only(false)
+                && let Err(error) = player.set_audio_only(target_audio_only)
             {
                 log::warn!("mpv: {error}");
             }
@@ -479,7 +640,11 @@ impl App {
         // more until yt-dlp answers.
         self.state.complete_from_history(&mut video);
         self.state.video_tabs.open(video.clone());
-        let start = self.state.library.resume_position(&video.id);
+        let start = playback_snapshot
+            .as_ref()
+            .and_then(|p| p.position)
+            .or_else(|| self.state.library.resume_position(&video.id));
+        let restore_paused = playback_snapshot.as_ref().is_some_and(|p| p.paused);
         self.state
             .record_watch_for_feed(video.clone(), util::now(), &mut self.generations);
         self.recheck_topic_search_history();
@@ -488,14 +653,17 @@ impl App {
         self.state.view = View::Watch;
         self.state.seek_preview = None;
         self.state.resolutions.clear();
-        // The watch page's other panes start fresh and fill as they load.
+        // The watch page's other panes start fresh unless restored from a tab snapshot.
         self.reset_watch_panes();
         self.state.comments_visitor_data = None;
         self.state.comment_pages.clear();
         self.state.comment_image_refreshes.clear();
         self.state.description_open = false;
         self.state.comments_open.clear();
-        if self.state.settings.sponsorblock && !video.live {
+        let restored = watch_snapshot
+            .map(|watch| self.state.restore_watch_snapshot(watch))
+            .unwrap_or_default();
+        if self.state.settings.sponsorblock && !video.live && !restored.segments {
             self.backend.send(Command::LoadSegments(video.id.clone()));
         }
         self.state.request_dearrow(&video.id);
@@ -504,8 +672,12 @@ impl App {
         if let Some(surface) = &self.surface {
             surface.forget();
         }
-        let initial_speed = self.state.target_speed_for(&video);
-        self.speed_manual = false;
+        let manual_speed = playback_snapshot
+            .as_ref()
+            .and_then(|p| p.manual_speed)
+            .filter(|_| !video.live);
+        let initial_speed = manual_speed.unwrap_or_else(|| self.state.target_speed_for(&video));
+        self.speed_manual = manual_speed.is_some();
         self.applied_speed_live = video.live;
         self.speed_channel_applied = !video.live && video.channel_id.is_some();
         let looping = self.state.playback_loop || self.state.loops_short(&video);
@@ -532,6 +704,12 @@ impl App {
                         .load_with_browser_session(&video.url(), start, signed_in)
                         .err()
                         .map(|error| error.to_string());
+                    if self.state.player_error.is_none()
+                        && restore_paused
+                        && let Err(error) = player.set_paused(true)
+                    {
+                        log::warn!("mpv: {error}");
+                    }
                     self.playback_request = self.state.player_error.is_none().then(|| {
                         PlaybackRequest::new(
                             player.load_id(),
@@ -559,13 +737,32 @@ impl App {
         self.state.transcript_open = false;
         self.state.transcript_query.clear();
         self.load_rating();
-        match self.details_cache.get(&id, util::now(), DETAILS_FRESH) {
-            Some(details) => self.show_details(details.clone()),
-            None => self.backend.send(Command::LoadDetails {
-                generation: self.details_generation,
-                id,
-                allow_probe: false,
-            }),
+        if restored.details {
+            if !restored.comments
+                && let Some(details) = self.state.details.ready()
+                && let Some(token) = details.comments_token.clone()
+            {
+                let visitor_data = details.visitor_data.clone();
+                self.state.comments = Fetch::Loading;
+                self.state.comments_visitor_data = visitor_data.clone();
+                self.backend.send(Command::LoadComments {
+                    generation: self.details_generation,
+                    key: CommentsKey::Top,
+                    video_id: id,
+                    token,
+                    allow_probe: false,
+                    visitor_data,
+                });
+            }
+        } else {
+            match self.details_cache.get(&id, util::now(), DETAILS_FRESH) {
+                Some(details) => self.show_details(details.clone()),
+                None => self.backend.send(Command::LoadDetails {
+                    generation: self.details_generation,
+                    id,
+                    allow_probe: false,
+                }),
+            }
         }
     }
 
@@ -1450,5 +1647,106 @@ mod tests {
         fresh_public_card.members_only = Some(false);
         state.complete_from_history(&mut fresh_public_card);
         assert_eq!(fresh_public_card.members_only, Some(false));
+    }
+
+    #[test]
+    fn watch_snapshot_bounds_comments_drops_loading_replies_and_restores_ui_state() {
+        let mut state = State::default();
+        state.settings.sponsorblock = true;
+        state.details = Fetch::Ready(Details {
+            id: "vid00000001".into(),
+            title: "Saved Tab".into(),
+            ..Details::default()
+        });
+        let rows: Vec<CommentRow> = (0..(TAB_STASH_COMMENTS_MAX + 25))
+            .map(|i| comment(&format!("c{i}")))
+            .collect();
+        state.comments = Fetch::Ready(rows);
+        state.comments_next = Some("tail-token".into());
+        state
+            .replies
+            .insert("c0".into(), Fetch::Ready(vec![comment("r0")]));
+        state.replies.insert("c1".into(), Fetch::Loading);
+        state.replies.insert(
+            format!("c{}", TAB_STASH_COMMENTS_MAX + 5),
+            Fetch::Ready(vec![comment("r_tail")]),
+        );
+        state.comments_open.insert("c0".into());
+        state
+            .comments_open
+            .insert(format!("c{}", TAB_STASH_COMMENTS_MAX + 5));
+        state.description_open = true;
+        state.segments = vec![Segment {
+            start: 10.0,
+            end: 25.0,
+            category: "sponsor".into(),
+            action: SegmentAction::Skip,
+        }];
+        state.skipped.insert(0);
+        state.segments_loaded = true;
+        state.resolutions = vec![Resolution::from_size(1920, 1080, 60)];
+        state.watch_scroll_offset = 420.0;
+
+        let snapshot = state.take_watch_snapshot();
+        assert_eq!(
+            snapshot.comments.as_ref().map(Vec::len),
+            Some(TAB_STASH_COMMENTS_MAX)
+        );
+        assert_eq!(snapshot.comments_next, None);
+        assert!(snapshot.replies.contains_key("c0"));
+        assert!(!snapshot.replies.contains_key("c1"));
+        assert!(
+            !snapshot
+                .replies
+                .contains_key(&format!("c{}", TAB_STASH_COMMENTS_MAX + 5))
+        );
+        assert_eq!(snapshot.comments_open.len(), 1);
+        assert!(snapshot.comments_open.contains("c0"));
+
+        let mut restored_state = State::default();
+        restored_state.settings.sponsorblock = true;
+        let restored = restored_state.restore_watch_snapshot(snapshot);
+        assert!(restored.details && restored.comments && restored.segments);
+        assert!(restored_state.description_open);
+        assert_eq!(restored_state.watch_restore_scroll, Some(420.0));
+        assert!(!restored_state.watch_scroll_to_video);
+        assert_eq!(restored_state.segments.len(), 1);
+        assert_eq!(restored_state.resolutions.len(), 1);
+    }
+
+    #[test]
+    fn tab_snapshot_account_clear_keeps_local_playback_state() {
+        let mut snapshot = TabSnapshot {
+            playing: PlayingContext {
+                up_next: vec![Video::from_id("vid00000002".into())],
+                playlist: Some("PLprivate".into()),
+                more: None,
+            },
+            playback: PlaybackSnapshot {
+                position: Some(12.5),
+                paused: true,
+                audio_only: true,
+                manual_speed: Some(1.5),
+            },
+            watch: WatchSnapshot {
+                details: Some(Details::default()),
+                comments: Some(vec![comment("c0")]),
+                comments_next: Some("tok".into()),
+                comments_visitor_data: Some("vd".into()),
+                scroll_offset: 300.0,
+                ..WatchSnapshot::default()
+            },
+        };
+        snapshot.clear_account_data();
+        assert!(snapshot.playing.playlist.is_none());
+        assert!(snapshot.watch.details.is_none());
+        assert!(snapshot.watch.comments.is_none());
+        assert!(snapshot.watch.comments_next.is_none());
+        assert!(snapshot.watch.comments_visitor_data.is_none());
+        assert_eq!(snapshot.playback.position, Some(12.5));
+        assert!(snapshot.playback.paused);
+        assert!(snapshot.playback.audio_only);
+        assert_eq!(snapshot.playback.manual_speed, Some(1.5));
+        assert_eq!(snapshot.watch.scroll_offset, 300.0);
     }
 }

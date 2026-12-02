@@ -167,9 +167,12 @@ pub fn show(
             .id_salt("watch-page")
             .auto_shrink(false);
         if std::mem::take(&mut state.watch_scroll_to_video) {
+            state.watch_restore_scroll = None;
             scroll = scroll.vertical_scroll_offset(0.0);
+        } else if let Some(offset) = state.watch_restore_scroll.take() {
+            scroll = scroll.vertical_scroll_offset(offset);
         }
-        scroll.show(ui, |ui| {
+        let scroll_output = scroll.show(ui, |ui| {
             if theater {
                 let columns = theater_columns(vec2(ui.available_width(), content_height));
                 scrolled_past_video =
@@ -234,6 +237,7 @@ pub fn show(
                 ui.add_space(24.0);
             }
         });
+        state.watch_scroll_offset = scroll_output.state.offset.y;
         if scrolled_past_video
             && state.settings.scroll_miniplayer
             && !state.mini_closed

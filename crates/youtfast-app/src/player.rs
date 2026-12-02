@@ -660,7 +660,13 @@ impl App {
         if !on {
             self.clear_sponsor_mute();
             self.state.segments.clear();
+            self.state.segments_loaded = false;
             self.state.skipped.clear();
+            for snapshot in self.state.video_tabs.contexts_mut() {
+                snapshot.watch.segments.clear();
+                snapshot.watch.skipped.clear();
+                snapshot.watch.segments_loaded = false;
+            }
         } else if let Some(video) = &self.state.watching
             && !video.live
         {
@@ -1012,10 +1018,12 @@ impl State {
 
     /// Replaces the segments for this video; returns whether mpv needs to be unmuted.
     pub(super) fn accept_segments(&mut self, id: &str, segments: Vec<Segment>) -> bool {
-        if !self.settings.sponsorblock
-            || self.watching.as_ref().is_none_or(|video| video.id != id)
-            || self.segments == segments
+        if !self.settings.sponsorblock || self.watching.as_ref().is_none_or(|video| video.id != id)
         {
+            return false;
+        }
+        self.segments_loaded = true;
+        if self.segments == segments {
             return false;
         }
         let previous_mute = self.sponsor_muted;
