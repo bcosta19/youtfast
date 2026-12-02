@@ -2878,3 +2878,5 @@ pub mod player;
 mod themes;
 mod video_actions;
 mod watch;
+#[cfg(test)]
+mod watch_bench;
