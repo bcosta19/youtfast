@@ -424,9 +424,9 @@ impl App {
         }
         if let Some(json) = json {
             // Kept from before a quality change until there is news.
-            let (details, resolutions) = ytdlp::ytdl_loaded(&json);
-            self.state.resolutions = resolutions;
-            if let (Some(details), Some(watching)) = (details, self.state.watching.as_mut())
+            let loaded = ytdlp::ytdl_loaded(&json);
+            self.state.resolutions = loaded.resolutions;
+            if let (Some(details), Some(watching)) = (loaded.video, self.state.watching.as_mut())
                 && details.id == watching.id
             {
                 watching.complete_from(&details);
