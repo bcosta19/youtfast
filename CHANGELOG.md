@@ -8,6 +8,10 @@ are the distribution record.
 
 ## [Unreleased]
 
+### Changed
+
+- **Video tabs** keep watch-page state (details, bounded comments and replies, SponsorBlock segments, scroll offset, exact playback position, pause state, audio-only mode and manual speed) across tab switches, hold up to two recently used inactive tabs warm in a bounded `K = 3` LRU pool with shrunk buffers and a five-minute idle timeout for instant switching, and reuse in-memory direct stream URLs (with automatic `yt-dlp` fallback) when returning to older cold tabs.
+
 ## [0.12.0] - 2026-12-01
 
 ### Added
