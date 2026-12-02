@@ -148,6 +148,11 @@ struct RestoredWatch {
 }
 
 impl State {
+    /// Only a user mute follows playback to another slot.
+    fn carried_mute(&self, muted: bool) -> bool {
+        muted && self.sponsor_muted.is_none()
+    }
+
     /// Hands over what the playing video plays from, leaving nothing.
     fn take_playing_context(&mut self) -> PlayingContext {
         PlayingContext {
@@ -730,7 +735,11 @@ impl App {
         self.playback_report = history_sync::PlaybackReport::default();
         self.playback_tick = Instant::now();
         self.remember_position();
-        let outgoing_muted = self.player.as_ref().is_some_and(|p| p.status().muted);
+        let outgoing_muted = self
+            .player
+            .as_ref()
+            .is_some_and(|p| self.state.carried_mute(p.status().muted));
+        self.clear_sponsor_mute();
         let outgoing_live = self.state.watching_live();
         let outgoing_loaded = self.player.as_ref().is_some_and(Mpv::has_loaded_file)
             && self.state.player_error.is_none();
@@ -877,7 +886,6 @@ impl App {
         self.state.watch_scroll_to_video = true;
         self.state.watch_restore_scroll = None;
         self.state.player_menu = crate::PlayerMenu::Closed;
-        self.clear_sponsor_mute();
         self.state.segments.clear();
         self.state.segments_loaded = false;
         self.state.skipped.clear();
@@ -1748,6 +1756,18 @@ mod tests {
             request.failed(mpv::Failure::AgeRestricted),
             RequestIntent::Background
         );
+    }
+
+    #[test]
+    fn only_manual_mute_follows_playback_to_the_next_tab() {
+        let mut state = State {
+            sponsor_muted: Some(0),
+            ..State::default()
+        };
+        assert!(!state.carried_mute(true));
+        state.sponsor_muted = None;
+        assert!(state.carried_mute(true));
+        assert!(!state.carried_mute(false));
     }
 
     #[test]
