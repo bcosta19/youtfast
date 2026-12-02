@@ -20,7 +20,7 @@ use std::fmt;
 use std::sync::Arc;
 
 pub use memory::configure_allocator;
-pub use render::{NativeDisplay, VideoSurface};
+pub use render::{GetProcAddress, NativeDisplay, VideoSurface};
 
 /// The streams mpv asks yt-dlp for: the best video with the best sound, or
 /// the best single file when a video has no separate streams. "Best" is
@@ -580,6 +580,17 @@ impl Mpv {
 
     pub fn has_browser_session(&self) -> bool {
         self.cookies_from_browser.is_some()
+    }
+
+    /// The configured browser session used for signed-in fallback, if any.
+    pub fn cookies_from_browser(&self) -> Option<&str> {
+        self.cookies_from_browser.as_deref()
+    }
+
+    /// Whether this player holds a loaded, non-idle media file that can be
+    /// paused in a warm tab slot and resumed immediately.
+    pub fn has_loaded_file(&self) -> bool {
+        self.playback_events.active && self.playback_events.loaded && !self.status.idle
     }
 
     /// Whether the active load used the configured browser session.
