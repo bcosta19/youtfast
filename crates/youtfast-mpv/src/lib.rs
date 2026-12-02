@@ -582,11 +582,6 @@ impl Mpv {
         self.cookies_from_browser.is_some()
     }
 
-    /// The configured browser session used for signed-in fallback, if any.
-    pub fn cookies_from_browser(&self) -> Option<&str> {
-        self.cookies_from_browser.as_deref()
-    }
-
     /// Whether this player holds a loaded, non-idle media file that can be
     /// paused in a warm tab slot and resumed immediately.
     pub fn has_loaded_file(&self) -> bool {

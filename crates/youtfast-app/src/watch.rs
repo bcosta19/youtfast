@@ -415,19 +415,7 @@ impl App {
     /// Lazily spawns an additional `(Mpv, VideoSurface)` slot up to `K = 3`.
     fn spawn_player_slot(&self) -> Result<(Mpv, Option<VideoSurface>), mpv::Error> {
         let ctx = self.backend.context();
-        let mut player = Mpv::new(
-            ctx,
-            self.state.settings.quality.limit(),
-            self.state.settings.volume,
-            player::caption_languages(&self.state.settings),
-        )?;
-        let (ahead, back) = self.state.settings.playback_buffer.limits();
-        if let Err(error) = player.set_buffer_limits(ahead, back) {
-            log::warn!("mpv: {error}");
-        }
-        if let Some(browser) = self.player.as_ref().and_then(Mpv::cookies_from_browser) {
-            player.set_cookies_from_browser(Some(browser.to_owned()));
-        }
+        let player = new_warm_player(ctx, &self.state.settings, self.playback_browser.as_deref())?;
         let surface = self.gl_proc_address.clone().map(|get_proc_address| {
             VideoSurface::new(
                 player.handle(),
@@ -1325,6 +1313,7 @@ impl App {
         for (_, slot) in self.warm_pool.slots_mut() {
             slot.player.set_cookies_from_browser(browser.clone());
         }
+        self.playback_browser = browser;
     }
 
     fn retry_signed_in_playback(&mut self, intent: RequestIntent) -> bool {
@@ -1558,6 +1547,25 @@ impl App {
     }
 }
 
+fn new_warm_player(
+    ctx: &egui::Context,
+    settings: &Settings,
+    browser: Option<&str>,
+) -> Result<Mpv, mpv::Error> {
+    let mut player = Mpv::new(
+        ctx,
+        settings.quality.limit(),
+        settings.volume,
+        player::caption_languages(settings),
+    )?;
+    let (ahead, back) = settings.playback_buffer.limits();
+    if let Err(error) = player.set_buffer_limits(ahead, back) {
+        log::warn!("mpv: {error}");
+    }
+    player.set_cookies_from_browser(browser.map(str::to_owned));
+    Ok(player)
+}
+
 fn playback_was_limited(failure: mpv::Failure) -> bool {
     matches!(failure, mpv::Failure::BotCheck | mpv::Failure::RateLimited)
 }
@@ -1730,6 +1738,28 @@ mod tests {
             &mut checked,
             "synthetic",
             &probe,
+            &player
+        ));
+    }
+
+    #[test]
+    fn a_new_warm_player_can_retry_with_the_session_when_the_active_slot_is_empty() {
+        use youtfast_youtube::backoff::{RequestGate, Status};
+
+        let ctx = egui::Context::default();
+        let player =
+            new_warm_player(&ctx, &Settings::default(), Some("firefox:synthetic")).unwrap();
+        let gate = RequestGate::default();
+        gate.begin(RequestIntent::Background).unwrap().limited(None);
+        let Status::PausedUntil(now) = gate.status() else {
+            panic!("expected pause")
+        };
+        let permit = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
+        let mut checked = HashSet::from(["synthetic".to_owned()]);
+        assert!(take_bot_check_retry(
+            &mut checked,
+            "synthetic",
+            &permit,
             &player
         ));
     }

@@ -1340,6 +1340,8 @@ pub struct App {
     /// Bounded LRU pool of inactive warm/idle `(Mpv, VideoSurface)` slots
     /// (`capacity = 2`, so `K = 3` total players with the active slot).
     warm_pool: WarmPool<watch::WarmSlot>,
+    /// Browser/profile for signed-in retries, independent of the active slot.
+    playback_browser: Option<String>,
     /// Monotonic epoch for warm-slot LRU and idle-TTL timing.
     started_at: Instant,
     /// OpenGL loader & native display handle saved for lazily creating warm slots.
@@ -1531,6 +1533,7 @@ impl App {
             dirs,
             player,
             warm_pool: WarmPool::new(watch::MAX_WARM_SLOTS),
+            playback_browser: None,
             started_at: Instant::now(),
             gl_proc_address,
             native_display,
