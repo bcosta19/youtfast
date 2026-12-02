@@ -6,3 +6,4 @@ pub mod history;
 pub mod recommend;
 
 pub mod video_tabs;
+pub mod warm_pool;
