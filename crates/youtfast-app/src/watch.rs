@@ -1,9 +1,64 @@
 //! The watch page: the video playing, its details and its comments.
 
 use super::*;
+use youtfast_logic::warm_pool::AcquireResult;
 use youtfast_youtube::backoff::{RequestIntent, RequestPermit};
 
 const PLAYBACK_PROBE_TIMEOUT: Duration = Duration::from_secs(45);
+/// Number of inactive warm player slots held alongside the active player
+/// (`K = 1 + MAX_WARM_SLOTS = 3` total).
+pub(super) const MAX_WARM_SLOTS: usize = 2;
+/// How long an untouched warm tab stays loaded before hibernating to COLD.
+const WARM_IDLE_TTL_SECS: u64 = 300;
+/// Shrunk demuxer budget applied while a player slot is paused in the warm pool.
+const WARM_BUFFER_AHEAD: &str = "24MiB";
+const WARM_BUFFER_BACK: &str = "8MiB";
+
+/// Inactive `(Mpv, VideoSurface)` pair owned by [`App::warm_pool`].
+pub(super) struct WarmSlot {
+    player: Mpv,
+    surface: Option<VideoSurface>,
+}
+
+impl WarmSlot {
+    /// Stops playback and marks the surface for idle GL/texture cleanup.
+    pub(super) fn stop(&mut self) {
+        if let Some(surface) = &self.surface {
+            surface.set_viewport(None);
+            surface.forget();
+        }
+        if let Err(error) = self.player.stop() {
+            log::warn!("mpv: {error}");
+        }
+    }
+
+    /// Runs idle FBO and `vo_libmpv` texture teardown on the GL thread when stopped.
+    pub(super) fn release_if_idle(&self, ui: &egui::Ui) {
+        if let Some(surface) = &self.surface {
+            surface.release_if_idle(ui);
+        }
+    }
+
+    /// Destroys the OpenGL render context before dropping `Mpv` during `on_exit`.
+    pub(super) fn destroy(mut self, gl: Option<&glow::Context>) {
+        if let (Some(surface), Some(gl)) = (self.surface.take(), gl) {
+            surface.destroy(gl);
+        }
+        drop(self.player);
+    }
+}
+
+fn prepare_slot_for_warm(player: &Mpv, surface: Option<&VideoSurface>) {
+    if let Some(surface) = surface {
+        surface.set_viewport(None);
+    }
+    if let Err(error) = player.set_paused(true) {
+        log::warn!("mpv: {error}");
+    }
+    if let Err(error) = player.set_buffer_limits(WARM_BUFFER_AHEAD, WARM_BUFFER_BACK) {
+        log::warn!("mpv: {error}");
+    }
+}
 
 pub(super) struct PlaybackRequest {
     load: mpv::LoadId,
@@ -313,8 +368,75 @@ impl State {
 }
 
 impl App {
+    fn warm_clock_secs(&self) -> u64 {
+        self.started_at.elapsed().as_secs()
+    }
+
+    /// Drains mpv events on every warm/idle slot and hibernates warm tabs that
+    /// have stayed untouched past [`WARM_IDLE_TTL_SECS`].
+    fn poll_warm_pool(&mut self) {
+        for (kind, slot) in self.warm_pool.slots_mut() {
+            let events = slot.player.poll();
+            if matches!(kind, SlotKind::Idle)
+                && events.contains(&mpv::Event::Idle)
+                && let Some(surface) = &slot.surface
+            {
+                surface.release_renderer();
+            }
+        }
+        let now_secs = self.warm_clock_secs();
+        let mut expired_any = false;
+        self.warm_pool
+            .expire_idle(now_secs, WARM_IDLE_TTL_SECS, |_id, slot| {
+                slot.stop();
+                expired_any = true;
+            });
+        if expired_any {
+            self.backend.context().request_repaint();
+        }
+        if let Some(expiry) = self.warm_pool.next_expiry(WARM_IDLE_TTL_SECS) {
+            let wait = expiry.saturating_sub(now_secs).max(1);
+            self.backend
+                .context()
+                .request_repaint_after(Duration::from_secs(wait));
+        }
+    }
+
+    /// Stops every warm slot and marks it idle so RAM and GPU textures are freed.
+    pub(super) fn evict_all_warm_slots(&mut self) {
+        self.warm_pool.evict_all(|_id, slot| slot.stop());
+    }
+
+    /// Lazily spawns an additional `(Mpv, VideoSurface)` slot up to `K = 3`.
+    fn spawn_player_slot(&self) -> Result<(Mpv, Option<VideoSurface>), mpv::Error> {
+        let ctx = self.backend.context();
+        let mut player = Mpv::new(
+            ctx,
+            self.state.settings.quality.limit(),
+            self.state.settings.volume,
+            player::caption_languages(&self.state.settings),
+        )?;
+        let (ahead, back) = self.state.settings.playback_buffer.limits();
+        if let Err(error) = player.set_buffer_limits(ahead, back) {
+            log::warn!("mpv: {error}");
+        }
+        if let Some(browser) = self.player.as_ref().and_then(Mpv::cookies_from_browser) {
+            player.set_cookies_from_browser(Some(browser.to_owned()));
+        }
+        let surface = self.gl_proc_address.clone().map(|get_proc_address| {
+            VideoSurface::new(
+                player.handle(),
+                get_proc_address,
+                self.native_display,
+                ctx.clone(),
+            )
+        });
+        Ok((player, surface))
+    }
+
     /// Takes in what mpv has to say.
     pub(super) fn poll_player(&mut self) {
+        self.poll_warm_pool();
         let Some(player) = &mut self.player else {
             return;
         };
@@ -531,6 +653,9 @@ impl App {
         self.state.video_tabs.close(id);
         self.forget_locations_of(id);
         if !playing {
+            if self.warm_pool.evict(id, WarmSlot::stop) {
+                ctx.request_repaint();
+            }
             return;
         }
         let view = self.state.view;
@@ -563,6 +688,7 @@ impl App {
         {
             log::warn!("mpv: {error}");
         }
+        self.evict_all_warm_slots();
         self.playback_request = None;
         self.active_streams = None;
         self.direct_fallback = None;
@@ -586,10 +712,15 @@ impl App {
     }
 
     fn open_video(&mut self, mut video: Video, allow_probe: bool, origin: OpenOrigin) {
-        let admission = self
-            .player
-            .as_ref()
-            .map(|_| self.backend.begin_playback(allow_probe));
+        let warm_hit =
+            !video.live && self.player.is_some() && self.warm_pool.contains_warm(&video.id);
+        let admission = if warm_hit {
+            None
+        } else {
+            self.player
+                .as_ref()
+                .map(|_| self.backend.begin_playback(allow_probe))
+        };
         if !allow_probe && matches!(admission, Some(Err(_))) {
             return;
         }
@@ -599,15 +730,101 @@ impl App {
         self.playback_report = history_sync::PlaybackReport::default();
         self.playback_tick = Instant::now();
         self.remember_position();
+        let outgoing_muted = self.player.as_ref().is_some_and(|p| p.status().muted);
+        let outgoing_live = self.state.watching_live();
+        let outgoing_loaded = self.player.as_ref().is_some_and(Mpv::has_loaded_file)
+            && self.state.player_error.is_none();
         let keep_outgoing = matches!(origin, OpenOrigin::Tab)
             || self.state.video_tabs.will_keep_active_on_open(&video.id);
-        if keep_outgoing
+        let outgoing_id = if keep_outgoing
             && let Some(playing) = self.state.watching.as_ref().map(|v| v.id.clone())
             && playing != video.id
             && self.state.video_tabs.video(&playing).is_some()
         {
             let snapshot = self.capture_tab_snapshot();
             self.state.video_tabs.stash(&playing, snapshot);
+            Some(playing)
+        } else {
+            None
+        };
+        let can_demote = outgoing_id.is_some() && outgoing_loaded && !outgoing_live;
+        let now_secs = self.warm_clock_secs();
+        let mut promoted_warm = false;
+        if warm_hit {
+            if can_demote
+                && let Some(playing) = outgoing_id
+                && let Some(outgoing_player) = self.player.take()
+            {
+                let outgoing_surface = self.surface.take();
+                prepare_slot_for_warm(&outgoing_player, outgoing_surface.as_ref());
+                let outgoing = WarmSlot {
+                    player: outgoing_player,
+                    surface: outgoing_surface,
+                };
+                match self
+                    .warm_pool
+                    .swap_warm(&video.id, playing, outgoing, now_secs)
+                {
+                    Ok(target) => {
+                        self.player = Some(target.player);
+                        self.surface = target.surface;
+                        promoted_warm = true;
+                    }
+                    Err(outgoing) => {
+                        self.player = Some(outgoing.player);
+                        self.surface = outgoing.surface;
+                    }
+                }
+            } else if let Some(target) = self.warm_pool.take_warm(&video.id) {
+                if let Some(old_player) = self.player.take() {
+                    let mut old = WarmSlot {
+                        player: old_player,
+                        surface: self.surface.take(),
+                    };
+                    old.stop();
+                    let _ = self.warm_pool.park_idle(old);
+                }
+                self.player = Some(target.player);
+                self.surface = target.surface;
+                promoted_warm = true;
+            }
+        } else if can_demote
+            && let Some(playing) = outgoing_id
+            && let Some(outgoing_player) = self.player.take()
+        {
+            let outgoing_surface = self.surface.take();
+            prepare_slot_for_warm(&outgoing_player, outgoing_surface.as_ref());
+            let outgoing = WarmSlot {
+                player: outgoing_player,
+                surface: outgoing_surface,
+            };
+            match self
+                .warm_pool
+                .demote_and_acquire(playing.clone(), outgoing, now_secs)
+            {
+                Ok(AcquireResult::ReuseIdle(slot))
+                | Ok(AcquireResult::EvictedWarm { slot, .. }) => {
+                    self.player = Some(slot.player);
+                    self.surface = slot.surface;
+                }
+                Ok(AcquireResult::AllocateNew) => match self.spawn_player_slot() {
+                    Ok((new_player, new_surface)) => {
+                        self.player = Some(new_player);
+                        self.surface = new_surface;
+                    }
+                    Err(error) => {
+                        log::warn!("could not spawn warm mpv slot: {error}");
+                        if let Some(restored) = self.warm_pool.take_warm(&playing) {
+                            self.player = Some(restored.player);
+                            self.surface = restored.surface;
+                        }
+                    }
+                },
+                Err(outgoing) => {
+                    self.player = Some(outgoing.player);
+                    self.surface = outgoing.surface;
+                }
+            }
         }
         let snapshot = self.state.video_tabs.take_context(&video.id);
         self.active_streams = None;
@@ -664,15 +881,21 @@ impl App {
         self.state.segments.clear();
         self.state.segments_loaded = false;
         self.state.skipped.clear();
-        let target_audio_only = playback_snapshot.as_ref().is_some_and(|p| p.audio_only);
+        let target_audio_only = if promoted_warm {
+            self.player.as_ref().is_some_and(Mpv::audio_only)
+        } else {
+            playback_snapshot.as_ref().is_some_and(|p| p.audio_only)
+        };
         if self.state.audio_only != target_audio_only
-            || self
-                .player
-                .as_ref()
-                .is_some_and(|p| p.audio_only() != target_audio_only)
+            || (!promoted_warm
+                && self
+                    .player
+                    .as_ref()
+                    .is_some_and(|p| p.audio_only() != target_audio_only))
         {
             self.state.audio_only = target_audio_only;
-            if let Some(player) = &mut self.player
+            if !promoted_warm
+                && let Some(player) = &mut self.player
                 && let Err(error) = player.set_audio_only(target_audio_only)
             {
                 log::warn!("mpv: {error}");
@@ -712,8 +935,13 @@ impl App {
         self.state.request_dearrow(&video.id);
         // A live stream starts at its live edge, not where it was left.
         let start = start.filter(|_| !video.live);
-        if let Some(surface) = &self.surface {
+        if !promoted_warm && let Some(surface) = &self.surface {
             surface.forget();
+        }
+        if self.state.pip_open
+            && let Some(surface) = &self.surface
+        {
+            surface.set_viewport(Some(player::pip_viewport_id()));
         }
         let manual_speed = playback_snapshot
             .as_ref()
@@ -725,6 +953,24 @@ impl App {
         self.speed_channel_applied = !video.live && video.channel_id.is_some();
         let looping = self.state.playback_loop || self.state.loops_short(&video);
         if let Some(player) = &mut self.player {
+            let (ahead, back) = self.state.settings.playback_buffer.limits();
+            if let Err(error) = player.set_buffer_limits(ahead, back) {
+                log::warn!("mpv: {error}");
+            }
+            if let Err(error) = player.set_volume(self.state.settings.volume) {
+                log::warn!("mpv: {error}");
+            }
+            if let Err(error) = player.set_muted(outgoing_muted) {
+                log::warn!("mpv: {error}");
+            }
+            if let Err(error) = player.set_max_resolution(self.state.settings.quality.limit()) {
+                log::warn!("mpv: {error}");
+            }
+            if let Err(error) =
+                player.set_caption_languages(player::caption_languages(&self.state.settings))
+            {
+                log::warn!("mpv: {error}");
+            }
             if let Err(error) = player.set_looping(looping) {
                 log::warn!("mpv: {error}");
             }
@@ -735,71 +981,83 @@ impl App {
             if let Err(error) = player.set_speed(initial_speed) {
                 log::warn!("mpv: {error}");
             }
-            match admission.expect("playback admission requires a player") {
-                Ok(request) => {
-                    let signed_in = take_bot_check_retry(
-                        &mut self.bot_checked_videos,
-                        &video.id,
-                        &request,
-                        player,
-                    );
-                    // Skip direct stream reuse when captions are enabled so
-                    // yt-dlp still supplies YouTube subtitle tracks to mpv.
-                    let direct_streams = (!video.live
-                        && !signed_in
-                        && self.state.settings.captions.is_none())
-                    .then_some(cached_streams)
-                    .flatten()
-                    .filter(|cached| {
-                        cached.matches(self.state.settings.quality, target_audio_only, util::now())
-                    });
-                    if let Some(cached) = direct_streams {
-                        self.state.player_error = player
-                            .load_direct(&mpv::DirectLoad {
-                                primary_url: &cached.streams.primary_url,
-                                audio_url: cached.streams.audio_url.as_deref(),
-                                user_agent: cached.streams.user_agent.as_deref(),
-                                start,
-                                paused: restore_paused,
-                            })
-                            .err()
-                            .map(|error| error.to_string());
-                        if self.state.player_error.is_none() {
-                            self.active_streams = Some(cached);
-                            self.direct_fallback = Some(DirectFallback {
-                                load: player.load_id(),
-                                start,
-                                paused: restore_paused,
-                            });
+            if promoted_warm {
+                self.playback_request = None;
+                self.state.player_error = None;
+                self.active_streams = cached_streams;
+                if let Err(error) = player.set_paused(restore_paused) {
+                    log::warn!("mpv: {error}");
+                }
+            } else {
+                match admission.expect("playback admission requires a player") {
+                    Ok(request) => {
+                        let signed_in = take_bot_check_retry(
+                            &mut self.bot_checked_videos,
+                            &video.id,
+                            &request,
+                            player,
+                        );
+                        // Skip direct stream reuse when captions are enabled so
+                        // yt-dlp still supplies YouTube subtitle tracks to mpv.
+                        let direct_streams =
+                            (!video.live && !signed_in && self.state.settings.captions.is_none())
+                                .then_some(cached_streams)
+                                .flatten()
+                                .filter(|cached| {
+                                    cached.matches(
+                                        self.state.settings.quality,
+                                        target_audio_only,
+                                        util::now(),
+                                    )
+                                });
+                        if let Some(cached) = direct_streams {
+                            self.state.player_error = player
+                                .load_direct(&mpv::DirectLoad {
+                                    primary_url: &cached.streams.primary_url,
+                                    audio_url: cached.streams.audio_url.as_deref(),
+                                    user_agent: cached.streams.user_agent.as_deref(),
+                                    start,
+                                    paused: restore_paused,
+                                })
+                                .err()
+                                .map(|error| error.to_string());
+                            if self.state.player_error.is_none() {
+                                self.active_streams = Some(cached);
+                                self.direct_fallback = Some(DirectFallback {
+                                    load: player.load_id(),
+                                    start,
+                                    paused: restore_paused,
+                                });
+                            }
+                        } else {
+                            self.state.player_error = player
+                                .load_with_browser_session(&video.url(), start, signed_in)
+                                .err()
+                                .map(|error| error.to_string());
+                            if self.state.player_error.is_none()
+                                && restore_paused
+                                && let Err(error) = player.set_paused(true)
+                            {
+                                log::warn!("mpv: {error}");
+                            }
                         }
-                    } else {
-                        self.state.player_error = player
-                            .load_with_browser_session(&video.url(), start, signed_in)
-                            .err()
-                            .map(|error| error.to_string());
-                        if self.state.player_error.is_none()
-                            && restore_paused
-                            && let Err(error) = player.set_paused(true)
-                        {
+                        self.playback_request = self.state.player_error.is_none().then(|| {
+                            PlaybackRequest::new(
+                                player.load_id(),
+                                request,
+                                Instant::now(),
+                                self.backend.context(),
+                            )
+                        });
+                    }
+                    Err(message) => {
+                        if let Err(error) = player.stop() {
                             log::warn!("mpv: {error}");
                         }
+                        self.playback_request = None;
+                        self.playback_deferred = true;
+                        self.state.player_error = Some(message.into());
                     }
-                    self.playback_request = self.state.player_error.is_none().then(|| {
-                        PlaybackRequest::new(
-                            player.load_id(),
-                            request,
-                            Instant::now(),
-                            self.backend.context(),
-                        )
-                    });
-                }
-                Err(message) => {
-                    if let Err(error) = player.stop() {
-                        log::warn!("mpv: {error}");
-                    }
-                    self.playback_request = None;
-                    self.playback_deferred = true;
-                    self.state.player_error = Some(message.into());
                 }
             }
         }
@@ -1050,13 +1308,15 @@ impl App {
     /// Which browser's session mpv's yt-dlp falls back on for a video
     /// YouTube refuses signed out; `None` forgets it.
     pub(super) fn set_playback_cookies(&mut self, browser: Option<String>) {
-        let Some(player) = &mut self.player else {
-            return;
-        };
         if browser.is_some() {
             log::debug!("signed-in playback retry enabled");
         }
-        player.set_cookies_from_browser(browser);
+        if let Some(player) = &mut self.player {
+            player.set_cookies_from_browser(browser.clone());
+        }
+        for (_, slot) in self.warm_pool.slots_mut() {
+            slot.player.set_cookies_from_browser(browser.clone());
+        }
     }
 
     fn retry_signed_in_playback(&mut self, intent: RequestIntent) -> bool {
@@ -1189,6 +1449,12 @@ impl App {
             log::info!("quality set to {quality:?}");
             self.state.settings.quality = quality;
             self.save_settings();
+            self.evict_all_warm_slots();
+            for (_, slot) in self.warm_pool.slots_mut() {
+                if let Err(error) = slot.player.set_max_resolution(quality.limit()) {
+                    log::warn!("mpv: {error}");
+                }
+            }
         }
         let Some(player) = &mut self.player else {
             return;

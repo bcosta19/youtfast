@@ -54,7 +54,7 @@ All paths below are relative to [`crates/`](../crates/).
 | `youtfast-backend` | `src/lib.rs`: runtime, request scheduling and persistence writers; `protocol`: `Command`, `Event`, `Slot`; `sync`: direct peer-to-peer device library listener and client |
 | `youtfast-cast` | `src/lib.rs`: Google Cast adapter; `dial`: discovery/app lifecycle; `lounge`: YouTube on TV transport |
 | `youtfast-youtube` | `backoff`: shared request circuit; `innertube`: data/account API; `ytdlp`: extraction JSON; `extras`: captions/storyboards; `thumbs`: bounded image cache; `sponsorblock`: segments; `dearrow`: community titles/thumbnails |
-| `youtfast-logic` | `alerts`, `history`, `recommend`, `video_tabs`: pure decisions over application data |
+| `youtfast-logic` | `alerts`, `history`, `recommend`, `video_tabs`, `warm_pool`: pure decisions over application data |
 | `youtfast-storage` | `library`, `settings`, `account`, `takeout`, `backup`, `sync`, `paths`: persistence, credentials, imports, exports and device sync |
 | `youtfast-desktop` | `instance`: single instance; `diagnostics`: redacted logs; `updater`: verified release installation |
 | `youtfast-core` | `model`, `util`, `links`, `privacy`: shared types, formatting, URL parsing and controlled errors; no IO or drawing |
@@ -353,7 +353,7 @@ sequenceDiagram
 | Image lifetime | `images::remote` forgets undrawn images after one minute; downloads are bounded by `thumbs::DOWNLOADS`, retry with backoff, and cannot recreate forgotten retry entries |
 | Kept thumbnails | `thumbs::cached` answers without waiting for a download turn |
 | Watch details | `App::details_cache`: latest 50 videos, 30-minute lifetime |
-| Inactive video tabs | `VideoTabs<TabSnapshot>` keeps bounded watch-page state (up to 100 comments, replies, SponsorBlock segments, scroll offset, playback position/pause/audio-only/speed) and in-memory-only signed-out direct HTTPS stream URLs (`ytdlp::StreamUrls`, never persisted or logged) so switching back skips `yt-dlp` and InnerTube reloads; failed direct loads fall back once to `yt-dlp`, and account changes clear account-scoped fields and cached streams |
+| Inactive video tabs | `VideoTabs<TabSnapshot>` keeps bounded watch-page state (up to 100 comments, replies, SponsorBlock segments, scroll offset, playback position/pause/audio-only/speed) and in-memory-only signed-out direct HTTPS stream URLs (`ytdlp::StreamUrls`, never persisted or logged). Alongside the active player, `App::warm_pool` (`youtfast_logic::warm_pool::WarmPool`) lazily holds up to 2 warm `(Mpv, VideoSurface)` slots (`K = 3` total), paused with a shrunk 24 / 8 MiB demuxer budget for instant switching; older tabs evict via LRU or after a 5-minute idle TTL to idle reclaimed slots (`stop()` + `release_if_idle`) and reload through cached stream URLs with one-shot `yt-dlp` fallback. Account and quality changes evict warm slots, and `App::on_exit` destroys every warm surface with the GL context current before dropping its `Mpv` |
 | Channel metadata | `State::channel_info`: handles, counts, bio snippets and verified flags enriched in memory from InnerTube channel/search/header responses; cleared on account changes |
 
 Local address identification waits for a 500 ms pause in sync configuration

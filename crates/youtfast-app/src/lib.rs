@@ -20,7 +20,8 @@ use youtfast_core::model::{
 use youtfast_core::util;
 use youtfast_desktop::instance::{self, Queue as RemoteQueue};
 use youtfast_logic::alerts;
-use youtfast_mpv::{self as mpv, Mpv, NativeDisplay, VideoSurface};
+use youtfast_logic::warm_pool::{SlotKind, WarmPool};
+use youtfast_mpv::{self as mpv, GetProcAddress, Mpv, NativeDisplay, VideoSurface};
 use youtfast_storage::account;
 use youtfast_storage::library::{Account, DevicePlaylist, Import, Library};
 use youtfast_storage::paths::Dirs;
@@ -1336,6 +1337,14 @@ pub struct App {
     dirs: Dirs,
     /// `None` when mpv could not start; `state.player_error` says why.
     player: Option<Mpv>,
+    /// Bounded LRU pool of inactive warm/idle `(Mpv, VideoSurface)` slots
+    /// (`capacity = 2`, so `K = 3` total players with the active slot).
+    warm_pool: WarmPool<watch::WarmSlot>,
+    /// Monotonic epoch for warm-slot LRU and idle-TTL timing.
+    started_at: Instant,
+    /// OpenGL loader & native display handle saved for lazily creating warm slots.
+    gl_proc_address: Option<GetProcAddress>,
+    native_display: NativeDisplay,
     playback_request: Option<watch::PlaybackRequest>,
     /// In-memory direct stream URLs for the active video, moved into its tab
     /// snapshot when switching away.
@@ -1483,6 +1492,8 @@ impl App {
             ..State::default()
         };
         state.refresh_sync_addresses();
+        let gl_proc_address = cc.get_proc_address.clone();
+        let native_display = native_display(cc);
         let (player, surface) = match Mpv::new(
             ctx,
             state.settings.quality.limit(),
@@ -1494,11 +1505,11 @@ impl App {
                 if let Err(error) = player.set_buffer_limits(ahead, back) {
                     log::warn!("could not apply playback buffer limits: {error}");
                 }
-                let surface = cc.get_proc_address.clone().map(|get_proc_address| {
+                let surface = gl_proc_address.clone().map(|get_proc_address| {
                     VideoSurface::new(
                         player.handle(),
                         get_proc_address,
-                        native_display(cc),
+                        native_display,
                         ctx.clone(),
                     )
                 });
@@ -1519,6 +1530,10 @@ impl App {
             backend,
             dirs,
             player,
+            warm_pool: WarmPool::new(watch::MAX_WARM_SLOTS),
+            started_at: Instant::now(),
+            gl_proc_address,
+            native_display,
             surface,
             generation: 0,
             cast_worker: None,
@@ -2779,6 +2794,11 @@ impl eframe::App for App {
         {
             surface.release_if_idle(ui);
         }
+        for (kind, slot) in self.warm_pool.slots_mut() {
+            if matches!(kind, SlotKind::Idle) {
+                slot.release_if_idle(ui);
+            }
+        }
         self.theme_transition.paint(ui.ctx());
         let ctx = ui.ctx().clone();
         for action in actions {
@@ -2808,6 +2828,10 @@ impl eframe::App for App {
             surface.destroy(gl);
         }
         self.player = None;
+        let warm_pool = std::mem::replace(&mut self.warm_pool, WarmPool::new(0));
+        for slot in warm_pool.into_slots() {
+            slot.destroy(gl);
+        }
         if !self.update_dispatched {
             self.update_dispatched = true;
             if let Some(pending) = self.pending_update.take() {
