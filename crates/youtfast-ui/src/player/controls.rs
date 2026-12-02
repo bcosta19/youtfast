@@ -50,7 +50,7 @@ impl ButtonLayout {
             fullscreen: true,
             page_controls,
             pip: page_controls,
-            captions: !status.subtitles.is_empty(),
+            captions: status.captions_available(),
             audio_and_cast: mode != Mode::Short,
         }
     }
@@ -680,8 +680,11 @@ mod tests {
             ),
         ] {
             for &width in widths {
-                for captions in [false, true] {
+                // None, loaded subtitle tracks, and a direct load that can
+                // request tracks on demand.
+                for (captions, direct_stream) in [(false, false), (true, false), (false, true)] {
                     let mut status = status.clone();
+                    status.direct_stream = direct_stream;
                     if !captions {
                         status.subtitles.clear();
                     }
@@ -696,9 +699,10 @@ mod tests {
                             },
                             |ui| {
                                 let row = ui.max_rect();
-                                let layout = ButtonLayout::new(&state, &status, mode, live)
-                                    .preferred(row.width(), mode)
-                                    .compact(row.width());
+                                let layout = ButtonLayout::new(&state, &status, mode, live);
+                                assert_eq!(layout.captions, captions || direct_stream);
+                                let layout =
+                                    layout.preferred(row.width(), mode).compact(row.width());
                                 let (left, right) = buttons(
                                     ui,
                                     layout,

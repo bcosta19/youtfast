@@ -192,7 +192,7 @@ fn menu_rows(state: &State, status: &Status, live: bool) -> usize {
     match state.player_menu {
         PlayerMenu::Closed => 0,
         PlayerMenu::Main => {
-            4 + usize::from(!at_live_edge(live, status)) + usize::from(!status.subtitles.is_empty())
+            4 + usize::from(!at_live_edge(live, status)) + usize::from(status.captions_available())
         }
         PlayerMenu::Speed => 1 + usize::from(!live && has_channel_id(state)) + SPEEDS.len(),
         PlayerMenu::Quality => 2 + offered(state).len(),
@@ -262,7 +262,7 @@ fn main_menu(
     {
         actions.push(Action::SetAutoplay(!on));
     }
-    if !status.subtitles.is_empty() {
+    if status.captions_available() {
         let current = status
             .subtitles
             .iter()
@@ -272,7 +272,12 @@ fn main_menu(
                 |subtitle| subtitle.title.clone(),
             );
         if value_row(ui, &tr(locale, "Captions"), &current).clicked() {
-            state.player_menu = PlayerMenu::Captions;
+            if status.direct_stream {
+                actions.push(Action::ToggleCaptions);
+                state.player_menu = PlayerMenu::Closed;
+            } else {
+                state.player_menu = PlayerMenu::Captions;
+            }
         }
     }
     if !at_live_edge(live, status) {

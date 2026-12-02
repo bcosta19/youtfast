@@ -156,6 +156,14 @@ pub struct Status {
     pub muted: bool,
     /// The captions the video offers, as yt-dlp handed them to mpv.
     pub subtitles: Vec<Subtitle>,
+    /// This file bypassed yt-dlp; captions require a reload through the hook.
+    pub direct_stream: bool,
+}
+
+impl Status {
+    pub fn captions_available(&self) -> bool {
+        !self.subtitles.is_empty() || (self.direct_stream && !self.idle)
+    }
 }
 
 /// A captions track of the video playing.
@@ -602,6 +610,7 @@ impl Mpv {
         let _ = self.command(&["del", "user-data/mpv/ytdl/json-subprocess-result"]);
         let options = direct_load_options(spec);
         self.load_with(spec.primary_url, &options)?;
+        self.status.direct_stream = true;
         self.status.video_aspect = 0.0;
         self.set_paused(spec.paused)
     }
@@ -712,6 +721,8 @@ impl Mpv {
         self.at_end = false;
         self.status.idle = true;
         self.status.has_video = false;
+        self.status.direct_stream = false;
+        self.status.subtitles.clear();
         self.status.buffering = true;
         self.status.position = 0.0;
         self.status.duration = 0.0;
@@ -791,6 +802,17 @@ impl Mpv {
             "ytdl-raw-options",
             &raw_options(self.max_resolution, &self.captions),
         )
+    }
+
+    /// Reads tracks after an explicit captions request, independent of when
+    /// the asynchronous track-list observation reaches the caller.
+    pub fn refresh_subtitles(&mut self) {
+        let tracks = self
+            .get_property("track-list")
+            .as_deref()
+            .map(Tracks::from_track_list)
+            .unwrap_or_default();
+        self.status.subtitles = tracks.subtitles;
     }
 
     /// Shows the captions track `id` (from [`Status::subtitles`]), or none.

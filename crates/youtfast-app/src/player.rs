@@ -548,26 +548,34 @@ impl App {
     /// `c` and the captions button: off when shown, else the kept language
     /// (or the first track offered).
     pub(super) fn toggle_captions(&mut self) {
-        let Some(subtitles) = self
-            .player
-            .as_ref()
-            .map(|player| player.status().subtitles.clone())
-        else {
+        let Some(status) = self.player.as_ref().map(Mpv::status) else {
             return;
         };
-        if subtitles.iter().any(|subtitle| subtitle.selected) {
+        if status.direct_stream {
+            self.reload_playback(true);
+        } else if status.subtitles.iter().any(|subtitle| subtitle.selected) {
             self.set_subtitle(None);
-            return;
+        } else {
+            self.enable_loaded_captions();
         }
+    }
+
+    /// Select an offered track, including after an explicit yt-dlp reload.
+    pub(super) fn enable_loaded_captions(&mut self) {
+        self.captions_pending = false;
+        let Some(status) = self.player.as_ref().map(Mpv::status) else {
+            return;
+        };
+        let subtitles = &status.subtitles;
         let kept = self
             .state
             .settings
             .captions
             .as_deref()
-            .and_then(|lang| pick_subtitle(&subtitles, lang));
+            .and_then(|lang| pick_subtitle(subtitles, lang));
         let desktop = caption_languages(&self.state.settings)
             .iter()
-            .find_map(|lang| pick_subtitle(&subtitles, lang));
+            .find_map(|lang| pick_subtitle(subtitles, lang));
         let any = subtitles.first().map(|subtitle| subtitle.id);
         match kept.or(desktop).or(any) {
             Some(id) => self.set_subtitle(Some(id)),

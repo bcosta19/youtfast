@@ -133,6 +133,11 @@ of libmpv 0.42+ waits for it, and `STREAM_OPTIONS` (mpv's `stream-lavf-o`) has
 ffmpeg retry the 403 for up to about 11 seconds on older libmpv
 ([YT-9](youtube-api-format.md#yt-9-streams-refused-until-available_at-2026-11-17)).
 
+Cold tabs can reopen a cached stream without running yt-dlp. If the cached
+stream fails to open, the yt-dlp fallback keeps the original playback permit
+and its deadline. Turning captions on during direct playback reloads through
+yt-dlp at the current position and keeps the paused state.
+
 ```mermaid
 stateDiagram-v2
     [*] --> Waiting

@@ -64,6 +64,7 @@ pub(super) struct PlaybackRequest {
     load: mpv::LoadId,
     permit: RequestPermit,
     deadline: Option<Instant>,
+    enable_captions: bool,
 }
 
 /// Parameters kept while a cached direct stream load is opening so a stale or
@@ -72,6 +73,25 @@ pub(super) struct DirectFallback {
     load: mpv::LoadId,
     start: Option<f64>,
     paused: bool,
+}
+
+impl DirectFallback {
+    fn retry(
+        self,
+        player: &mut Mpv,
+        url: &str,
+        request: &mut PlaybackRequest,
+    ) -> Result<(), mpv::Error> {
+        player.load_with_browser_session(url, self.start, false)?;
+        if self.paused
+            && let Err(error) = player.set_paused(true)
+        {
+            log::warn!("mpv: {error}");
+        }
+        // It's the same admitted play attempt. Keep its permit and deadline.
+        request.load = player.load_id();
+        Ok(())
+    }
 }
 
 impl PlaybackRequest {
@@ -89,6 +109,7 @@ impl PlaybackRequest {
             load,
             permit,
             deadline,
+            enable_captions: false,
         }
     }
 
@@ -478,12 +499,20 @@ impl App {
                         .take_if(|fallback| fallback.load == load);
                     self.state.player_error = None;
                     self.captions_pending = self.state.settings.captions.is_some();
+                    if self.playback_request.as_mut().is_some_and(|request| {
+                        request.load == load && std::mem::take(&mut request.enable_captions)
+                    }) {
+                        if let Some(player) = &mut self.player {
+                            player.refresh_subtitles();
+                        }
+                        self.enable_loaded_captions();
+                    }
                     if let Some(surface) = &self.surface {
                         surface.allow_frames();
                     }
                 }
                 mpv::Event::Failed(load, failure) => {
-                    let Some(request) = self
+                    let Some(mut request) = self
                         .playback_request
                         .take_if(|request| request.load == load)
                     else {
@@ -493,14 +522,24 @@ impl App {
                         .direct_fallback
                         .take_if(|fallback| fallback.load == load)
                     {
-                        let intent = request.permit.intent();
-                        if self.retry_direct_fallback(fallback, intent) {
-                            log::info!(
-                                "cached stream failed ({failure:?}); falling back to yt-dlp"
-                            );
-                            continue;
+                        self.active_streams = None;
+                        if !playback_was_limited(failure)
+                            && let (Some(player), Some(video)) =
+                                (&mut self.player, &self.state.watching)
+                        {
+                            match fallback.retry(player, &video.url(), &mut request) {
+                                Ok(()) => {
+                                    self.playback_request = Some(request);
+                                    log::info!(
+                                        "cached stream failed ({failure:?}); falling back to yt-dlp"
+                                    );
+                                    continue;
+                                }
+                                Err(error) => log::warn!("mpv: {error}"),
+                            }
                         }
                     }
+                    let enable_captions = request.enable_captions;
                     let intent = request.failed(failure);
                     if failure == mpv::Failure::BotCheck
                         && let Some(video) = &self.state.watching
@@ -512,7 +551,7 @@ impl App {
                     let retried = matches!(
                         failure,
                         mpv::Failure::AgeRestricted | mpv::Failure::Unavailable
-                    ) && self.retry_signed_in_playback(intent);
+                    ) && self.retry_signed_in_playback(intent, enable_captions);
                     if retried {
                         log::info!("refused signed out ({failure:?}); trying signed in");
                     } else {
@@ -1316,7 +1355,7 @@ impl App {
         self.playback_browser = browser;
     }
 
-    fn retry_signed_in_playback(&mut self, intent: RequestIntent) -> bool {
+    fn retry_signed_in_playback(&mut self, intent: RequestIntent, enable_captions: bool) -> bool {
         let Ok(request) = self
             .backend
             .begin_playback(intent == RequestIntent::UserInitiated)
@@ -1326,58 +1365,31 @@ impl App {
         let Some(player) = &mut self.player else {
             return false;
         };
+        let paused = player.status().paused;
         let retried = player.retry_signed_in().unwrap_or_else(|error| {
             log::warn!("mpv: {error}");
             false
         });
-        self.playback_request = retried.then(|| {
-            PlaybackRequest::new(
-                player.load_id(),
-                request,
-                Instant::now(),
-                self.backend.context(),
-            )
-        });
-        retried
-    }
-
-    /// Falls back once to fresh yt-dlp extraction when a cached direct stream
-    /// URL fails to open (for example after an IP change or early HTTP 403).
-    fn retry_direct_fallback(&mut self, fallback: DirectFallback, intent: RequestIntent) -> bool {
-        self.active_streams = None;
-        let Some(video) = self.state.watching.as_ref() else {
-            return false;
-        };
-        let Ok(request) = self
-            .backend
-            .begin_playback(intent == RequestIntent::UserInitiated)
-        else {
-            return false;
-        };
-        let Some(player) = &mut self.player else {
-            return false;
-        };
-        if let Err(error) = player.load_with_browser_session(&video.url(), fallback.start, false) {
-            log::warn!("mpv: {error}");
-            return false;
-        }
-        if fallback.paused
+        if retried
+            && paused
             && let Err(error) = player.set_paused(true)
         {
             log::warn!("mpv: {error}");
         }
-        self.playback_request = Some(PlaybackRequest::new(
-            player.load_id(),
-            request,
-            Instant::now(),
-            self.backend.context(),
-        ));
-        true
+        self.playback_request = retried.then(|| {
+            let mut request = PlaybackRequest::new(
+                player.load_id(),
+                request,
+                Instant::now(),
+                self.backend.context(),
+            );
+            request.enable_captions = enable_captions;
+            request
+        });
+        retried
     }
 
-    fn reload_playback(&mut self) {
-        self.active_streams = None;
-        self.direct_fallback = None;
+    pub(super) fn reload_playback(&mut self, enable_captions: bool) {
         let (Some(player), Some(video)) = (&mut self.player, &self.state.watching) else {
             return;
         };
@@ -1385,18 +1397,33 @@ impl App {
         if status.idle {
             return;
         }
-        let Ok(request) = self.backend.begin_playback(false) else {
-            return;
+        let permit = match self.backend.begin_playback(enable_captions) {
+            Ok(permit) => permit,
+            Err(message) => {
+                if enable_captions {
+                    self.show_osd(message.to_owned());
+                }
+                return;
+            }
         };
+        self.active_streams = None;
+        self.direct_fallback = None;
         self.playback_request = match player.reload(&video.url(), status.position, status.paused) {
-            Ok(()) => Some(PlaybackRequest::new(
-                player.load_id(),
-                request,
-                Instant::now(),
-                self.backend.context(),
-            )),
+            Ok(()) => {
+                let mut request = PlaybackRequest::new(
+                    player.load_id(),
+                    permit,
+                    Instant::now(),
+                    self.backend.context(),
+                );
+                request.enable_captions = enable_captions;
+                Some(request)
+            }
             Err(error) => {
                 log::warn!("mpv: {error}");
+                if enable_captions {
+                    self.show_osd(error.to_string());
+                }
                 None
             }
         };
@@ -1428,7 +1455,7 @@ impl App {
             log::warn!("mpv: {error}");
             return;
         }
-        self.reload_playback();
+        self.reload_playback(false);
     }
 
     /// Bounds the streams from now on, and reloads the video being watched
@@ -1463,7 +1490,7 @@ impl App {
             log::warn!("mpv: {error}");
             return;
         }
-        self.reload_playback();
+        self.reload_playback(false);
     }
 
     /// Back to the watch page of the video playing, from the mini player
@@ -1689,6 +1716,35 @@ mod tests {
             &mut player,
             deadline + PLAYBACK_PROBE_TIMEOUT
         ));
+    }
+
+    #[test]
+    fn expired_cached_stream_retries_under_the_same_probe() {
+        use youtfast_youtube::backoff::{RequestGate, Status};
+
+        let ctx = egui::Context::default();
+        let gate = RequestGate::default();
+        gate.begin(RequestIntent::Background).unwrap().limited(None);
+        let Status::PausedUntil(now) = gate.status() else {
+            panic!("expected pause");
+        };
+        let permit = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
+        let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+        let cached = player.load_id();
+        let mut request = PlaybackRequest::new(cached, permit, now, &ctx);
+        DirectFallback {
+            load: cached,
+            start: Some(12.0),
+            paused: true,
+        }
+        .retry(&mut player, "memory://synthetic", &mut request)
+        .unwrap();
+
+        assert!(gate.begin_at(RequestIntent::UserInitiated, now).is_err());
+        request.loaded(cached);
+        assert!(matches!(gate.status(), Status::Probing { .. }));
+        request.loaded(player.load_id());
+        assert_eq!(gate.status(), Status::Ready);
     }
 
     #[test]
