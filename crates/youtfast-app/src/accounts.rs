@@ -119,6 +119,8 @@ impl App {
         self.state.playing_more = None;
         self.state.playing_more_state = Fetch::Idle;
         self.state.playing_waiting = None;
+        self.active_streams = None;
+        self.direct_fallback = None;
         for snapshot in self.state.video_tabs.contexts_mut() {
             snapshot.clear_account_data();
         }

@@ -11,6 +11,14 @@ pub(super) struct PlaybackRequest {
     deadline: Option<Instant>,
 }
 
+/// Parameters kept while a cached direct stream load is opening so a stale or
+/// refused stream URL can fall back once to fresh yt-dlp extraction.
+pub(super) struct DirectFallback {
+    load: mpv::LoadId,
+    start: Option<f64>,
+    paused: bool,
+}
+
 impl PlaybackRequest {
     pub(super) fn new(
         load: mpv::LoadId,
@@ -312,6 +320,7 @@ impl App {
         };
         let now = Instant::now();
         if PlaybackRequest::cancel_if_expired(&mut self.playback_request, player, now) {
+            self.direct_fallback = None;
             self.playback_deferred = true;
             self.playback_report.cancel();
             self.state.player_error = Some("The request timed out. Retry.".into());
@@ -349,6 +358,9 @@ impl App {
                     if let Some(request) = &mut self.playback_request {
                         request.loaded(load);
                     }
+                    let _ = self
+                        .direct_fallback
+                        .take_if(|fallback| fallback.load == load);
                     self.state.player_error = None;
                     self.captions_pending = self.state.settings.captions.is_some();
                     if let Some(surface) = &self.surface {
@@ -362,6 +374,18 @@ impl App {
                     else {
                         continue;
                     };
+                    if let Some(fallback) = self
+                        .direct_fallback
+                        .take_if(|fallback| fallback.load == load)
+                    {
+                        let intent = request.permit.intent();
+                        if self.retry_direct_fallback(fallback, intent) {
+                            log::info!(
+                                "cached stream failed ({failure:?}); falling back to yt-dlp"
+                            );
+                            continue;
+                        }
+                    }
                     let intent = request.failed(failure);
                     if failure == mpv::Failure::BotCheck
                         && let Some(video) = &self.state.watching
@@ -426,6 +450,12 @@ impl App {
             // Kept from before a quality change until there is news.
             let loaded = ytdlp::ytdl_loaded(&json);
             self.state.resolutions = loaded.resolutions;
+            let signed_in = self.player.as_ref().is_some_and(Mpv::is_signed_in);
+            let same_video = loaded
+                .video
+                .as_ref()
+                .zip(self.state.watching.as_ref())
+                .is_some_and(|(details, watching)| details.id == watching.id);
             if let (Some(details), Some(watching)) = (loaded.video, self.state.watching.as_mut())
                 && details.id == watching.id
             {
@@ -439,6 +469,13 @@ impl App {
                 self.recheck_topic_search_history();
                 self.save_library();
                 self.sync_started_video_speed();
+            }
+            if same_video && !signed_in && !self.state.watching_live() {
+                self.active_streams = loaded.streams.map(|streams| CachedStreams {
+                    streams,
+                    quality: self.state.settings.quality,
+                    audio_only: self.state.audio_only,
+                });
             }
         }
     }
@@ -473,6 +510,7 @@ impl App {
             playing,
             playback,
             watch,
+            cached_streams: self.active_streams.take(),
         }
     }
 
@@ -526,6 +564,8 @@ impl App {
             log::warn!("mpv: {error}");
         }
         self.playback_request = None;
+        self.active_streams = None;
+        self.direct_fallback = None;
         self.playback_deferred = false;
         self.playback_report.cancel();
         self.playing_generation += 1;
@@ -570,13 +610,16 @@ impl App {
             self.state.video_tabs.stash(&playing, snapshot);
         }
         let snapshot = self.state.video_tabs.take_context(&video.id);
-        let (playing_context, playback_snapshot, watch_snapshot) = match snapshot {
+        self.active_streams = None;
+        self.direct_fallback = None;
+        let (playing_context, playback_snapshot, watch_snapshot, cached_streams) = match snapshot {
             Some(snapshot) => (
                 Some(snapshot.playing),
                 Some(snapshot.playback),
                 Some(snapshot.watch),
+                snapshot.cached_streams,
             ),
-            None => (None, None, None),
+            None => (None, None, None, None),
         };
         match origin {
             OpenOrigin::Tab => {
@@ -700,15 +743,46 @@ impl App {
                         &request,
                         player,
                     );
-                    self.state.player_error = player
-                        .load_with_browser_session(&video.url(), start, signed_in)
-                        .err()
-                        .map(|error| error.to_string());
-                    if self.state.player_error.is_none()
-                        && restore_paused
-                        && let Err(error) = player.set_paused(true)
-                    {
-                        log::warn!("mpv: {error}");
+                    // Skip direct stream reuse when captions are enabled so
+                    // yt-dlp still supplies YouTube subtitle tracks to mpv.
+                    let direct_streams = (!video.live
+                        && !signed_in
+                        && self.state.settings.captions.is_none())
+                    .then_some(cached_streams)
+                    .flatten()
+                    .filter(|cached| {
+                        cached.matches(self.state.settings.quality, target_audio_only, util::now())
+                    });
+                    if let Some(cached) = direct_streams {
+                        self.state.player_error = player
+                            .load_direct(&mpv::DirectLoad {
+                                primary_url: &cached.streams.primary_url,
+                                audio_url: cached.streams.audio_url.as_deref(),
+                                user_agent: cached.streams.user_agent.as_deref(),
+                                start,
+                                paused: restore_paused,
+                            })
+                            .err()
+                            .map(|error| error.to_string());
+                        if self.state.player_error.is_none() {
+                            self.active_streams = Some(cached);
+                            self.direct_fallback = Some(DirectFallback {
+                                load: player.load_id(),
+                                start,
+                                paused: restore_paused,
+                            });
+                        }
+                    } else {
+                        self.state.player_error = player
+                            .load_with_browser_session(&video.url(), start, signed_in)
+                            .err()
+                            .map(|error| error.to_string());
+                        if self.state.player_error.is_none()
+                            && restore_paused
+                            && let Err(error) = player.set_paused(true)
+                        {
+                            log::warn!("mpv: {error}");
+                        }
                     }
                     self.playback_request = self.state.player_error.is_none().then(|| {
                         PlaybackRequest::new(
@@ -1010,7 +1084,43 @@ impl App {
         retried
     }
 
+    /// Falls back once to fresh yt-dlp extraction when a cached direct stream
+    /// URL fails to open (for example after an IP change or early HTTP 403).
+    fn retry_direct_fallback(&mut self, fallback: DirectFallback, intent: RequestIntent) -> bool {
+        self.active_streams = None;
+        let Some(video) = self.state.watching.as_ref() else {
+            return false;
+        };
+        let Ok(request) = self
+            .backend
+            .begin_playback(intent == RequestIntent::UserInitiated)
+        else {
+            return false;
+        };
+        let Some(player) = &mut self.player else {
+            return false;
+        };
+        if let Err(error) = player.load_with_browser_session(&video.url(), fallback.start, false) {
+            log::warn!("mpv: {error}");
+            return false;
+        }
+        if fallback.paused
+            && let Err(error) = player.set_paused(true)
+        {
+            log::warn!("mpv: {error}");
+        }
+        self.playback_request = Some(PlaybackRequest::new(
+            player.load_id(),
+            request,
+            Instant::now(),
+            self.backend.context(),
+        ));
+        true
+    }
+
     fn reload_playback(&mut self) {
+        self.active_streams = None;
+        self.direct_fallback = None;
         let (Some(player), Some(video)) = (&mut self.player, &self.state.watching) else {
             return;
         };
@@ -1736,13 +1846,30 @@ mod tests {
                 scroll_offset: 300.0,
                 ..WatchSnapshot::default()
             },
+            cached_streams: Some(CachedStreams {
+                streams: ytdlp::StreamUrls {
+                    primary_url: "https://rr1.example.invalid/video?expire=2000000000".into(),
+                    audio_url: None,
+                    user_agent: None,
+                    expires_at: 2_000_000_000,
+                },
+                quality: Quality::Max(1080),
+                audio_only: false,
+            }),
         };
+        let cached = snapshot.cached_streams.as_ref().unwrap();
+        assert!(cached.matches(Quality::Max(1080), false, 1_999_999_000));
+        assert!(!cached.matches(Quality::Max(720), false, 1_999_999_000));
+        assert!(!cached.matches(Quality::Max(1080), true, 1_999_999_000));
+        assert!(!cached.matches(Quality::Max(1080), false, 1_999_999_950));
+
         snapshot.clear_account_data();
         assert!(snapshot.playing.playlist.is_none());
         assert!(snapshot.watch.details.is_none());
         assert!(snapshot.watch.comments.is_none());
         assert!(snapshot.watch.comments_next.is_none());
         assert!(snapshot.watch.comments_visitor_data.is_none());
+        assert!(snapshot.cached_streams.is_none());
         assert_eq!(snapshot.playback.position, Some(12.5));
         assert!(snapshot.playback.paused);
         assert!(snapshot.playback.audio_only);

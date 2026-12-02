@@ -465,12 +465,33 @@ pub struct WatchSnapshot {
     pub(crate) scroll_offset: f32,
 }
 
+/// In-memory extracted stream URLs scoped to the quality and mode they were
+/// fetched for. Dropped when the tab closes, the account changes, or playback
+/// falls back to yt-dlp.
+#[derive(Clone, Debug)]
+pub struct CachedStreams {
+    pub(crate) streams: ytdlp::StreamUrls,
+    pub(crate) quality: Quality,
+    pub(crate) audio_only: bool,
+}
+
+impl CachedStreams {
+    /// Whether these cached streams match the requested playback mode and have
+    /// enough lifetime left before YouTube's signed expiry.
+    pub(crate) fn matches(&self, quality: Quality, audio_only: bool, now: i64) -> bool {
+        self.audio_only == audio_only
+            && (audio_only || self.quality == quality)
+            && self.streams.is_fresh(now)
+    }
+}
+
 /// State stashed by a video tab while another tab plays.
 #[derive(Debug, Default)]
 pub struct TabSnapshot {
     pub(crate) playing: PlayingContext,
     pub(crate) playback: PlaybackSnapshot,
     pub(crate) watch: WatchSnapshot,
+    pub(crate) cached_streams: Option<CachedStreams>,
 }
 
 impl TabSnapshot {
@@ -486,6 +507,7 @@ impl TabSnapshot {
         self.watch.comment_pages.clear();
         self.watch.replies.clear();
         self.watch.comments_open.clear();
+        self.cached_streams = None;
     }
 }
 
@@ -1315,6 +1337,12 @@ pub struct App {
     /// `None` when mpv could not start; `state.player_error` says why.
     player: Option<Mpv>,
     playback_request: Option<watch::PlaybackRequest>,
+    /// In-memory direct stream URLs for the active video, moved into its tab
+    /// snapshot when switching away.
+    active_streams: Option<CachedStreams>,
+    /// When the active load bypassed yt-dlp with cached stream URLs, holds the
+    /// parameters needed to retry transparently through yt-dlp on failure.
+    direct_fallback: Option<watch::DirectFallback>,
     playback_deferred: bool,
     bot_checked_videos: HashSet<String>,
     surface: Option<VideoSurface>,
@@ -1501,6 +1529,8 @@ impl App {
             details_generation: 0,
             playing_generation: 0,
             playback_request: None,
+            active_streams: None,
+            direct_fallback: None,
             playback_deferred: false,
             bot_checked_videos: HashSet::new(),
             playback_report: history_sync::PlaybackReport::default(),
