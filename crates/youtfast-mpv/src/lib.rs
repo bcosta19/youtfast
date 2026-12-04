@@ -1110,9 +1110,9 @@ impl Mpv {
             }
         }
         if self.position_polled && self.playback_events.active {
-            if !self.status.paused {
-                self.status.position = self.get_double(c"time-pos").unwrap_or(0.0);
-            }
+            // Also read while paused: a paused seek moves `time-pos`, and
+            // nothing else reports it while the property is not observed.
+            self.status.position = self.get_double(c"time-pos").unwrap_or(0.0);
             self.status.cached_until = self.get_double(c"demuxer-cache-time").unwrap_or(0.0);
             if self.is_playing() {
                 // SAFETY: the boxed context lives until Drop.
@@ -1779,6 +1779,39 @@ mod tests {
         server.join().unwrap();
 
         assert_eq!(outcome, Ok(()));
+    }
+
+    #[test]
+    fn a_paused_seek_moves_the_polled_position() {
+        let _turn = instance_turn();
+        let mut player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();
+        player.set_property("ao", "null").unwrap();
+        player.set_property("vo", "null").unwrap();
+        // Audio-only and PiP read `time-pos` on a timer instead of observing it.
+        player.set_pip_open(true).unwrap();
+        player.load("av://lavfi:sine=duration=60", None).unwrap();
+        player.set_paused(true).unwrap();
+
+        let wait_for = |player: &mut Mpv, what: &str, done: &dyn Fn(&Mpv) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline {
+                let _ = player.poll();
+                if done(player) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("{what} within 10 seconds: {:?}", player.status());
+        };
+        wait_for(&mut player, "no paused load", &|player| {
+            player.has_loaded_file() && player.status().paused
+        });
+
+        player.seek_to(10.0, true).unwrap();
+        wait_for(&mut player, "the paused seek was not reported", &|player| {
+            (player.status().position - 10.0).abs() < 1.0
+        });
+        assert!(player.status().paused);
     }
 
     #[test]
