@@ -142,13 +142,15 @@ pub(crate) fn fixture(page: &str) -> State {
         page_videos: Listing::Ready(videos.clone()),
         ..Default::default()
     };
-    state.library.subscriptions.push(channel.clone());
+    state.library.push_subscription(channel.clone());
     for v in videos.iter().take(8) {
         state
             .library
             .record_watch(v.clone(), youtfast_core::util::now());
     }
-    state.library.watch_later = videos.iter().take(3).cloned().collect();
+    state
+        .library
+        .set_watch_later(videos.iter().take(3).cloned().collect());
     state.channel_header = Some(ChannelHeader {
         id: channel.id.clone(),
         name: channel.name.clone(),
@@ -896,7 +898,7 @@ fn populate_subscriptions_demo(state: &mut State) {
 
     let mut channels = Vec::new();
     let mut feed_videos = Vec::new();
-    state.library.history.clear();
+    state.library.clear_history();
     let now = youtfast_core::util::now();
 
     for (idx, (id, name, handle, subs, vids, bio, verified, latest, watched_n)) in
@@ -965,7 +967,9 @@ fn populate_subscriptions_demo(state: &mut State) {
     state.query.clear();
     state.watching = None;
     state.video_tabs = Default::default();
-    state.library.subscriptions = channels.iter().take(4).cloned().collect();
+    state
+        .library
+        .set_subscriptions(channels.iter().take(4).cloned().collect());
     state.account_subscriptions = Listing::Ready(channels);
     state.feed = Listing::Ready(feed_videos);
     state.alerts.push(state.feed.items()[0].clone());
@@ -1181,24 +1185,25 @@ fn populate_library_demo(state: &mut State, page: &str) {
         )
         .collect();
 
-    state.library.watch_later = built_videos.clone();
+    state.library.set_watch_later(built_videos.clone());
     state.account_watch_later = Listing::Ready(built_videos.clone());
     state.liked = Listing::Ready(built_videos.clone());
 
     state.settings.history_sync = youtfast_storage::settings::HistorySync::Merged;
-    state.library.history.clear();
-    for (idx, ((_, _, _, _, _, _, _, pos), video)) in
-        sample_videos.iter().zip(built_videos.iter()).enumerate()
-    {
-        state
-            .library
-            .history
-            .push(youtfast_storage::library::Watched {
-                video: video.clone(),
-                at: now - (idx as i64 * 7_200 + 300),
-                position: *pos,
-            });
-    }
+    state.library.set_history(
+        sample_videos
+            .iter()
+            .zip(built_videos.iter())
+            .enumerate()
+            .map(
+                |(idx, ((_, _, _, _, _, _, _, pos), video))| youtfast_storage::library::Watched {
+                    video: video.clone(),
+                    at: now - (idx as i64 * 7_200 + 300),
+                    position: *pos,
+                },
+            )
+            .collect(),
+    );
     state.account_history_generation += 1;
     state.account_history = Listing::Ready(vec![
         HistoryRow {

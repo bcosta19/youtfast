@@ -27,8 +27,9 @@ impl App {
                 self.state.settings.device_sync.pairing_key = generate_pairing_key();
             }
             self.state.refresh_sync_addresses();
-            self.backend
-                .send(Command::SaveLibrary(Box::new(self.state.library.clone())));
+            self.backend.send(Command::SyncLibrarySnapshot(Box::new(
+                self.state.library.clone(),
+            )));
         } else {
             self.sync_dirty_since = None;
         }
@@ -108,8 +109,9 @@ impl App {
         }
         self.sync_dirty_since = None;
         self.state.sync_status = SyncStatus::Syncing;
-        self.backend
-            .send(Command::SaveLibrary(Box::new(self.state.library.clone())));
+        self.backend.send(Command::SyncLibrarySnapshot(Box::new(
+            self.state.library.clone(),
+        )));
         self.backend.send(Command::SyncDevices {
             generation: self.device_sync_generation,
             manual,

@@ -489,7 +489,7 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
 
     // 5. Recent history entries
     let history_category = tr(locale, "History").into_owned();
-    for watched in state.library.history.iter().take(RECENT_HISTORY_LIMIT) {
+    for watched in state.library.history().iter().take(RECENT_HISTORY_LIMIT) {
         let label = if watched.video.title.trim().is_empty() {
             watched.video.id.clone()
         } else {
@@ -521,6 +521,66 @@ fn is_word_boundary(prev: char) -> bool {
     prev.is_whitespace() || matches!(prev, '-' | '_' | '/' | ':' | '·' | '→' | '(' | ')' | '.')
 }
 
+fn is_word_boundary_byte(prev: u8) -> bool {
+    prev.is_ascii_whitespace() || matches!(prev, b'-' | b'_' | b'/' | b':' | b'(' | b')' | b'.')
+}
+
+fn fuzzy_score_bytes(n: &[u8], h: &[u8]) -> Option<i32> {
+    if n.len() > h.len() {
+        return None;
+    }
+    if h.starts_with(n) {
+        let extra = (h.len() - n.len()).min(500) as i32;
+        return Some(8_000 - extra);
+    }
+    let n_len = n.len();
+    let mut first_substring_pos = None;
+    for (start, window) in h.windows(n_len).enumerate() {
+        if window == n {
+            if start == 0 || is_word_boundary_byte(h[start - 1]) {
+                return Some(6_000 - (start.min(500) as i32));
+            }
+            if first_substring_pos.is_none() {
+                first_substring_pos = Some(start);
+            }
+        }
+    }
+    if let Some(pos) = first_substring_pos {
+        return Some(4_000 - (pos.min(500) as i32));
+    }
+    let mut n_idx = 0usize;
+    let mut first_match = 0usize;
+    let mut prev_match = None;
+    let mut bonus = 0i32;
+    for (h_idx, &b) in h.iter().enumerate() {
+        if b == n[n_idx] {
+            if n_idx == 0 {
+                first_match = h_idx;
+            }
+            if h_idx == 0 {
+                bonus += 50;
+            } else if is_word_boundary_byte(h[h_idx - 1]) {
+                bonus += 35;
+            }
+            if prev_match == Some(h_idx.saturating_sub(1)) {
+                bonus += 40;
+            }
+            prev_match = Some(h_idx);
+            n_idx += 1;
+            if n_idx == n_len {
+                break;
+            }
+        }
+    }
+    if n_idx < n_len {
+        return None;
+    }
+    let last_match = prev_match.unwrap_or(first_match);
+    let span = (last_match - first_match + 1).saturating_sub(n_len) as i32;
+    let raw = 1_500 + bonus - span * 4 - (first_match.min(300) as i32);
+    Some(raw.clamp(100, 3_000))
+}
+
 /// Dependency-free, case-insensitive fuzzy scorer over lowered strings.
 ///
 /// Ranking tiers:
@@ -535,6 +595,9 @@ pub fn fuzzy_score_lowered(needle: &str, haystack: &str) -> Option<i32> {
     }
     if haystack == needle {
         return Some(10_000);
+    }
+    if needle.is_ascii() && haystack.is_ascii() {
+        return fuzzy_score_bytes(needle.as_bytes(), haystack.as_bytes());
     }
     let n_chars: Vec<char> = needle.chars().collect();
     let h_chars: Vec<char> = haystack.chars().collect();
@@ -602,65 +665,97 @@ pub fn fuzzy_score_lowered(needle: &str, haystack: &str) -> Option<i32> {
 }
 
 /// Scores a query against a [`PaletteItem`].
+#[cfg(test)]
 pub fn score_item(query: &str, item: &PaletteItem) -> Option<i32> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Some(0);
     }
 
-    let label = item.label.to_lowercase();
-    let category = item.category.to_lowercase();
-    let detail = item.detail.as_deref().unwrap_or_default().to_lowercase();
-    let keywords = item.keywords.as_deref().unwrap_or_default().to_lowercase();
+    let lowered = LoweredPaletteItem::from_item(item);
+    score_lowered(&q, &lowered)
+}
 
+struct LoweredPaletteItem {
+    label: String,
+    detail: String,
+    keywords: String,
+    combined: String,
+}
+
+impl LoweredPaletteItem {
+    fn from_item(item: &PaletteItem) -> Self {
+        let label = item.label.to_lowercase();
+        let category = item.category.to_lowercase();
+        let detail = item.detail.as_deref().unwrap_or_default().to_lowercase();
+        let keywords = item.keywords.as_deref().unwrap_or_default().to_lowercase();
+        let mut combined =
+            String::with_capacity(category.len() + label.len() + detail.len() + keywords.len() + 3);
+        combined.push_str(&category);
+        combined.push(' ');
+        combined.push_str(&label);
+        if !detail.is_empty() {
+            combined.push(' ');
+            combined.push_str(&detail);
+        }
+        if !keywords.is_empty() {
+            combined.push(' ');
+            combined.push_str(&keywords);
+        }
+        Self {
+            label,
+            detail,
+            keywords,
+            combined,
+        }
+    }
+}
+
+fn score_lowered(q: &str, item: &LoweredPaletteItem) -> Option<i32> {
     // Primary label match gets a priority boost so direct label matches rank above category-only matches.
-    let mut best = fuzzy_score_lowered(&q, &label).map(|s| s + 300);
+    let mut best = fuzzy_score_lowered(q, &item.label).map(|s| s + 300);
 
-    if !detail.is_empty()
-        && let Some(s) = fuzzy_score_lowered(&q, &detail).map(|s| s + 100)
+    if !item.detail.is_empty()
+        && let Some(s) = fuzzy_score_lowered(q, &item.detail).map(|s| s + 100)
     {
         best = Some(best.map_or(s, |b| b.max(s)));
     }
 
-    if !keywords.is_empty()
-        && let Some(s) = fuzzy_score_lowered(&q, &keywords).map(|s| s + 150)
+    if !item.keywords.is_empty()
+        && let Some(s) = fuzzy_score_lowered(q, &item.keywords).map(|s| s + 150)
     {
         best = Some(best.map_or(s, |b| b.max(s)));
     }
 
-    let combined = if detail.is_empty() && keywords.is_empty() {
-        format!("{category} {label}")
-    } else if keywords.is_empty() {
-        format!("{category} {label} {detail}")
-    } else {
-        format!("{category} {label} {detail} {keywords}")
-    };
-
-    if let Some(s) = fuzzy_score_lowered(&q, &combined) {
+    if let Some(s) = fuzzy_score_lowered(q, &item.combined) {
         best = Some(best.map_or(s, |b| b.max(s)));
     }
 
     // Multi-word queries: if every token matches the combined item text, score the token sum/average.
-    let tokens: Vec<&str> = q.split_whitespace().collect();
-    if tokens.len() > 1 {
+    let mut token_iter = q.split_whitespace();
+    if let Some(first) = token_iter.next()
+        && let Some(second) = token_iter.next()
+    {
         let mut sum = 0i32;
+        let mut count = 0i32;
         let mut all_match = true;
-        for token in &tokens {
-            let token_best = fuzzy_score_lowered(token, &label)
+        for token in [first, second].into_iter().chain(token_iter) {
+            let token_best = fuzzy_score_lowered(token, &item.label)
                 .map(|s| s + 200)
                 .into_iter()
-                .chain(fuzzy_score_lowered(token, &detail).map(|s| s + 100))
-                .chain(fuzzy_score_lowered(token, &combined))
+                .chain(fuzzy_score_lowered(token, &item.detail).map(|s| s + 100))
+                .chain(fuzzy_score_lowered(token, &item.combined))
                 .max();
             if let Some(s) = token_best {
                 sum += s;
+                count += 1;
             } else {
                 all_match = false;
                 break;
             }
         }
         if all_match {
-            let avg = sum / (tokens.len() as i32);
+            let avg = sum / count;
             best = Some(best.map_or(avg, |b| b.max(avg)));
         }
     }
@@ -668,8 +763,140 @@ pub fn score_item(query: &str, item: &PaletteItem) -> Option<i32> {
     best
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct CandidateKey {
+    language: youtfast_i18n::Locale,
+    sidebar: Vec<youtfast_storage::settings::SidebarEntry>,
+    active_account: Option<(u32, String)>,
+    signing_in: bool,
+    can_go_back: bool,
+    can_go_forward: bool,
+    has_watching_or_tabs: bool,
+    device_sync_enabled: bool,
+    paused: bool,
+    muted: bool,
+    in_watch: bool,
+    fullscreen: bool,
+    transcript_open: bool,
+    recent_searches: Vec<String>,
+    history_stamp: u64,
+    history_len: usize,
+    history_first_id: Option<String>,
+}
+
+impl CandidateKey {
+    fn of(state: &State, status: Option<&Status>) -> Self {
+        let paused = status.is_none_or(|s| s.paused);
+        let muted = status.is_some_and(|s| s.muted);
+        let watching = state.watching.is_some();
+        Self {
+            language: state.settings.language,
+            sidebar: state.settings.sidebar.clone(),
+            active_account: state
+                .active_account()
+                .map(|account| (account.id, account.name.clone())),
+            signing_in: matches!(&state.account, AccountState::SigningIn),
+            can_go_back: state.can_go_back,
+            can_go_forward: state.can_go_forward,
+            has_watching_or_tabs: watching || state.video_tabs.videos().next().is_some(),
+            device_sync_enabled: state.settings.device_sync.enabled,
+            paused: watching && paused,
+            muted: watching && muted,
+            in_watch: watching && state.view == View::Watch,
+            fullscreen: watching && state.view == View::Watch && state.fullscreen,
+            transcript_open: watching && state.transcript_open,
+            recent_searches: state
+                .recent_searches
+                .iter()
+                .take(RECENT_SEARCHES_LIMIT)
+                .cloned()
+                .collect(),
+            history_stamp: state.library.history_stamp(),
+            history_len: state.library.history().len(),
+            history_first_id: state
+                .library
+                .history()
+                .first()
+                .map(|watched| watched.video.id.clone()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct PaletteCache {
+    candidate_key: Option<CandidateKey>,
+    candidates: Vec<(PaletteItem, LoweredPaletteItem)>,
+    matched_query: Option<String>,
+    matched: std::sync::Arc<[PaletteItem]>,
+}
+
+#[derive(Clone, Default)]
+struct PaletteCacheHandle(std::sync::Arc<std::sync::Mutex<PaletteCache>>);
+
+fn matching_items_cached(
+    ctx: &egui::Context,
+    state: &State,
+    status: Option<&Status>,
+) -> std::sync::Arc<[PaletteItem]> {
+    let key = CandidateKey::of(state, status);
+    let query = state.palette_query.trim();
+    let cache_arc = ctx.data_mut(|data| {
+        std::sync::Arc::clone(
+            &data
+                .get_temp_mut_or_default::<PaletteCacheHandle>(egui::Id::new(
+                    "command-palette-cache",
+                ))
+                .0,
+        )
+    });
+    let mut cache = cache_arc.lock().unwrap();
+    if cache.candidate_key.as_ref() != Some(&key) {
+        let raw = candidate_items(state, status);
+        cache.candidates = raw
+            .into_iter()
+            .map(|item| {
+                let lowered = LoweredPaletteItem::from_item(&item);
+                (item, lowered)
+            })
+            .collect();
+        cache.candidate_key = Some(key);
+        cache.matched_query = None;
+    }
+    if cache.matched_query.as_deref() == Some(query) {
+        return std::sync::Arc::clone(&cache.matched);
+    }
+    let matched: std::sync::Arc<[PaletteItem]> = if query.is_empty() {
+        cache
+            .candidates
+            .iter()
+            .map(|(item, _)| item.clone())
+            .collect::<Vec<_>>()
+            .into()
+    } else {
+        let q_lower = query.to_lowercase();
+        let mut scored: Vec<(i32, usize)> = cache
+            .candidates
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (_, lowered))| {
+                score_lowered(&q_lower, lowered).map(|score| (score, index))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        scored
+            .into_iter()
+            .map(|(_, index)| cache.candidates[index].0.clone())
+            .collect::<Vec<_>>()
+            .into()
+    };
+    cache.matched_query = Some(query.to_owned());
+    cache.matched = std::sync::Arc::clone(&matched);
+    matched
+}
+
 /// Returns the candidate items matching `state.palette_query`, ranked by fuzzy score
 /// descending and preserving logical category/recency order on ties.
+#[cfg(test)]
 pub fn matching_items(state: &State, status: Option<&Status>) -> Vec<PaletteItem> {
     let candidates = candidate_items(state, status);
     let query = state.palette_query.trim();
@@ -826,7 +1053,7 @@ pub(super) fn show(
                 state.palette_cursor = 0;
                 mark_cursor_moved(ui.ctx());
             }
-            let items = matching_items(state, status);
+            let items = matching_items_cached(ui.ctx(), state, status);
             if items.is_empty() {
                 state.palette_cursor = 0;
                 ui.add_space(16.0);
@@ -848,7 +1075,7 @@ pub(super) fn show(
                 mark_cursor_moved(ui.ctx());
             }
             if keys.enter {
-                chosen = items.into_iter().nth(state.palette_cursor);
+                chosen = items.get(state.palette_cursor).cloned();
                 return;
             }
             let cursor_moved = take_cursor_moved(ui.ctx());
@@ -861,9 +1088,9 @@ pub(super) fn show(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let row_width = ui.available_width().max(120.0);
-                    let mut last_category: Option<String> = None;
-                    for (index, item) in items.into_iter().enumerate() {
-                        if grouped && last_category.as_deref() != Some(item.category.as_str()) {
+                    let mut last_category: Option<&str> = None;
+                    for (index, item) in items.iter().enumerate() {
+                        if grouped && last_category != Some(item.category.as_str()) {
                             if last_category.is_some() {
                                 ui.add_space(6.0);
                             }
@@ -875,17 +1102,17 @@ pub(super) fn show(
                                         .color(palette.dim),
                                 );
                             });
-                            last_category = Some(item.category.clone());
+                            last_category = Some(item.category.as_str());
                         }
                         let selected = index == state.palette_cursor;
                         let response =
-                            draw_row(ui, &palette, &raised, &item, selected, !grouped, row_width);
+                            draw_row(ui, &palette, &raised, item, selected, !grouped, row_width);
                         if selected && cursor_moved {
                             response.scroll_to_me(None);
                         }
                         if response.clicked() {
                             state.palette_cursor = index;
-                            chosen = Some(item);
+                            chosen = Some(item.clone());
                         }
                     }
                 });

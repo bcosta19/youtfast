@@ -30,14 +30,18 @@ pub(super) fn valid_endpoint(endpoint: &Url, host: IpAddr) -> bool {
         && endpoint.path().ends_with("/YouTube")
 }
 
-fn client() -> Result<Client, Error> {
-    youtfast_youtube::innertube::http()
+static HTTP: std::sync::LazyLock<Option<Client>> = std::sync::LazyLock::new(|| {
+    reqwest::ClientBuilder::new()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(4))
         .build()
-        .map_err(|_| Error::Unavailable)
+        .ok()
+});
+
+fn client() -> Result<Client, Error> {
+    HTTP.clone().ok_or(Error::Unavailable)
 }
 
 async fn body(mut response: reqwest::Response) -> Result<Vec<u8>, Error> {

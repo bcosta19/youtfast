@@ -53,7 +53,7 @@ pub fn watch_later(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     actions,
                 ),
             },
-            Source::Device if state.library.watch_later.is_empty() => results::nothing(
+            Source::Device if state.library.watch_later().is_empty() => results::nothing(
                 ui,
                 state,
                 tr(locale, "Save videos from their page").as_ref(),
@@ -514,13 +514,9 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                             }
                         } else if deleting {
                             ui.label(
-                                RichText::new(trf(
-                                    locale,
-                                    "Delete “{name}”?",
-                                    &[("name", title.clone())],
-                                ))
-                                .font(theme::medium(14.0))
-                                .color(state.palette.red),
+                                RichText::new(trf(locale, "Delete “{name}”?", &[("name", &title)]))
+                                    .font(theme::medium(14.0))
+                                    .color(state.palette.red),
                             );
                             if widgets::button(
                                 ui,
@@ -606,7 +602,7 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                                     trf(
                                         locale,
                                         "{number} · Playing",
-                                        &[("number", (index + 1).to_string())],
+                                        &[("number", &(index + 1).to_string())],
                                     )
                                 } else {
                                     format!("{}", index + 1)

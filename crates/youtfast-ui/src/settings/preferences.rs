@@ -28,7 +28,7 @@ fn interval_picker(
     minutes: u32,
 ) -> Option<u32> {
     let labels =
-        INTERVALS.map(|value| trf(locale, "{minutes} min", &[("minutes", value.to_string())]));
+        INTERVALS.map(|value| trf(locale, "{minutes} min", &[("minutes", &value.to_string())]));
     match theme::current_style(ui.ctx()).interval_picker() {
         theme::IntervalPickerStyle::Chips => {
             let palette = widgets::on_card(palette);
@@ -277,7 +277,7 @@ pub(super) fn playback(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     "{count} channels saved.",
                     channel_count.min(u32::MAX as usize) as u32,
                 );
-                interpolate(&template, &[("count", channel_count.to_string())])
+                interpolate(&template, &[("count", &channel_count.to_string())])
             };
             setting_row(
                 ui,
@@ -426,7 +426,7 @@ pub(super) fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     "{count} videos hidden.",
                     hidden_count.min(u32::MAX as usize) as u32,
                 );
-                interpolate(&template, &[("count", hidden_count.to_string())])
+                interpolate(&template, &[("count", &hidden_count.to_string())])
             };
             setting_row(
                 ui,
@@ -467,7 +467,7 @@ pub(super) fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     "{count} channels blocked.",
                     blocked.len().min(u32::MAX as usize) as u32,
                 );
-                let blocked_text = interpolate(&template, &[("count", blocked.len().to_string())]);
+                let blocked_text = interpolate(&template, &[("count", &blocked.len().to_string())]);
                 super::row_text(ui, palette, &tr(locale, "Blocked channels"), &blocked_text);
                 ui.add_space(8.0);
                 for channel in blocked.iter().rev() {
@@ -758,7 +758,7 @@ fn device_sync_card(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 trf(
                     locale,
                     "Last synced {ago}",
-                    &[("ago", util::ago(*at, util::now(), locale))],
+                    &[("ago", &util::ago(*at, util::now(), locale))],
                 ),
                 palette.green,
             ),

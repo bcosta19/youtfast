@@ -753,6 +753,11 @@ impl App {
             .map_or(0.0, |player| player.status().video_aspect);
         self.state.pip_size = pip_window_size(aspect);
         self.state.pip_open = true;
+        if let Some(player) = &mut self.player
+            && let Err(error) = player.set_pip_open(true)
+        {
+            log::warn!("mpv: {error}");
+        }
         self.state.player_menu = crate::PlayerMenu::Closed;
         self.set_fullscreen(ctx, false);
         let pip_id = pip_viewport_id();
@@ -769,6 +774,11 @@ impl App {
             return;
         }
         self.state.pip_open = false;
+        if let Some(player) = &mut self.player
+            && let Err(error) = player.set_pip_open(false)
+        {
+            log::warn!("mpv: {error}");
+        }
         if let Some(surface) = &self.surface {
             surface.set_viewport(None);
         }

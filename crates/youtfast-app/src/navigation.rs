@@ -541,15 +541,14 @@ mod tests {
             id: "UCsecond".into(),
             ..Channel::default()
         }));
-        s.library.history.clear();
+        s.library.clear_history();
         s.library
-            .watch_later
-            .push(Video::from_id("ccccccccccc".into()));
+            .push_watch_later(Video::from_id("ccccccccccc".into()));
         page.restore(&mut s);
         assert_eq!(s.navigation_key(), id);
         assert_eq!(s.cursor, 4);
         assert!(s.cursor_active);
-        assert_eq!(s.library.watch_later.len(), 1);
+        assert_eq!(s.library.watch_later().len(), 1);
     }
     #[test]
     fn chapters_go_forward_and_restart_a_chapter_before_going_back() {

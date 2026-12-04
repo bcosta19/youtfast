@@ -44,7 +44,7 @@ pub(super) fn retry_hint(ctx: &Context, state: &State, now: Instant) -> Option<S
 }
 
 fn countdown(locale: Locale, minutes: u64) -> String {
-    trf(locale, RETRY_IN, &[("minutes", minutes.to_string())])
+    trf(locale, RETRY_IN, &[("minutes", &minutes.to_string())])
 }
 
 pub(super) fn request_button(ui: &mut Ui, state: &State, label: &'static str) -> bool {

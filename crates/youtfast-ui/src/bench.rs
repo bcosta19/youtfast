@@ -19,9 +19,10 @@ use std::time::Instant;
 use egui::vec2;
 
 use super::show;
-use youtfast_app::{AccountState, State};
+use youtfast_app::{AccountState, Page, State};
 use youtfast_core::model::{
-    Channel, CommentRow, Details, FeedFilter, Fetch, HistoryRow, Listing, Span, Video, View,
+    Channel, Chapter, CommentRow, Details, FeedFilter, Fetch, HistoryRow, Listing, PlaylistSummary,
+    Source, Span, SubscriptionSort, Video, View,
 };
 use youtfast_logic::history::HistoryFilter;
 use youtfast_storage::library::Watched;
@@ -97,13 +98,15 @@ fn history(query: &str) -> State {
     state.settings.history_sync = HistorySync::Merged;
     state.history_filter = HistoryFilter::All;
     state.history_query = query.to_owned();
-    state.library.history = (0..1000)
-        .map(|index| Watched {
-            video: video(index, None),
-            at: now - index as i64 * HOUR * 2,
-            position: (index % 50) as f64 * 10.0,
-        })
-        .collect();
+    state.library.set_history(
+        (0..1000)
+            .map(|index| Watched {
+                video: video(index, None),
+                at: now - index as i64 * HOUR * 2,
+                position: (index % 50) as f64 * 10.0,
+            })
+            .collect(),
+    );
     state.account_history = Listing::Ready(
         (1000..1200)
             .map(|index| HistoryRow {
@@ -128,11 +131,11 @@ fn home() -> State {
     state.feed_shown = 400;
     state.feed_filter = FeedFilter::All;
     // An empty library would show the "Your feed is empty" welcome instead.
-    state.library.subscriptions = vec![Channel {
+    state.library.set_subscriptions(vec![Channel {
         id: "UC0000000000000000000001".to_owned(),
         name: "Channel 1".to_owned(),
         avatar: None,
-    }];
+    }]);
     state
 }
 
@@ -218,6 +221,143 @@ fn results() -> State {
     state
 }
 
+fn subscriptions() -> State {
+    let now = youtfast_core::util::now();
+    let mut state = state(View::Subscriptions);
+    state.library.set_subscriptions(
+        (0usize..5_000)
+            .map(|index| Channel {
+                id: format!("UC{index:022}"),
+                name: if index.is_multiple_of(10) {
+                    format!("Channel alpha {index}")
+                } else {
+                    format!("Channel {index}")
+                },
+                avatar: None,
+            })
+            .collect(),
+    );
+    state.library.set_history(
+        (0..1_000)
+            .map(|index| Watched {
+                video: video(index, None),
+                at: now - index as i64 * HOUR,
+                position: 30.0,
+            })
+            .collect(),
+    );
+    state.feed = Listing::Ready(videos(400, 3 * HOUR));
+    state.subscriptions_query = "alpha".to_owned();
+    state.subscriptions_sort = SubscriptionSort::Name;
+    state
+}
+
+fn watch_later() -> State {
+    let mut state = state(View::WatchLater);
+    state.library.set_watch_later(videos(5_000, HOUR));
+    state.watch_later_query = "alpha".to_owned();
+    state
+}
+
+fn playlists() -> State {
+    let mut state = state(View::Playlists);
+    state.account = AccountState::SignedIn(1);
+    for p in 0..200 {
+        if let Some(id) = state.library.create_playlist(&format!("Playlist {p}")) {
+            for v in 0..5 {
+                let _ = state.library.add_to_playlist(&id, video(p * 5 + v, None));
+            }
+        }
+    }
+    state.playlists = Listing::Ready(
+        (0..200)
+            .map(|index| PlaylistSummary {
+                id: format!("PL{index:016}"),
+                name: format!("Account playlist {index}"),
+                thumbnail: None,
+                channel: Some(format!("Channel {}", index % 37)),
+                videos: Some(25),
+            })
+            .collect(),
+    );
+    state
+}
+
+fn channel_videos() -> State {
+    let mut state = state(View::Channel);
+    state.page = Some(Page::Channel(Channel {
+        id: "UC0000000000000000000001".to_owned(),
+        name: "Channel 1".to_owned(),
+        avatar: None,
+    }));
+    state.page_videos = Listing::Ready(videos(300, 6 * HOUR));
+    state
+}
+
+fn watch_rich() -> State {
+    let mut state = watch();
+    let now = youtfast_core::util::now();
+    // Non-matching IDs (offset by 100_000) exercise save_menu's worst-case scan.
+    state.library.set_watch_later(
+        (0..5_000)
+            .map(|index| video(100_000 + index, Some(now - index as i64 * HOUR)))
+            .collect(),
+    );
+    for p in 0..200 {
+        if let Some(id) = state.library.create_playlist(&format!("Rich playlist {p}")) {
+            for v in 0..100 {
+                let _ = state
+                    .library
+                    .add_to_playlist(&id, video(200_000 + p * 100 + v, None));
+            }
+        }
+    }
+    if let Fetch::Ready(details) = &mut state.details {
+        details.chapters = (0..30)
+            .map(|index| Chapter {
+                name: format!("Chapter {index}"),
+                seconds: index as u32 * 45,
+            })
+            .collect();
+    }
+    state
+}
+
+fn home_for_you() -> State {
+    let mut state = state(View::Home);
+    state.feed = Listing::Ready(videos(50, 3 * HOUR));
+    state.feed_filter = FeedFilter::ForYou;
+    state.for_you = Listing::Ready(videos(120, 3 * HOUR));
+    state.for_you_source = Some(Source::Device);
+    state.settings.recommendations.prefer_local = true;
+    state.library.set_subscriptions(vec![Channel {
+        id: "UC0000000000000000000001".to_owned(),
+        name: "Channel 1".to_owned(),
+        avatar: None,
+    }]);
+    state
+}
+
+fn palette_open() -> State {
+    let now = youtfast_core::util::now();
+    let mut state = home();
+    state.palette_open = true;
+    state.palette_query = "watch alpha".to_owned();
+    state.recent_searches = (0..20)
+        .map(|index| format!("recent query {index}"))
+        .collect();
+    state.library.set_history(
+        (0..200)
+            .map(|index| Watched {
+                video: video(index, None),
+                at: now - index as i64 * HOUR,
+                position: 10.0,
+            })
+            .collect(),
+    );
+    state
+}
+
 /// Draws one frame; every tenth frame the pointer moves, so hover work is
 /// part of the mix without making the run depend on timing.
 fn frame(ctx: &egui::Context, state: &mut State, index: usize) {
@@ -245,9 +385,14 @@ fn frame(ctx: &egui::Context, state: &mut State, index: usize) {
     std::hint::black_box((&output.shapes, &actions));
 }
 
-fn measure(name: &str, mut state: State) {
+fn measure(name: &str, state: State) {
+    measure_with_setup(name, state, |_| {});
+}
+
+fn measure_with_setup(name: &str, mut state: State, setup: impl FnOnce(&egui::Context)) {
     let ctx = egui::Context::default();
     youtfast_appearance::theme::install_fonts(&ctx);
+    setup(&ctx);
     for index in 0..WARM_UP {
         frame(&ctx, &mut state, index);
     }
@@ -276,4 +421,15 @@ fn frame_cost() {
     measure("notifications", notifications());
     measure("watch", watch());
     measure("results", results());
+    measure("subscriptions", subscriptions());
+    measure("watch_later", watch_later());
+    measure("playlists", playlists());
+    measure("channel_videos", channel_videos());
+    measure("watch_rich", watch_rich());
+    measure_with_setup(
+        "home_for_you",
+        home_for_you(),
+        crate::library::open_recommendation_panel,
+    );
+    measure("palette_open", palette_open());
 }

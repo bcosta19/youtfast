@@ -249,7 +249,7 @@ fn apply_verified_download(
         InstallMethod::WindowsSetup => {
             let pending =
                 stage_windows_setup(archive_path, asset_name, version, resolved_exe, cache_dir)?;
-            Ok(InstallOutcome::StagedForExit(pending))
+            Ok(InstallOutcome::StagedForExit(Box::new(pending)))
         }
         InstallMethod::WindowsPortable => {
             extract_zip(archive_path, staging, false)?;
@@ -261,7 +261,7 @@ fn apply_verified_download(
             }
             verify_extracted_binary(&staged_exe, version)?;
             let pending = stage_windows_portable(&bundle_root, version, resolved_exe, cache_dir)?;
-            Ok(InstallOutcome::StagedForExit(pending))
+            Ok(InstallOutcome::StagedForExit(Box::new(pending)))
         }
         InstallMethod::Flatpak | InstallMethod::ManualOnly => Err(ERROR_UNSUPPORTED.to_owned()),
     }

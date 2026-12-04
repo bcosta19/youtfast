@@ -29,8 +29,8 @@ mod recommendation_cache;
 mod recommendation_requests;
 mod sync;
 pub use protocol::{
-    Command, CommentsKey, DeArrowConsent, Event, Payload, Request, SignInMethod, Slot,
-    TopicSearchConsent,
+    Command, CommentsKey, DeArrowConsent, Event, ForYouRequest, Payload, Request, SignInMethod,
+    Slot, TopicSearchConsent,
 };
 use recommendation_cache::{CandidateKey, RecommendationCache};
 use recommendation_requests::RecommendationRequests;
@@ -57,14 +57,33 @@ impl SaveGate {
     }
 }
 
+/// Snapshot published over a watch channel to a [`writer`] task. `save_seq`
+/// increments only on mutations that require disk persistence, so
+/// [`Command::SyncLibrarySnapshot`] can update the live in-memory snapshot for
+/// device sync without scheduling a redundant JSON write.
+#[derive(Clone)]
+pub(crate) struct PendingWrite<T> {
+    pub(crate) save_seq: u64,
+    pub(crate) value: Option<T>,
+}
+
+impl<T> Default for PendingWrite<T> {
+    fn default() -> Self {
+        Self {
+            save_seq: 0,
+            value: None,
+        }
+    }
+}
+
 pub struct Backend {
     commands: async_mpsc::UnboundedSender<(u64, Command)>,
     events: mpsc::Receiver<(u64, Event)>,
     epoch: std::cell::Cell<u64>,
     youtube_gate: RequestGate,
     waker: egui::Context,
-    library_saves: Arc<watch::Sender<Option<Library>>>,
-    settings_saves: Arc<watch::Sender<Option<Settings>>>,
+    library_saves: Arc<watch::Sender<PendingWrite<Library>>>,
+    settings_saves: Arc<watch::Sender<PendingWrite<Settings>>>,
     library_gate: Arc<SaveGate>,
     settings_gate: Arc<SaveGate>,
 }
@@ -83,8 +102,8 @@ struct Context {
     update_timer: Arc<tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
     /// The newest library and settings to write; one writer each takes
     /// them in turn (see [`writer`]).
-    library_saves: Arc<watch::Sender<Option<Library>>>,
-    settings_saves: Arc<watch::Sender<Option<Settings>>>,
+    library_saves: Arc<watch::Sender<PendingWrite<Library>>>,
+    settings_saves: Arc<watch::Sender<PendingWrite<Settings>>>,
     /// Held by each change to the account, so they reach YouTube in the
     /// order they were made.
     account_writes: Arc<tokio::sync::Mutex<()>>,
@@ -133,8 +152,8 @@ impl Backend {
             .thread_name("youtfast-worker")
             .enable_all()
             .build()?;
-        let (library_saves, library_snapshots) = watch::channel(None);
-        let (settings_saves, settings_snapshots) = watch::channel(None);
+        let (library_saves, library_snapshots) = watch::channel(PendingWrite::default());
+        let (settings_saves, settings_snapshots) = watch::channel(PendingWrite::default());
         let library_gate = Arc::new(SaveGate::default());
         let settings_gate = Arc::new(SaveGate::default());
         let writer_library_gate = library_gate.clone();
@@ -184,6 +203,7 @@ impl Backend {
                         let dir = context.dirs.cache.join("thumbnails");
                         let cache_dir = context.dirs.cache.clone();
                         tokio::task::spawn_blocking(move || {
+                            let _ = std::fs::create_dir_all(&dir);
                             youtfast_youtube::thumbs::prune(&dir);
                             youtfast_desktop::updater::cleanup_stale_staging(
                                 &cache_dir,
@@ -305,11 +325,23 @@ impl Backend {
     pub fn send(&self, command: Command) {
         let command = match command {
             Command::SaveLibrary(library) => {
-                self.library_saves.send_replace(Some(*library));
+                self.library_saves.send_modify(|slot| {
+                    slot.save_seq = slot.save_seq.wrapping_add(1);
+                    slot.value = Some(*library);
+                });
+                return;
+            }
+            Command::SyncLibrarySnapshot(library) => {
+                self.library_saves.send_modify(|slot| {
+                    slot.value = Some(*library);
+                });
                 return;
             }
             Command::SaveSettings(settings) => {
-                self.settings_saves.send_replace(Some(*settings));
+                self.settings_saves.send_modify(|slot| {
+                    slot.save_seq = slot.save_seq.wrapping_add(1);
+                    slot.value = Some(*settings);
+                });
                 return;
             }
             command => command,
@@ -719,7 +751,7 @@ async fn handle(command: Command, context: Context) {
             .await
             .unwrap_or_else(|_| Err("Could not import this Takeout file.".into()));
             context.send(Event::Imported {
-                result: import,
+                result: Box::new(import),
                 revision,
             });
         }
@@ -773,7 +805,7 @@ async fn handle(command: Command, context: Context) {
             .await
             .unwrap_or_else(|_| Err("Could not import this backup file.".into()));
             context.send(Event::Imported {
-                result: import,
+                result: Box::new(import),
                 revision,
             });
         }
@@ -783,7 +815,7 @@ async fn handle(command: Command, context: Context) {
             revision,
         } => {
             match tokio::task::spawn_blocking(move || {
-                let counts = library.merge_with_watch_later(import);
+                let counts = library.merge_with_watch_later(*import);
                 Event::ImportMerged {
                     library,
                     counts,
@@ -888,10 +920,27 @@ async fn handle(command: Command, context: Context) {
             sync::sync_now(&context, manual, generation).await;
         }
         Command::SaveLibrary(library) => {
-            context.library_saves.send_replace(Some(*library));
+            context.library_saves.send_modify(|slot| {
+                slot.save_seq = slot.save_seq.wrapping_add(1);
+                slot.value = Some(*library);
+            });
+        }
+        Command::SyncLibrarySnapshot(library) => {
+            context.library_saves.send_modify(|slot| {
+                slot.value = Some(*library);
+            });
         }
         Command::SaveSettings(settings) => {
-            context.settings_saves.send_replace(Some(*settings));
+            context.settings_saves.send_modify(|slot| {
+                slot.save_seq = slot.save_seq.wrapping_add(1);
+                slot.value = Some(*settings);
+            });
+        }
+        Command::LoadBrowserProfiles => {
+            let (browsers, profiles) = tokio::task::spawn_blocking(account::discover_browsers)
+                .await
+                .unwrap_or_default();
+            context.send(Event::BrowserProfiles { browsers, profiles });
         }
         Command::CheckForUpdates { manual } => {
             let result = tokio::task::spawn_blocking(youtfast_desktop::updater::check_latest)
@@ -900,7 +949,10 @@ async fn handle(command: Command, context: Context) {
             if result.is_err() {
                 log::warn!("update check failed");
             }
-            context.send(Event::UpdateChecked { result, manual });
+            context.send(Event::UpdateChecked {
+                result: result.map(|release| release.map(Box::new)),
+                manual,
+            });
         }
         Command::SetUpdateSchedule(enabled) => {
             let mut guard = context.update_timer.lock().await;
@@ -921,7 +973,7 @@ async fn handle(command: Command, context: Context) {
         }
         Command::InstallUpdate { release, auto } => {
             let cache_dir = context.dirs.cache.clone();
-            let to_install = release.clone();
+            let to_install = (*release).clone();
             let result = tokio::task::spawn_blocking(move || {
                 youtfast_desktop::updater::install_release(&to_install, &cache_dir)
             })
@@ -1000,37 +1052,44 @@ async fn handle(command: Command, context: Context) {
                     continue;
                 }
                 let path = youtfast_youtube::thumbs::path(&dir, &url);
-                let dir = dir.clone();
                 let context = context.clone();
+                let memory_only = youtfast_youtube::thumbs::is_memory_only(&url);
                 tokio::spawn(async move {
                     // A kept file answers at once: only downloads wait for
                     // a turn, so a page's cached thumbnails never queue
                     // behind its new ones.
-                    let kept = if refresh {
-                        None
+                    let lookup = if refresh || memory_only {
+                        youtfast_youtube::thumbs::CacheLookup::Miss
                     } else {
                         let path = path.clone();
-                        let dir = dir.clone();
                         let _turn = context.thumb_disk_sem.acquire().await;
                         tokio::task::spawn_blocking(move || {
-                            let _ = std::fs::create_dir_all(&dir);
-                            youtfast_youtube::thumbs::cached(&path)
+                            youtfast_youtube::thumbs::lookup_cached(&path)
                         })
                         .await
-                        .ok()
-                        .flatten()
+                        .unwrap_or(youtfast_youtube::thumbs::CacheLookup::Miss)
                     };
-                    let result = match kept {
-                        Some(bytes) => Ok(bytes),
-                        None => {
+                    let result = match lookup {
+                        youtfast_youtube::thumbs::CacheLookup::Hit(bytes) => Ok(bytes),
+                        lookup @ (youtfast_youtube::thumbs::CacheLookup::Miss
+                        | youtfast_youtube::thumbs::CacheLookup::Corrupt) => {
                             let _permit = context.thumb_sem.acquire().await;
                             let task = url.clone();
                             let gate = context.rp.gate().clone();
                             let thumb_youtube = context.thumb_youtube.clone();
+                            let needs_repair = refresh
+                                || matches!(lookup, youtfast_youtube::thumbs::CacheLookup::Corrupt);
                             tokio::task::spawn_blocking(move || {
                                 thumb_youtube.fetch(&gate, &task, || {
-                                    let _ = std::fs::create_dir_all(&dir);
-                                    youtfast_youtube::thumbs::load_or_fetch(&task, &path, refresh)
+                                    if memory_only {
+                                        youtfast_youtube::thumbs::fetch_in_memory(&task)
+                                    } else if needs_repair {
+                                        youtfast_youtube::thumbs::load_or_fetch(
+                                            &task, &path, refresh,
+                                        )
+                                    } else {
+                                        youtfast_youtube::thumbs::fetch(&task, &path)
+                                    }
                                 })
                             })
                             .await
@@ -1062,13 +1121,25 @@ async fn writer<T: Clone + Send + Sync + 'static>(
     context: Context,
     what: &'static str,
     path: PathBuf,
-    mut snapshots: watch::Receiver<Option<T>>,
+    mut snapshots: watch::Receiver<PendingWrite<T>>,
     gate: Arc<SaveGate>,
     save: fn(&T, &Path) -> std::io::Result<()>,
 ) {
+    let mut written_seq = 0u64;
     while snapshots.changed().await.is_ok() {
+        if snapshots.borrow_and_update().save_seq == written_seq {
+            continue;
+        }
         tokio::time::sleep(SAVE_DEBOUNCE).await;
-        let Some(value) = snapshots.borrow_and_update().clone() else {
+        let (seq, value) = {
+            let guard = snapshots.borrow_and_update();
+            (guard.save_seq, guard.value.clone())
+        };
+        if seq == written_seq {
+            continue;
+        }
+        written_seq = seq;
+        let Some(value) = value else {
             continue;
         };
         let path = path.clone();
@@ -1170,13 +1241,13 @@ impl CandidateLookup {
         &self,
         key: CandidateKey,
         fetch: impl FnOnce(CandidateKey) -> F,
-    ) -> Result<Vec<Video>, String> {
+    ) -> Result<Arc<[Video]>, String> {
         match self.cache.get(&key) {
             Some(videos) => Ok(videos),
-            None if self.cache_only => Ok(Vec::new()),
+            None if self.cache_only => Ok(Arc::from([])),
             None => {
-                let videos = fetch(key.clone()).await?;
-                self.cache.store(key, videos.clone());
+                let videos: Arc<[Video]> = fetch(key.clone()).await?.into();
+                self.cache.store(key, Arc::clone(&videos));
                 Ok(videos)
             }
         }
@@ -1190,7 +1261,7 @@ async fn search_topic_pages<F: Future<Output = Result<Vec<Video>, String>>>(
     consent: &TopicSearchConsent,
     has_eligible: impl Fn(&[Video]) -> bool,
     fetch: impl Fn(CandidateKey) -> F,
-) -> Result<Vec<Video>, String> {
+) -> Result<Arc<[Video]>, String> {
     let key = |options| CandidateKey::Topic {
         query: query.to_owned(),
         options,
@@ -1198,7 +1269,7 @@ async fn search_topic_pages<F: Future<Output = Result<Vec<Video>, String>>>(
     let request = async |options| {
         tokio::select! {
             biased;
-            () = consent.revoked() => Ok(Vec::new()),
+            () = consent.revoked() => Ok(Arc::from([])),
             result = candidates.get_or_fetch(key(options), &fetch) => result,
         }
     };
@@ -1212,8 +1283,8 @@ async fn search_topic_pages<F: Future<Output = Result<Vec<Video>, String>>>(
 }
 
 enum LocalCandidateBatch {
-    History(f64, Result<Vec<Video>, String>),
-    Topic(usize, Result<Vec<Video>, String>),
+    History(f64, Result<Arc<[Video]>, String>),
+    Topic(usize, Result<Arc<[Video]>, String>),
 }
 
 /// The seeds' related videos and any active topic searches share a paced request
@@ -1404,8 +1475,8 @@ where
 }
 
 struct LocalCandidates {
-    history_related: Vec<(f64, Vec<Video>)>,
-    topics: Vec<Vec<Video>>,
+    history_related: Vec<(f64, Arc<[Video]>)>,
+    topics: Vec<Arc<[Video]>>,
     failure: Option<String>,
     topic_failure: Option<String>,
 }
@@ -1529,14 +1600,15 @@ async fn load(
             let (videos, more) = innertube::feed(rp, channels, account, &context.rss).await?;
             Payload::Feed { videos, more }
         }
-        Request::ForYou {
-            account,
-            cache_only,
-            seeds,
-            taste,
-            preferences,
-            topic_search_consent,
-        } => {
+        Request::ForYou(request) => {
+            let ForYouRequest {
+                account,
+                cache_only,
+                seeds,
+                taste,
+                preferences,
+                topic_search_consent,
+            } = *request;
             if account {
                 match innertube::recommended(rp).await {
                     Ok((videos, more)) if !videos.is_empty() => {
@@ -1655,7 +1727,7 @@ async fn load(
         Request::Playlist(id) => {
             let (details, items, more) = innertube::playlist_details(rp, &id).await?;
             Payload::PlaylistPage {
-                details,
+                details: Box::new(details),
                 items,
                 more,
             }
@@ -1664,7 +1736,7 @@ async fn load(
             youtfast_core::model::ChannelTab::Playlists => {
                 let (header, items, more) = innertube::channel_playlists_page(rp, &id).await?;
                 Payload::ChannelPage {
-                    header,
+                    header: Box::new(header),
                     items: PageItems::Playlists(items),
                     more,
                 }
@@ -1672,7 +1744,7 @@ async fn load(
             _ => {
                 let (header, items, more) = innertube::channel_tab(rp, &id, &tab, order).await?;
                 Payload::ChannelPage {
-                    header,
+                    header: Box::new(header),
                     items: PageItems::Videos(items),
                     more,
                 }
@@ -1682,7 +1754,7 @@ async fn load(
             let (header, about) = innertube::channel_about(rp, &id, needs_header).await?;
             Payload::About {
                 header: header.map(Box::new),
-                about,
+                about: Box::new(about),
             }
         }
         Request::More {
@@ -2064,6 +2136,21 @@ mod tests {
     }
 
     #[test]
+    fn sync_library_snapshot_updates_memory_without_dirtying_disk_writer() {
+        let (backend, _, _) = scoped_backend(0);
+        let mut rx = backend.library_saves.subscribe();
+        backend.send(Command::SyncLibrarySnapshot(Box::default()));
+        {
+            let guard = rx.borrow_and_update();
+            assert_eq!(guard.save_seq, 0);
+            assert!(guard.value.is_some());
+        }
+        backend.send(Command::SaveLibrary(Box::default()));
+        let guard = rx.borrow_and_update();
+        assert_eq!(guard.save_seq, 1);
+    }
+
+    #[test]
     fn search_and_playing_playlist_failures_are_controlled_before_the_interface() {
         let error = "Cookie: SAPISID=synthetic-secret https://youtube.com/private";
         let events = [
@@ -2108,8 +2195,8 @@ mod tests {
                 epoch: std::cell::Cell::new(epoch),
                 youtube_gate: RequestGate::default(),
                 waker: egui::Context::default(),
-                library_saves: Arc::new(watch::channel(None).0),
-                settings_saves: Arc::new(watch::channel(None).0),
+                library_saves: Arc::new(watch::channel(PendingWrite::default()).0),
+                settings_saves: Arc::new(watch::channel(PendingWrite::default()).0),
                 library_gate: Arc::new(SaveGate::default()),
                 settings_gate: Arc::new(SaveGate::default()),
             },
@@ -2483,8 +2570,8 @@ mod tests {
             waker: egui::Context::default(),
             alerts_timer: Arc::default(),
             update_timer: Arc::default(),
-            library_saves: Arc::new(watch::channel(None).0),
-            settings_saves: Arc::new(watch::channel(None).0),
+            library_saves: Arc::new(watch::channel(PendingWrite::default()).0),
+            settings_saves: Arc::new(watch::channel(PendingWrite::default()).0),
             account_writes: Arc::default(),
             loads: Arc::default(),
             rss: Arc::default(),
@@ -2552,7 +2639,7 @@ mod tests {
             let usable = videos.iter().any(|video| video.id == "usable");
             let mut tasks = tokio::task::JoinSet::new();
             tasks.spawn(async { LocalCandidateBatch::Topic(0, Err(ERROR.into())) });
-            tasks.spawn(async { LocalCandidateBatch::Topic(1, Ok(videos)) });
+            tasks.spawn(async { LocalCandidateBatch::Topic(1, Ok(videos.into())) });
             let result = rank_local_candidates(
                 tasks,
                 &taste,
@@ -3020,7 +3107,7 @@ mod tests {
         };
         candidates
             .cache
-            .store(fallback, vec![Video::from_id("cached_any".into())]);
+            .store(fallback, Arc::from([Video::from_id("cached_any".into())]));
         let reranked = local_recommendations(
             &candidates,
             Vec::new(),
@@ -3065,5 +3152,19 @@ mod tests {
             ..Recommendations::default()
         });
         assert_eq!(short.length, innertube::SearchLength::Short);
+    }
+
+    #[test]
+    fn protocol_enums_stay_compact() {
+        // The same bounds hold on Windows, where `PathBuf` is 8 bytes wider:
+        // box a variant that carries paths rather than raise them.
+        let req = std::mem::size_of::<Request>();
+        let pay = std::mem::size_of::<Payload>();
+        let cmd = std::mem::size_of::<Command>();
+        let evt = std::mem::size_of::<Event>();
+        assert!(req <= 128, "Request is {req}B");
+        assert!(pay <= 128, "Payload is {pay}B");
+        assert!(cmd <= 160, "Command is {cmd}B");
+        assert!(evt <= 176, "Event is {evt}B");
     }
 }

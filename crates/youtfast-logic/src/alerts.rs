@@ -75,11 +75,7 @@ pub fn notify_text(videos: &[Video], locale: Locale) -> (String, String) {
         [video] => {
             let channel = video.channel.as_deref().unwrap_or(&fallback);
             (
-                trf(
-                    locale,
-                    "{channel} uploaded",
-                    &[("channel", channel.to_owned())],
-                ),
+                trf(locale, "{channel} uploaded", &[("channel", channel)]),
                 video.title.clone(),
             )
         }
@@ -98,18 +94,20 @@ pub fn notify_text(videos: &[Video], locale: Locale) -> (String, String) {
             let mut body = shown.join("\n");
             let rest = videos.len() - shown.len();
             if rest > 0 {
+                let rest_str = rest.to_string();
                 body.push('\n');
                 body.push_str(&trf(
                     locale,
                     "and {count} more",
-                    &[("count", rest.to_string())],
+                    &[("count", rest_str.as_str())],
                 ));
             }
+            let total_str = videos.len().to_string();
             (
                 trf(
                     locale,
                     "{count} new videos",
-                    &[("count", videos.len().to_string())],
+                    &[("count", total_str.as_str())],
                 ),
                 body,
             )

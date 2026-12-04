@@ -5,7 +5,7 @@ mod animation;
 pub use animation::install as install_animation_loader;
 
 use egui::{Context, Id, Image, Ui};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use youtfast_i18n::{Locale, gettext as tr};
@@ -21,95 +21,135 @@ struct Failed {
     retry_at: Option<f64>,
     manual_after: f64,
 }
+#[derive(Default)]
+struct ImageEntry {
+    asked: bool,
+    loaded: bool,
+    /// `memory_uri` of this url, worked out once.
+    uri: Option<String>,
+    failed: Option<Failed>,
+    refreshed: bool,
+    repaired: bool,
+}
 struct Cache {
     dir: PathBuf,
-    asked: HashSet<String>,
-    failed: HashMap<String, Failed>,
-    loaded: HashSet<String>,
-    /// `memory_uri` of each loaded url, worked out once.
-    uris: HashMap<String, String>,
+    entries: HashMap<Arc<str>, ImageEntry>,
     wanted: Vec<(String, bool)>,
     expired: Vec<(String, bool)>,
-    refreshed: HashSet<String>,
-    repaired: HashSet<String>,
 }
 impl Cache {
+    fn entry_mut<'a>(
+        entries: &'a mut HashMap<Arc<str>, ImageEntry>,
+        url: &str,
+    ) -> &'a mut ImageEntry {
+        if !entries.contains_key(url) {
+            entries.insert(Arc::from(url), ImageEntry::default());
+        }
+        entries.get_mut(url).expect("entry inserted")
+    }
+
     /// Drops retained state for an unseen image and returns its display URI.
     fn forget(&mut self, url: &str) -> String {
-        self.failed.remove(url);
-        self.loaded.remove(url);
-        self.refreshed.remove(url);
-        self.repaired.remove(url);
-        self.uris
+        self.entries
             .remove(url)
+            .and_then(|entry| entry.uri)
             .unwrap_or_else(|| memory_uri(&self.dir, url))
     }
 
     /// Queues `url` for the backend; false when it is already on its way
     /// or waiting to be retried.
     fn request(&mut self, url: &str, now: f64) -> bool {
-        if self
-            .failed
-            .get(url)
-            .is_some_and(|f| f.retry_at.is_none_or(|at| now < at))
-            || !self.asked.insert(url.to_owned())
-        {
-            return false;
+        if let Some(entry) = self.entries.get_mut(url) {
+            if entry.asked
+                || entry
+                    .failed
+                    .as_ref()
+                    .is_some_and(|f| f.retry_at.is_none_or(|at| now < at))
+            {
+                return false;
+            }
+            entry.asked = true;
+        } else {
+            self.entries.insert(
+                Arc::from(url),
+                ImageEntry {
+                    asked: true,
+                    ..ImageEntry::default()
+                },
+            );
         }
         self.wanted.push((url.to_owned(), false));
         true
     }
     fn completed(&mut self, url: &str, result: &Result<Arc<[u8]>, Failure>, now: f64, seen: bool) {
-        self.asked.remove(url);
         if !seen {
-            self.failed.remove(url);
+            if let Some(entry) = self.entries.get_mut(url) {
+                entry.asked = false;
+                entry.failed = None;
+            }
             return;
         }
         match result {
             Ok(_) => {
-                self.failed.remove(url);
+                let entry = Self::entry_mut(&mut self.entries, url);
+                entry.asked = false;
+                entry.failed = None;
             }
             Err(reason) => {
-                let attempt = self.failed.get(url).map_or(0, |f| f.attempt)
+                let entry = Self::entry_mut(&mut self.entries, url);
+                entry.asked = false;
+                let attempt = entry.failed.as_ref().map_or(0, |f| f.attempt)
                     + u32::from(*reason != Failure::Paused);
                 let retry_delay = reason.retry_delay(attempt);
-                self.failed.insert(
-                    url.to_owned(),
-                    Failed {
-                        reason: *reason,
-                        attempt,
-                        retry_at: retry_delay.map(|delay| now + delay),
-                        manual_after: now
-                            + match reason {
-                                Failure::RateLimited(seconds) => (*seconds).max(30) as f64,
-                                Failure::Paused => retry_delay.unwrap_or_default(),
-                                _ => 0.0,
-                            },
-                    },
-                );
-                if *reason == Failure::Access && self.refreshed.insert(url.to_owned()) {
+                entry.failed = Some(Failed {
+                    reason: *reason,
+                    attempt,
+                    retry_at: retry_delay.map(|delay| now + delay),
+                    manual_after: now
+                        + match reason {
+                            Failure::RateLimited(seconds) => (*seconds).max(30) as f64,
+                            Failure::Paused => retry_delay.unwrap_or_default(),
+                            _ => 0.0,
+                        },
+                });
+                if *reason == Failure::Access && !entry.refreshed {
+                    entry.refreshed = true;
                     self.expired.push((url.to_owned(), false));
                 }
             }
         }
     }
     fn retry(&mut self, url: &str, now: f64, repair: bool) -> bool {
-        if self.asked.contains(url)
-            || self.failed.get(url).is_some_and(|f| now < f.manual_after)
-            || (repair && !self.repaired.insert(url.to_owned()))
-        {
-            return false;
+        if let Some(entry) = self.entries.get_mut(url) {
+            if entry.asked
+                || entry.failed.as_ref().is_some_and(|f| now < f.manual_after)
+                || (repair && entry.repaired)
+            {
+                return false;
+            }
+            if repair {
+                entry.repaired = true;
+            }
+            if entry
+                .failed
+                .as_ref()
+                .is_some_and(|f| f.reason == Failure::Access)
+            {
+                self.expired.push((url.to_owned(), true));
+            }
+            entry.failed = None;
+            entry.loaded = false;
+            entry.asked = true;
+        } else {
+            self.entries.insert(
+                Arc::from(url),
+                ImageEntry {
+                    asked: true,
+                    repaired: repair,
+                    ..ImageEntry::default()
+                },
+            );
         }
-        if self
-            .failed
-            .get(url)
-            .is_some_and(|f| f.reason == Failure::Access)
-        {
-            self.expired.push((url.to_owned(), true));
-        }
-        self.failed.remove(url);
-        self.loaded.remove(url);
-        self.asked.insert(url.to_owned());
         self.wanted.push((url.to_owned(), true));
         true
     }
@@ -118,14 +158,9 @@ pub fn init(dir: PathBuf) {
     // Directory creation and all disk reads/writes belong to the backend.
     *CACHE.lock().unwrap() = Some(Cache {
         dir,
-        asked: HashSet::new(),
-        failed: HashMap::new(),
-        loaded: HashSet::new(),
-        uris: HashMap::new(),
+        entries: HashMap::new(),
         wanted: Vec::new(),
         expired: Vec::new(),
-        refreshed: HashSet::new(),
-        repaired: HashSet::new(),
     });
 }
 pub fn drain_wanted() -> Vec<(String, bool)> {
@@ -149,7 +184,7 @@ pub fn is_loaded(url: &str) -> bool {
         .lock()
         .unwrap()
         .as_ref()
-        .is_some_and(|c| c.loaded.contains(url))
+        .is_some_and(|c| c.entries.get(url).is_some_and(|entry| entry.loaded))
 }
 
 /// Drops every in-memory image entry whose URL starts with `prefix`.
@@ -164,32 +199,21 @@ pub fn evict_prefix(ctx: &Context, prefix: &str) {
         let Some(cache) = guard.as_mut() else {
             return;
         };
-        let mut urls: Vec<String> = cache
-            .loaded
-            .iter()
-            .filter(|url| url.starts_with(prefix))
-            .cloned()
-            .collect();
-        for url in cache.uris.keys() {
-            if url.starts_with(prefix) && !urls.contains(url) {
-                urls.push(url.clone());
+        let dir = &cache.dir;
+        let mut uris = Vec::new();
+        cache.entries.retain(|url, entry| {
+            if url.starts_with(prefix) {
+                if entry.loaded || entry.uri.is_some() {
+                    uris.push(entry.uri.take().unwrap_or_else(|| memory_uri(dir, url)));
+                }
+                false
+            } else {
+                true
             }
-        }
-        cache.asked.retain(|url| !url.starts_with(prefix));
-        cache.failed.retain(|url, _| !url.starts_with(prefix));
-        cache.loaded.retain(|url| !url.starts_with(prefix));
-        cache.refreshed.retain(|url| !url.starts_with(prefix));
-        cache.repaired.retain(|url| !url.starts_with(prefix));
+        });
         cache.wanted.retain(|(url, _)| !url.starts_with(prefix));
         cache.expired.retain(|(url, _)| !url.starts_with(prefix));
-        urls.into_iter()
-            .map(|url| {
-                cache
-                    .uris
-                    .remove(&url)
-                    .unwrap_or_else(|| memory_uri(&cache.dir, &url))
-            })
-            .collect()
+        uris
     };
     if !forgotten.is_empty() {
         animation::install(ctx);
@@ -221,15 +245,24 @@ fn memory_uri(dir: &std::path::Path, url: &str) -> String {
 }
 /// Only the backend accesses files or the network, including a disk cache hit.
 pub fn remote(ui: &Ui, url: &str) -> Image<'static> {
+    remote_with_status(ui, url).0
+}
+
+/// Like [`remote`], and also returns the current load status (`Ok(uri)` once
+/// loaded or `Err(failure)`) under the same cache lock.
+pub fn remote_with_status(ui: &Ui, url: &str) -> (Image<'static>, Option<Result<String, Failure>>) {
     #[cfg(feature = "demo")]
     if ui
         .ctx()
         .data(|d| d.get_temp::<bool>(egui::Id::new("synthetic-images")))
         .unwrap_or(false)
     {
-        return Image::from_bytes(
-            "bytes://youtfast-demo.svg",
-            include_bytes!("../../../assets/demo-thumbnail.svg"),
+        return (
+            Image::from_bytes(
+                "bytes://youtfast-demo.svg",
+                include_bytes!("../../../assets/demo-thumbnail.svg"),
+            ),
+            None,
         );
     }
     let ctx = ui.ctx();
@@ -245,43 +278,51 @@ pub fn remote(ui: &Ui, url: &str) -> Image<'static> {
         }
     });
     if let Some(cache) = CACHE.lock().unwrap().as_mut() {
-        if cache.loaded.contains(url) {
-            let uri = match cache.uris.get(url) {
-                Some(uri) => uri.clone(),
-                None => {
-                    let uri = memory_uri(&cache.dir, url);
-                    cache.uris.insert(url.to_owned(), uri.clone());
-                    uri
-                }
-            };
-            return Image::new(uri);
+        let loaded_uri = if let Some(entry) = cache.entries.get_mut(url)
+            && entry.loaded
+        {
+            let uri = entry
+                .uri
+                .get_or_insert_with(|| memory_uri(&cache.dir, url))
+                .clone();
+            Some(uri)
+        } else {
+            None
+        };
+        if let Some(uri) = loaded_uri {
+            return (Image::new(uri.clone()), Some(Ok(uri)));
         }
         // The next pass hands the request to the backend; it should not
         // wait for unrelated input to come.
         if cache.request(url, now) {
             ctx.request_repaint();
         }
-        if let Some(retry) = cache.failed.get(url).and_then(|f| f.retry_at) {
+        let failed = cache.entries.get(url).and_then(|e| e.failed.as_ref());
+        if let Some(retry) = failed.and_then(|f| f.retry_at) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(
                 (retry - now).clamp(0.1, 60.0),
             ));
         }
+        let status = failed.map(|f| Err(f.reason));
+        return (
+            Image::from_bytes(
+                "bytes://youtfast-thumbnail-pending.svg",
+                &b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>"[..],
+            ),
+            status,
+        );
     }
-    Image::from_bytes(
-        "bytes://youtfast-thumbnail-pending.svg",
-        &b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>"[..],
+    (
+        Image::from_bytes(
+            "bytes://youtfast-thumbnail-pending.svg",
+            &b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>"[..],
+        ),
+        None,
     )
 }
 
 pub fn attachment(ui: &mut Ui, url: &str, rect: egui::Rect, locale: Locale) {
-    let image = remote(ui, url);
-    let status = CACHE.lock().unwrap().as_ref().and_then(|c| {
-        if c.loaded.contains(url) {
-            Some(Ok(memory_uri(&c.dir, url)))
-        } else {
-            c.failed.get(url).map(|f| Err(f.reason))
-        }
-    });
+    let (image, status) = remote_with_status(ui, url);
     match status {
         Some(Ok(uri)) => match ui.ctx().try_load_bytes(&uri) {
             Ok(egui::load::BytesPoll::Ready { bytes, .. })
@@ -359,11 +400,19 @@ pub fn completed(ctx: &Context, url: &str, result: Result<Arc<[u8]>, Failure>) {
     });
     if let Some(cache) = CACHE.lock().unwrap().as_mut() {
         cache.completed(url, &result, now, seen);
+        let dir = &cache.dir;
         if seen && let Ok(bytes) = result {
-            ctx.include_bytes(memory_uri(&cache.dir, url), bytes);
-            cache.loaded.insert(url.to_owned());
+            let entry = Cache::entry_mut(&mut cache.entries, url);
+            let uri = entry.uri.get_or_insert_with(|| memory_uri(dir, url));
+            ctx.include_bytes(uri.clone(), bytes);
+            entry.loaded = true;
         }
-        if let Some(retry) = cache.failed.get(url).and_then(|f| f.retry_at) {
+        if let Some(retry) = cache
+            .entries
+            .get(url)
+            .and_then(|entry| entry.failed.as_ref())
+            .and_then(|f| f.retry_at)
+        {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(
                 (retry - now).clamp(0.1, 60.0),
             ));
@@ -408,14 +457,9 @@ mod tests {
     fn cache() -> Cache {
         Cache {
             dir: PathBuf::new(),
-            asked: HashSet::new(),
-            failed: HashMap::new(),
-            loaded: HashSet::new(),
-            uris: HashMap::new(),
+            entries: HashMap::new(),
             wanted: Vec::new(),
             expired: Vec::new(),
-            refreshed: HashSet::new(),
-            repaired: HashSet::new(),
         }
     }
     #[test]
@@ -430,7 +474,7 @@ mod tests {
         c.request("synthetic", 1000.0);
         assert_eq!(c.wanted.len(), 3);
         c.completed("late", &Err(Failure::Network), 1000.0, false);
-        assert!(!c.failed.contains_key("late"));
+        assert!(!c.entries.contains_key("late"));
         c.completed("limited", &Err(Failure::RateLimited(300)), 0.0, true);
         c.request("limited", 299.0);
         assert!(!c.retry("limited", 299.0, false));
@@ -459,8 +503,14 @@ mod tests {
     fn only_unseen_images_are_forgotten() {
         let mut c = cache();
         for url in ["old", "recent"] {
-            c.loaded.insert(url.to_owned());
-            c.uris.insert(url.to_owned(), memory_uri(&c.dir, url));
+            c.entries.insert(
+                Arc::from(url),
+                ImageEntry {
+                    loaded: true,
+                    uri: Some(memory_uri(&c.dir, url)),
+                    ..ImageEntry::default()
+                },
+            );
         }
         let mut drawn = HashMap::from([("old".to_owned(), 10.0), ("recent".to_owned(), 100.0)]);
         let stale = take_stale(&mut drawn, 120.0, 60.0);
@@ -468,10 +518,10 @@ mod tests {
         for url in stale {
             assert_eq!(c.forget(&url), memory_uri(&c.dir, &url));
         }
-        assert!(!c.loaded.contains("old"));
-        assert!(!c.uris.contains_key("old"));
-        assert!(c.loaded.contains("recent"));
-        assert!(c.uris.contains_key("recent"));
+        assert!(!c.entries.contains_key("old"));
+        let recent = c.entries.get("recent").unwrap();
+        assert!(recent.loaded);
+        assert!(recent.uri.is_some());
         assert!(drawn.contains_key("recent"));
     }
 
@@ -484,26 +534,49 @@ mod tests {
         let yt_url = "https://i.ytimg.com/vi/abc/mqdefault.jpg";
 
         if let Some(c) = CACHE.lock().unwrap().as_mut() {
-            c.loaded.insert(dearrow_url.to_owned());
-            c.uris
-                .insert(dearrow_url.to_owned(), memory_uri(&c.dir, dearrow_url));
-            c.failed.insert(
-                "https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=def".to_owned(),
-                Failed {
-                    reason: Failure::Unavailable,
-                    attempt: 1,
-                    retry_at: None,
-                    manual_after: 0.0,
+            c.entries.insert(
+                Arc::from(dearrow_url),
+                ImageEntry {
+                    loaded: true,
+                    uri: Some(memory_uri(&c.dir, dearrow_url)),
+                    ..ImageEntry::default()
+                },
+            );
+            c.entries.insert(
+                Arc::from("https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=def"),
+                ImageEntry {
+                    failed: Some(Failed {
+                        reason: Failure::Unavailable,
+                        attempt: 1,
+                        retry_at: None,
+                        manual_after: 0.0,
+                    }),
+                    ..ImageEntry::default()
                 },
             );
             c.wanted.push((dearrow_url.to_owned(), false));
-            c.loaded.insert(yt_url.to_owned());
-            c.uris.insert(yt_url.to_owned(), memory_uri(&c.dir, yt_url));
+            c.entries.insert(
+                Arc::from(yt_url),
+                ImageEntry {
+                    loaded: true,
+                    uri: Some(memory_uri(&c.dir, yt_url)),
+                    ..ImageEntry::default()
+                },
+            );
         }
 
         evict_prefix(&ctx, "https://dearrow-thumb.ajay.app/");
         assert!(!is_loaded(dearrow_url));
-        assert!(CACHE.lock().unwrap().as_ref().unwrap().failed.is_empty());
+        assert!(
+            CACHE
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .entries
+                .values()
+                .all(|entry| entry.failed.is_none())
+        );
         assert!(is_loaded(yt_url));
         assert!(drain_wanted().is_empty());
     }

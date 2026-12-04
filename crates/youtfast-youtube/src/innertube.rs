@@ -80,16 +80,20 @@ pub fn http() -> reqwest::ClientBuilder {
 }
 
 fn platform_tls() -> Option<rustls::ClientConfig> {
-    use rustls_platform_verifier::BuilderVerifierExt;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    Some(
-        rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .ok()?
-            .with_platform_verifier()
-            .ok()?
-            .with_no_client_auth(),
-    )
+    static PLATFORM_TLS: std::sync::LazyLock<Option<rustls::ClientConfig>> =
+        std::sync::LazyLock::new(|| {
+            use rustls_platform_verifier::BuilderVerifierExt;
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            Some(
+                rustls::ClientConfig::builder_with_provider(provider)
+                    .with_safe_default_protocol_versions()
+                    .ok()?
+                    .with_platform_verifier()
+                    .ok()?
+                    .with_no_client_auth(),
+            )
+        });
+    PLATFORM_TLS.clone()
 }
 
 /// Whether the failure means the session is gone (signed out elsewhere,
@@ -353,7 +357,7 @@ pub struct More {
     pub ours: bool,
     /// The channel whose own tab the list is: YouTube leaves the channel out
     /// of those videos, and a continuation page has no header to take it from.
-    pub owner: Option<Owner>,
+    pub owner: Option<Box<Owner>>,
 }
 
 /// The channel a channel tab's videos belong to.

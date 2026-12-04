@@ -350,7 +350,7 @@ impl State {
     pub(super) fn complete_from_history(&self, video: &mut Video) {
         if let Some(known) = self
             .library
-            .history
+            .history()
             .iter()
             .find(|watched| watched.video.id == video.id)
         {
@@ -935,6 +935,11 @@ impl App {
             {
                 log::warn!("mpv: {error}");
             }
+        }
+        if let Some(player) = &mut self.player
+            && let Err(error) = player.set_pip_open(self.state.pip_open)
+        {
+            log::warn!("mpv: {error}");
         }
         self.captions_pending = false;
         // A video opened from a link knows only its id; the history may know
@@ -2077,7 +2082,7 @@ mod tests {
 
         let mut state = State::default();
         state.library.record_watch(stale.clone(), 100);
-        state.library.watch_later.push(stale.clone());
+        state.library.push_watch_later(stale.clone());
 
         // Opening by link restores the historical flag until watch details arrive.
         let mut by_link = Video::from_id("early000001".into());
@@ -2112,8 +2117,8 @@ mod tests {
             state.watching.as_ref().and_then(|v| v.members_only),
             Some(false)
         );
-        assert_eq!(state.library.history[0].video.members_only, Some(false));
-        assert_eq!(state.library.watch_later[0].members_only, Some(false));
+        assert_eq!(state.library.history()[0].video.members_only, Some(false));
+        assert_eq!(state.library.watch_later()[0].members_only, Some(false));
         assert_eq!(
             state
                 .video_tabs
@@ -2124,7 +2129,7 @@ mod tests {
         );
 
         // Opening a confirmed-public card directly does not re-taint it from stale history.
-        state.library.history[0].video.members_only = Some(true);
+        state.library.set_history_video_members_only(0, Some(true));
         let mut fresh_public_card = Video::from_id("early000001".into());
         fresh_public_card.members_only = Some(false);
         state.complete_from_history(&mut fresh_public_card);

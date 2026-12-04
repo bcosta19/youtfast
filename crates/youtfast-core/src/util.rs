@@ -1,6 +1,65 @@
 //! Small formatting helpers.
 
+use std::fmt::Write as _;
+
 use youtfast_i18n::{Locale, gettext, interpolate, ngettext};
+
+/// Fixed-capacity stack buffer for formatting numbers without a heap allocation.
+struct StackBuf {
+    buf: [u8; 48],
+    len: usize,
+}
+
+impl StackBuf {
+    fn new() -> Self {
+        Self {
+            buf: [0; 48],
+            len: 0,
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        // SAFETY is not needed: only valid UTF-8 `&str` slices are pushed via `fmt::Write`.
+        std::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+impl std::fmt::Write for StackBuf {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let bytes = s.as_bytes();
+        let avail = self.buf.len().saturating_sub(self.len);
+        let copy = bytes.len().min(avail);
+        self.buf[self.len..self.len + copy].copy_from_slice(&bytes[..copy]);
+        self.len += copy;
+        if copy == bytes.len() {
+            Ok(())
+        } else {
+            Err(std::fmt::Error)
+        }
+    }
+}
+
+fn fmt_short(buf: &mut StackBuf, count: u64) {
+    let write_scaled = |buf: &mut StackBuf, value: f64, unit: &str| {
+        if value < 10.0 {
+            let _ = write!(buf, "{value:.1}");
+            if buf.as_str().ends_with(".0") {
+                buf.len -= 2;
+            }
+            let _ = buf.write_str(unit);
+        } else {
+            let _ = write!(buf, "{}{unit}", value as u64);
+        }
+    };
+    match count {
+        0..1_000 => {
+            let _ = write!(buf, "{count}");
+        }
+        1_000..1_000_000 => write_scaled(buf, count as f64 / 1e3, "K"),
+        1_000_000..1_000_000_000 => write_scaled(buf, count as f64 / 1e6, "M"),
+        _ => write_scaled(buf, count as f64 / 1e9, "B"),
+    }
+}
 
 /// `4:05`, or `1:02:03` past an hour.
 pub fn duration(seconds: f64) -> String {
@@ -10,65 +69,46 @@ pub fn duration(seconds: f64) -> String {
         0
     };
     let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
+    let mut out = String::with_capacity(8);
     if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
+        let _ = write!(out, "{hours}:{minutes:02}:{seconds:02}");
     } else {
-        format!("{minutes}:{seconds:02}")
+        let _ = write!(out, "{minutes}:{seconds:02}");
     }
+    out
 }
 
 /// `950 views`, `12K views`, `1.2M views`, the way YouTube shortens them.
 pub fn views(count: u64, locale: Locale) -> String {
-    let short = |value: f64, unit: &str| {
-        if value < 10.0 {
-            let text = format!("{value:.1}");
-            format!("{}{unit}", text.trim_end_matches(".0"))
-        } else {
-            format!("{}{unit}", value as u64)
-        }
-    };
-    let number = match count {
-        0..1_000 => count.to_string(),
-        1_000..1_000_000 => short(count as f64 / 1e3, "K"),
-        1_000_000..1_000_000_000 => short(count as f64 / 1e6, "M"),
-        _ => short(count as f64 / 1e9, "B"),
-    };
+    let mut buf = StackBuf::new();
+    fmt_short(&mut buf, count);
     let label = ngettext(
         locale,
         "{count} view",
         "{count} views",
         count.min(u32::MAX as u64) as u32,
     );
-    interpolate(&label, &[("count", number)])
+    interpolate(&label, &[("count", buf.as_str())])
 }
 
 /// `34K`, `1.2M`: a count without its unit, shortened the way YouTube does.
 pub fn compact(count: u64) -> String {
-    let short = |value: f64, unit: &str| {
-        if value < 10.0 {
-            let text = format!("{value:.1}");
-            format!("{}{unit}", text.trim_end_matches(".0"))
-        } else {
-            format!("{}{unit}", value as u64)
-        }
-    };
-    match count {
-        0..1_000 => count.to_string(),
-        1_000..1_000_000 => short(count as f64 / 1e3, "K"),
-        1_000_000..1_000_000_000 => short(count as f64 / 1e6, "M"),
-        _ => short(count as f64 / 1e9, "B"),
-    }
+    let mut buf = StackBuf::new();
+    fmt_short(&mut buf, count);
+    buf.as_str().to_owned()
 }
 
 /// `1,234,567`: a full number with thousands separators.
 pub fn thousands(count: u64) -> String {
-    let digits = count.to_string();
+    let mut buf = StackBuf::new();
+    let _ = write!(buf, "{count}");
+    let digits = buf.as_str();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (index, digit) in digits.chars().enumerate() {
+    for (index, byte) in digits.bytes().enumerate() {
         if index > 0 && (digits.len() - index).is_multiple_of(3) {
             out.push(',');
         }
-        out.push(digit);
+        out.push(byte as char);
     }
     out
 }
@@ -86,45 +126,87 @@ pub enum AgeBucket {
     Undated,
 }
 
-/// The current day on the local clock, worked out once so a list of videos
-/// does not convert `now` to the system time zone for every one of them.
-#[derive(Clone, Debug)]
+/// The current day on the local clock, precomputing local midnight Unix-second
+/// bounds once so a list of videos classifies with four integer comparisons.
+#[derive(Clone, Copy, Debug)]
 pub struct Today {
-    zone: jiff::tz::TimeZone,
-    date: Option<jiff::civil::Date>,
+    valid: bool,
+    today_start: i64,
+    yesterday_start: i64,
+    week_start: i64,
+    month_start: i64,
 }
 
 impl Today {
     /// The local day `now` (Unix seconds) falls on.
     pub fn at(now: i64) -> Self {
         let zone = jiff::tz::TimeZone::system();
-        let date = jiff::Timestamp::from_second(now)
+        let Some(today) = jiff::Timestamp::from_second(now)
             .ok()
-            .map(|at| at.to_zoned(zone.clone()).date());
-        Self { zone, date }
+            .map(|at| at.to_zoned(zone.clone()).date())
+        else {
+            return Self {
+                valid: false,
+                today_start: 0,
+                yesterday_start: 0,
+                week_start: 0,
+                month_start: 0,
+            };
+        };
+        let midnight = |days_ago: i64| -> Option<i64> {
+            let date = today.checked_sub(jiff::Span::new().days(days_ago)).ok()?;
+            date.to_zoned(zone.clone())
+                .ok()
+                .map(|zoned| zoned.timestamp().as_second())
+        };
+        let (Some(today_start), Some(yesterday_start), Some(week_start), Some(month_start)) =
+            (midnight(0), midnight(1), midnight(6), midnight(30))
+        else {
+            return Self {
+                valid: false,
+                today_start: 0,
+                yesterday_start: 0,
+                week_start: 0,
+                month_start: 0,
+            };
+        };
+        Self {
+            valid: true,
+            today_start,
+            yesterday_start,
+            week_start,
+            month_start,
+        }
+    }
+
+    /// Unix seconds at local midnight for caching date-bucketed listings.
+    pub fn today_start(&self) -> i64 {
+        self.today_start
     }
 
     /// Which group a publish time belongs to, against this day's local
     /// clock: today, yesterday, the last seven days, the last month,
     /// earlier, or undated when the time is missing.
     pub fn bucket(&self, published_at: Option<i64>) -> AgeBucket {
+        if !self.valid {
+            return AgeBucket::Undated;
+        }
         let Some(at) = published_at else {
             return AgeBucket::Undated;
         };
-        let Ok(then) =
-            jiff::Timestamp::from_second(at).map(|t| t.to_zoned(self.zone.clone()).date())
-        else {
+        if jiff::Timestamp::from_second(at).is_err() {
             return AgeBucket::Undated;
-        };
-        let Some(today) = self.date else {
-            return AgeBucket::Undated;
-        };
-        match (today - then).get_days() {
-            ..=0 => AgeBucket::Today,
-            1 => AgeBucket::Yesterday,
-            2..=6 => AgeBucket::ThisWeek,
-            7..=30 => AgeBucket::ThisMonth,
-            _ => AgeBucket::Earlier,
+        }
+        if at >= self.today_start {
+            AgeBucket::Today
+        } else if at >= self.yesterday_start {
+            AgeBucket::Yesterday
+        } else if at >= self.week_start {
+            AgeBucket::ThisWeek
+        } else if at >= self.month_start {
+            AgeBucket::ThisMonth
+        } else {
+            AgeBucket::Earlier
         }
     }
 }
@@ -158,7 +240,9 @@ pub fn ago(then: i64, now: i64, locale: Locale) -> String {
         ),
     };
     let text = ngettext(locale, singular, plural, count.min(u32::MAX as i64) as u32);
-    interpolate(&text, &[("count", count.to_string())])
+    let mut buf = StackBuf::new();
+    let _ = write!(buf, "{count}");
+    interpolate(&text, &[("count", buf.as_str())])
 }
 
 /// The last few values put, by key, each with when it was put: a bounded
@@ -388,6 +472,44 @@ mod tests {
         assert_eq!(today.bucket(Some(now - 86_400 * 15)), AgeBucket::ThisMonth);
         assert_eq!(today.bucket(Some(now - 86_400 * 200)), AgeBucket::Earlier);
         assert_eq!(today.bucket(None), AgeBucket::Undated);
+        assert_eq!(today.bucket(Some(i64::MIN)), AgeBucket::Undated);
+        assert_eq!(today.bucket(Some(i64::MAX)), AgeBucket::Undated);
+        // Exact midnight boundary transitions match `jiff::Zoned::date()` subtraction.
+        let zone = jiff::tz::TimeZone::system();
+        let today_date = jiff::Timestamp::from_second(now)
+            .unwrap()
+            .to_zoned(zone.clone())
+            .date();
+        let expected = |ts: i64| {
+            let then = jiff::Timestamp::from_second(ts)
+                .unwrap()
+                .to_zoned(zone.clone())
+                .date();
+            match (today_date - then).get_days() {
+                ..=0 => AgeBucket::Today,
+                1 => AgeBucket::Yesterday,
+                2..=6 => AgeBucket::ThisWeek,
+                7..=30 => AgeBucket::ThisMonth,
+                _ => AgeBucket::Earlier,
+            }
+        };
+        for days_ago in [0i64, 1, 2, 6, 7, 30, 31] {
+            let midnight = today_date
+                .checked_sub(jiff::Span::new().days(days_ago))
+                .unwrap()
+                .to_zoned(zone.clone())
+                .unwrap()
+                .timestamp()
+                .as_second();
+            for offset in [-1, 0, 1] {
+                let ts = midnight + offset;
+                assert_eq!(
+                    today.bucket(Some(ts)),
+                    expected(ts),
+                    "offset {days_ago}d {offset}s"
+                );
+            }
+        }
         // A day that cannot be represented leaves everything undated.
         assert_eq!(Today::at(i64::MAX).bucket(Some(now)), AgeBucket::Undated);
     }

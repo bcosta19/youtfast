@@ -1,7 +1,7 @@
 //! In-memory candidate pages, before any local filtering or ranking.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use youtfast_core::model::Video;
@@ -33,19 +33,19 @@ struct CandidatePages {
 
 struct CandidatePage {
     key: CandidateKey,
-    videos: Vec<Video>,
+    videos: Arc<[Video]>,
     stored_at: Instant,
 }
 
 impl CandidatePages {
-    fn get(&self, key: &CandidateKey, now: Instant) -> Option<Vec<Video>> {
+    fn get(&self, key: &CandidateKey, now: Instant) -> Option<Arc<[Video]>> {
         self.pages
             .iter()
             .find(|page| &page.key == key && now.duration_since(page.stored_at) < CANDIDATE_TTL)
-            .map(|page| page.videos.clone())
+            .map(|page| Arc::clone(&page.videos))
     }
 
-    fn insert(&mut self, key: CandidateKey, videos: Vec<Video>, now: Instant) {
+    fn insert(&mut self, key: CandidateKey, videos: Arc<[Video]>, now: Instant) {
         // An aborted old load may still be finishing when the epoch changes.
         if matches!(&key, CandidateKey::Seed { epoch, .. } if *epoch != self.epoch) {
             return;
@@ -72,11 +72,11 @@ impl RecommendationCache {
             .retain(|page| matches!(page.key, CandidateKey::Topic { .. }));
     }
 
-    pub(super) fn get(&self, key: &CandidateKey) -> Option<Vec<Video>> {
+    pub(super) fn get(&self, key: &CandidateKey) -> Option<Arc<[Video]>> {
         self.0.lock().unwrap().get(key, Instant::now())
     }
 
-    pub(super) fn store(&self, key: CandidateKey, videos: Vec<Video>) {
+    pub(super) fn store(&self, key: CandidateKey, videos: Arc<[Video]>) {
         self.0.lock().unwrap().insert(key, videos, Instant::now());
     }
 }
@@ -109,7 +109,7 @@ mod tests {
         let mut pages = CandidatePages::default();
         let key = seed(0, "seed");
         let now = Instant::now();
-        pages.insert(key.clone(), Vec::new(), now);
+        pages.insert(key.clone(), Arc::from([]), now);
         assert!(
             pages
                 .get(&key, now + CANDIDATE_TTL - Duration::from_secs(1))
@@ -123,10 +123,10 @@ mod tests {
         let mut pages = CandidatePages::default();
         let now = Instant::now();
         for i in 0..CANDIDATE_CAPACITY {
-            pages.insert(seed(0, i.to_string()), Vec::new(), now);
+            pages.insert(seed(0, i.to_string()), Arc::from([]), now);
         }
         assert!(pages.get(&seed(0, "0"), now).is_some());
-        pages.insert(seed(0, "new"), Vec::new(), now);
+        pages.insert(seed(0, "new"), Arc::from([]), now);
         assert_eq!(pages.pages.len(), CANDIDATE_CAPACITY);
         assert!(pages.get(&seed(0, "0"), now).is_none());
         assert!(pages.get(&seed(0, "1"), now).is_some());
@@ -144,7 +144,7 @@ mod tests {
             topic("dogs", SearchDate::Month, SearchLength::Short),
         ];
         for (i, key) in variants.iter().enumerate() {
-            pages.insert(key.clone(), vec![Video::from_id(i.to_string())], now);
+            pages.insert(key.clone(), Arc::from([Video::from_id(i.to_string())]), now);
         }
         for (i, key) in variants.iter().enumerate() {
             assert_eq!(pages.get(key, now).unwrap()[0].id, i.to_string());
@@ -158,16 +158,16 @@ mod tests {
         let new_seed = seed(1, "same");
         let topic = topic("cats", SearchDate::Any, SearchLength::Any);
         for key in [&old_seed, &topic] {
-            cache.store(key.clone(), Vec::new());
+            cache.store(key.clone(), Arc::from([]));
         }
         assert!(cache.get(&old_seed).is_some());
         cache.advance_session(1);
         assert!(cache.get(&old_seed).is_none());
         assert!(cache.get(&topic).is_some());
         assert!(cache.get(&new_seed).is_none());
-        cache.store(old_seed.clone(), Vec::new());
+        cache.store(old_seed.clone(), Arc::from([]));
         assert!(cache.get(&old_seed).is_none());
-        cache.store(new_seed.clone(), Vec::new());
+        cache.store(new_seed.clone(), Arc::from([]));
         assert!(cache.get(&new_seed).is_some());
     }
 }

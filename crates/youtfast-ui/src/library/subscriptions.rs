@@ -46,8 +46,24 @@ pub fn subscriptions(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             }
         });
         let has_items = total > 0 || !state.subscriptions_query.is_empty();
+        let ready_account = matches!(
+            (state.source(), &state.account_subscriptions),
+            (Source::Account, Listing::Ready(channels))
+                if !(channels.is_empty() && state.subscriptions_more.is_none())
+        );
+        let ready_device =
+            state.source() == Source::Device && !state.library.subscriptions().is_empty();
+        let visible = (ready_account || ready_device)
+            .then(|| state.visible_subscriptions_with_activity(&activity));
         if has_items {
-            subscription_toolbar(ui, state, &activity, total, actions);
+            subscription_toolbar(
+                ui,
+                state,
+                &activity,
+                total,
+                visible.as_deref().map(<[_]>::len),
+                actions,
+            );
         }
         match state.source() {
             Source::Account => match &state.account_subscriptions {
@@ -64,17 +80,17 @@ pub fn subscriptions(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     );
                 }
                 Listing::Ready(_) => {
-                    let visible = state.visible_subscriptions_with_activity(&activity);
+                    let visible = visible.expect("ready account has visible subscriptions");
                     subscription_body(ui, state, &visible, &activity, false, true, actions);
                 }
             },
-            Source::Device if state.library.subscriptions.is_empty() => results::nothing(
+            Source::Device if state.library.subscriptions().is_empty() => results::nothing(
                 ui,
                 state,
                 tr(locale, "Subscribe from a video's page or import a Takeout").as_ref(),
             ),
             Source::Device => {
-                let visible = state.visible_subscriptions_with_activity(&activity);
+                let visible = visible.expect("ready device has visible subscriptions");
                 subscription_body(ui, state, &visible, &activity, true, false, actions);
             }
         }
@@ -86,6 +102,7 @@ fn subscription_toolbar(
     state: &State,
     activity: &HashMap<&str, ChannelActivity<'_>>,
     total: usize,
+    visible_count: Option<usize>,
     actions: &mut Vec<Action>,
 ) {
     let locale = state.settings.language;
@@ -150,7 +167,8 @@ fn subscription_toolbar(
         }
 
         let summary = if !state.subscriptions_query.trim().is_empty() {
-            let visible_count = state.visible_subscriptions_with_activity(activity).len();
+            let visible_count = visible_count
+                .unwrap_or_else(|| state.visible_subscriptions_with_activity(activity).len());
             Some(widgets::compact_count_label(
                 visible_count as u64,
                 "{count} matching",
@@ -741,7 +759,7 @@ fn paint_card_preview_strip(
             trf(
                 locale,
                 "Original title: {title}",
-                &[("title", video.title.clone())],
+                &[("title", &video.title)],
             )
         } else {
             video.title.clone()
@@ -931,11 +949,11 @@ mod tests {
             library: youtfast_storage::library::Library::default(),
             ..State::default()
         };
-        state.library.subscriptions = vec![Channel {
+        state.library.set_subscriptions(vec![Channel {
             id: "UC_ok".into(),
             name: "OK Channel".into(),
             avatar: None,
-        }];
+        }]);
         let mut watched_vid = Video::from_id("wat00000001".into());
         watched_vid.title = "Already Watched Video".into();
         watched_vid.channel = Some("OK Channel".into());

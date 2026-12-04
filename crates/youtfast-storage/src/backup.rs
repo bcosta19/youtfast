@@ -97,13 +97,13 @@ pub fn to_json(library: &Library) -> Result<String, String> {
 }
 
 fn export_json(library: &Library, max_bytes: usize) -> Result<String, String> {
-    if library.subscriptions.len() > SUBSCRIPTIONS_LIMIT {
+    if library.subscriptions().len() > SUBSCRIPTIONS_LIMIT {
         return Err("The library exceeds the backup limit of 20,000 subscriptions.".to_owned());
     }
-    if library.history.len() > HISTORY_LIMIT {
+    if library.history().len() > HISTORY_LIMIT {
         return Err("The library exceeds the backup limit of 1,000 history entries.".to_owned());
     }
-    if library.watch_later.len() > WATCH_LATER_LIMIT {
+    if library.watch_later().len() > WATCH_LATER_LIMIT {
         return Err("The library exceeds the backup limit of 5,000 Watch later videos.".to_owned());
     }
 
@@ -146,9 +146,9 @@ fn export_json(library: &Library, max_bytes: usize) -> Result<String, String> {
     };
     let backup = Export {
         version: BACKUP_VERSION,
-        subscriptions: &library.subscriptions,
-        history: &library.history,
-        watch_later: &library.watch_later,
+        subscriptions: library.subscriptions(),
+        history: library.history(),
+        watch_later: library.watch_later(),
     };
     serde_json::to_writer_pretty(&mut output, &backup).map_err(|_| {
         if output.exceeded {
@@ -408,8 +408,11 @@ mod tests {
     #[test]
     fn json_round_trip_preserves_resume_positions_and_watch_later_without_accounts() {
         let mut library = Library::default();
-        library.subscriptions = vec![sample_channel("UC_x5XG1OV2P6uZZ5FSM9Ttw", "Synthetic")];
-        library.watch_later = vec![sample_video("WL000000001", "Watch Later Video")];
+        library.set_subscriptions(vec![sample_channel(
+            "UC_x5XG1OV2P6uZZ5FSM9Ttw",
+            "Synthetic",
+        )]);
+        library.set_watch_later(vec![sample_video("WL000000001", "Watch Later Video")]);
         library.accounts = vec![Account {
             id: 1,
             name: "Private Account".to_owned(),
@@ -434,11 +437,11 @@ mod tests {
         assert_eq!(parsed["version"], BACKUP_VERSION);
 
         let import = parse_reader(json.as_bytes()).unwrap();
-        assert_eq!(import.subscriptions, library.subscriptions);
-        assert_eq!(import.history[0].video, library.history[0].video);
-        assert_eq!(import.history[0].at, library.history[0].at);
+        assert_eq!(import.subscriptions, library.subscriptions());
+        assert_eq!(import.history[0].video, library.history()[0].video);
+        assert_eq!(import.history[0].at, library.history()[0].at);
         assert_eq!(import.history[0].position, Some(123.5));
-        assert_eq!(import.watch_later, library.watch_later);
+        assert_eq!(import.watch_later, library.watch_later());
 
         // Takeout reader also accepts a YouTFast JSON backup.
         let via_takeout =
@@ -461,7 +464,7 @@ mod tests {
                 r#"{{"version":1,"history":[{{"video":{{"id":"{id}","title":"Video"}},"at":{at}{position}}}]}}"#
             );
             library.merge(parse_reader(json.as_bytes()).unwrap());
-            assert_eq!(library.history[0].at, at);
+            assert_eq!(library.history()[0].at, at);
             assert_eq!(library.resume_position(id), expected);
         }
     }
@@ -473,9 +476,9 @@ mod tests {
         channel.avatar = Some("https://example.invalid/avatar".to_owned());
         let mut video = sample_video("VID00000001", "Video");
         video.channel_avatar = channel.avatar.clone();
-        library.subscriptions.push(channel);
+        library.push_subscription(channel);
         library.record_watch(video.clone(), 123);
-        library.watch_later.push(video);
+        library.push_watch_later(video);
 
         let exported: serde_json::Value =
             serde_json::from_str(&to_json(&library).unwrap()).unwrap();
@@ -489,9 +492,9 @@ mod tests {
 
         let legacy = serde_json::to_vec(&LegacyBackup {
             version: BACKUP_VERSION,
-            subscriptions: library.subscriptions,
-            history: library.history,
-            watch_later: library.watch_later,
+            subscriptions: library.subscriptions().to_vec(),
+            history: library.history().to_vec(),
+            watch_later: library.watch_later().to_vec(),
         })
         .unwrap();
         let restored = parse_reader(legacy.as_slice()).unwrap();
@@ -503,16 +506,20 @@ mod tests {
     #[test]
     fn export_at_the_item_and_byte_limits_can_be_restored() {
         let mut library = Library::default();
-        library.subscriptions = (0..SUBSCRIPTIONS_LIMIT)
-            .map(|i| sample_channel(&format!("UC{i:022}"), "Channel"))
-            .collect();
-        library.watch_later = (0..WATCH_LATER_LIMIT)
-            .map(|i| sample_video(&format!("W{i:010}"), "Video"))
-            .collect();
+        library.set_subscriptions(
+            (0..SUBSCRIPTIONS_LIMIT)
+                .map(|i| sample_channel(&format!("UC{i:022}"), "Channel"))
+                .collect(),
+        );
+        library.set_watch_later(
+            (0..WATCH_LATER_LIMIT)
+                .map(|i| sample_video(&format!("W{i:010}"), "Video"))
+                .collect(),
+        );
         let json = to_json(&library).unwrap();
         let restored = parse_limited(json.as_bytes(), json.len() as u64).unwrap();
-        assert_eq!(restored.subscriptions, library.subscriptions);
-        assert_eq!(restored.watch_later, library.watch_later);
+        assert_eq!(restored.subscriptions, library.subscriptions());
+        assert_eq!(restored.watch_later, library.watch_later());
         assert_eq!(export_json(&library, json.len()).unwrap(), json);
         assert!(
             export_json(&library, json.len() - 1)
@@ -520,13 +527,9 @@ mod tests {
                 .contains("64 MiB")
         );
 
-        library
-            .watch_later
-            .push(sample_video("W9999999999", "Overflow"));
+        library.push_watch_later(sample_video("W9999999999", "Overflow"));
         assert!(to_json(&library).unwrap_err().contains("Watch later"));
-        library
-            .subscriptions
-            .push(sample_channel("UCoverflow", "Overflow"));
+        library.push_subscription(sample_channel("UCoverflow", "Overflow"));
         assert!(to_json(&library).unwrap_err().contains("subscriptions"));
     }
 

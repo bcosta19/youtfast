@@ -733,8 +733,8 @@ async fn connect_any(addrs: &[SocketAddr]) -> Result<TcpStream, &'static str> {
     .map_err(|_| ERR_UNREACHABLE)?
 }
 
-fn latest_library(saves: &watch::Sender<Option<Library>>) -> Library {
-    saves.borrow().clone().unwrap_or_default()
+fn latest_library(saves: &watch::Sender<crate::PendingWrite<Library>>) -> Library {
+    saves.borrow().value.clone().unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -766,8 +766,14 @@ mod tests {
             waker: egui::Context::default(),
             alerts_timer: Arc::default(),
             update_timer: Arc::default(),
-            library_saves: Arc::new(watch::channel(Some(library)).0),
-            settings_saves: Arc::new(watch::channel(None).0),
+            library_saves: Arc::new(
+                watch::channel(crate::PendingWrite {
+                    save_seq: 0,
+                    value: Some(library),
+                })
+                .0,
+            ),
+            settings_saves: Arc::new(watch::channel(crate::PendingWrite::default()).0),
             account_writes: Arc::default(),
             loads: Arc::default(),
             rss: Arc::default(),
@@ -834,7 +840,7 @@ mod tests {
         client_lib.merge_sync(*reply);
         assert!(client_lib.watched("server00001"));
         assert!(client_lib.watched("client00001"));
-        assert_eq!(client_lib.history.len(), 302);
+        assert_eq!(client_lib.history().len(), 302);
         let (_, event) = events.try_recv().unwrap();
         let Event::DeviceSyncIncoming {
             snapshot,

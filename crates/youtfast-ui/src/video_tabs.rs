@@ -70,7 +70,7 @@ fn video_tab(
         trf(
             locale,
             "Original title: {title}",
-            &[("title", video.title.clone())],
+            &[("title", &video.title)],
         )
     } else {
         title.to_owned()

@@ -379,7 +379,7 @@ pub async fn channel_tab(
         visitor_data,
         authenticated: false,
         ours: false,
-        owner: Some(owner),
+        owner: Some(Box::new(owner)),
     });
     Ok((header, videos, more))
 }

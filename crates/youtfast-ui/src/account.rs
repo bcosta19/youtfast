@@ -201,7 +201,7 @@ fn account_row(ui: &mut Ui, state: &State, account: &Account, actions: &mut Vec<
                                 RichText::new(trf(
                                     locale,
                                     "Remove “{name}”?",
-                                    &[("name", account.name.clone())],
+                                    &[("name", &account.name)],
                                 ))
                                 .font(theme::medium(14.0))
                                 .color(palette.red),
@@ -617,7 +617,7 @@ fn advanced(ui: &mut Ui, state: &State, style: widgets::ButtonStyle, actions: &m
         let label = trf(
             locale,
             "Sign in with {browser}",
-            &[("browser", browser_label(&state.browser))],
+            &[("browser", &browser_label(&state.browser))],
         );
         if widgets::button(ui, &raised, &label, style).clicked() {
             actions.push(Action::AddAccountBrowser);

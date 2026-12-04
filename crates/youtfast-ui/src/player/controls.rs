@@ -338,11 +338,7 @@ fn next_hint(state: &State, video: &Video, locale: Locale) -> String {
     if title.is_empty() {
         tr(locale, "Next (Shift+N)").into_owned()
     } else {
-        trf(
-            locale,
-            "Next: {title} (Shift+N)",
-            &[("title", title.to_owned())],
-        )
+        trf(locale, "Next: {title} (Shift+N)", &[("title", title)])
     }
 }
 

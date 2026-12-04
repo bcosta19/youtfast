@@ -519,8 +519,8 @@ async fn read_json(response: reqwest::Response, permit: RequestPermit) -> Result
     let (response, permit) = check_response(response, permit)?;
     let status = response.status();
     let delay = retry_delay(&response);
-    let text = response.text().await?;
-    let json = serde_json::from_str::<Value>(&text);
+    let bytes = response.bytes().await?;
+    let json = serde_json::from_slice::<Value>(&bytes);
     let message = json
         .as_ref()
         .ok()
@@ -529,7 +529,8 @@ async fn read_json(response: reqwest::Response, permit: RequestPermit) -> Result
     if json
         .as_ref()
         .is_ok_and(|value| response_reports_limit(status.as_u16(), value))
-        || (!status.is_success() && limiting_status(status.as_u16(), &text))
+        || (!status.is_success()
+            && limiting_status(status.as_u16(), &String::from_utf8_lossy(&bytes)))
     {
         return Err(limited(permit, delay));
     }

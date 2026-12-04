@@ -64,13 +64,14 @@ impl fastframe_i18n::Locale for Locale {
 
 /// Named placeholders are expanded once, so user text containing another
 /// placeholder is never interpreted as part of the translation template.
-pub fn format(locale: Locale, source: &'static str, args: &[(&str, String)]) -> String {
+pub fn format(locale: Locale, source: &'static str, args: &[(&str, &str)]) -> String {
     interpolate(&gettext(locale, source), args)
 }
 
-pub fn interpolate(template: &str, args: &[(&str, String)]) -> String {
+pub fn interpolate(template: &str, args: &[(&str, &str)]) -> String {
     let mut remaining = template;
-    let mut result = String::with_capacity(template.len());
+    let extra: usize = args.iter().map(|(_, value)| value.len()).sum();
+    let mut result = String::with_capacity(template.len() + extra);
     while let Some(start) = remaining.find('{') {
         result.push_str(&remaining[..start]);
         remaining = &remaining[start..];
@@ -97,10 +98,11 @@ pub fn message(locale: Locale, text: &str) -> Cow<'_, str> {
         return Cow::Borrowed(text);
     };
     if let Some(error) = text.strip_suffix(" Sign in again to see your account.") {
+        let translated = catalog.translate(error, None);
         return Cow::Owned(format(
             locale,
             "{error} Sign in again to see your account.",
-            &[("error", catalog.translate(error, None).into_owned())],
+            &[("error", translated.as_ref())],
         ));
     }
     // Prefixes belong to the application. The suffix is translated only by
@@ -132,11 +134,8 @@ pub fn message(locale: Locale, text: &str) -> Cow<'_, str> {
         ),
     ] {
         if let Some(error) = text.strip_prefix(prefix) {
-            return Cow::Owned(format(
-                locale,
-                template,
-                &[("error", catalog.translate(error, None).into_owned())],
-            ));
+            let translated = catalog.translate(error, None);
+            return Cow::Owned(format(locale, template, &[("error", translated.as_ref())]));
         }
     }
     catalog.translate(text, None)
@@ -171,10 +170,7 @@ mod tests {
     #[test]
     fn formatting_never_interprets_interpolated_user_content() {
         assert_eq!(
-            interpolate(
-                "{name}: {count}",
-                &[("name", "{count}".into()), ("count", "2".into())]
-            ),
+            interpolate("{name}: {count}", &[("name", "{count}"), ("count", "2")]),
             "{count}: 2"
         );
         assert_eq!(

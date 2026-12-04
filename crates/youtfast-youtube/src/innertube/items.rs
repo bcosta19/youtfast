@@ -2,6 +2,8 @@
 //! `shortsLockupViewModel`, `channelRenderer`, `playlistRenderer`) and rich
 //! text spans into `youtfast_core::model` types.
 
+use std::collections::{HashMap, HashSet};
+
 use serde_json::Value;
 
 use super::edit::{collect_listed, find, text};
@@ -129,15 +131,29 @@ pub fn parse_count(text: &str) -> Option<u64> {
     if text.is_empty() {
         return None;
     }
-    let word = text
+    let raw = text
         .split_whitespace()
-        .find(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit()))?
-        .replace(',', "");
-    let (number, scale) = match word.chars().last()? {
-        'K' | 'k' => (&word[..word.len() - 1], 1e3),
-        'M' | 'm' => (&word[..word.len() - 1], 1e6),
-        'B' | 'b' => (&word[..word.len() - 1], 1e9),
-        _ => (word.as_str(), 1.0),
+        .find(|w| w.bytes().next().is_some_and(|b| b.is_ascii_digit()))?;
+    let mut stack = [0u8; 32];
+    let mut len = 0usize;
+    let cleaned = if !raw.contains(',') {
+        raw
+    } else if raw.len() <= stack.len() {
+        for byte in raw.bytes() {
+            if byte != b',' {
+                stack[len] = byte;
+                len += 1;
+            }
+        }
+        std::str::from_utf8(&stack[..len]).ok()?
+    } else {
+        return None;
+    };
+    let (number, scale) = match cleaned.as_bytes().last().copied()? {
+        b'K' | b'k' => (&cleaned[..cleaned.len() - 1], 1e3),
+        b'M' | b'm' => (&cleaned[..cleaned.len() - 1], 1e6),
+        b'B' | b'b' => (&cleaned[..cleaned.len() - 1], 1e9),
+        _ => (cleaned, 1.0),
     };
     let value: f64 = number.parse().ok()?;
     Some((value * scale).round() as u64)
@@ -487,7 +503,11 @@ pub fn from_lockup(lockup: &Value) -> Option<Video> {
     let channel_row = rows.and_then(|rows| lockup_channel_row(rows));
     let part = |row: usize, part: usize| {
         rows.and_then(|rows| rows.get(row))
-            .and_then(|row| row.pointer(&format!("/metadataParts/{part}/text/content")))
+            .and_then(|row| row.get("metadataParts"))
+            .and_then(Value::as_array)
+            .and_then(|parts| parts.get(part))
+            .and_then(|entry| entry.get("text"))
+            .and_then(|text| text.get("content"))
             .and_then(Value::as_str)
             .map(str::to_owned)
     };
@@ -648,15 +668,19 @@ pub fn video_from_value(value: &Value) -> Option<Video> {
 /// Collects all unique videos on a page and the first continuation token.
 pub fn collect_videos_and_ctoken(page: &Value) -> (Vec<Video>, Option<String>) {
     let mut videos: Vec<Video> = Vec::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
     let mut ctoken = None;
     let mut unknown = UnrecognisedItems::default();
     collect_listed(page, &mut |value, listed| {
         unknown.note(value, listed);
         if let Some(video) = video_from_value(value) {
-            if let Some(known) = videos.iter_mut().find(|known| known.id == video.id) {
+            if let Some(&idx) = seen.get(&video.id) {
+                let known = &mut videos[idx];
                 known.complete_from(&video);
                 known.short |= video.short;
             } else {
+                let idx = videos.len();
+                seen.insert(video.id.clone(), idx);
                 videos.push(video);
             }
         } else if ctoken.is_none() {
@@ -787,12 +811,13 @@ pub fn playlist_from_renderer(renderer: &Value) -> Option<PlaylistSummary> {
 
 pub fn collect_playlists_and_ctoken(page: &Value) -> (Vec<PlaylistSummary>, Option<String>) {
     let mut playlists: Vec<PlaylistSummary> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     let mut ctoken = None;
     let mut unknown = UnrecognisedItems::default();
     collect_listed(page, &mut |value, listed| {
         unknown.note(value, listed);
         if let Some(pl) = playlist_from_value(value) {
-            if !playlists.iter().any(|known| known.id == pl.id) {
+            if seen.insert(pl.id.clone()) {
                 playlists.push(pl);
             }
         } else if ctoken.is_none() {
@@ -1015,15 +1040,53 @@ fn spans_from_attributed(
     command_runs: Option<&Value>,
     watching_id: &str,
 ) -> Vec<Span> {
-    let Some(runs) = command_runs.and_then(Value::as_array) else {
+    let Some(runs) = command_runs
+        .and_then(Value::as_array)
+        .filter(|r| !r.is_empty())
+    else {
         return if content.is_empty() {
             Vec::new()
         } else {
             vec![Span::Text(content.to_owned())]
         };
     };
+    if content.is_ascii() {
+        let mut out = Vec::with_capacity(runs.len() * 2 + 1);
+        let mut cursor = 0usize;
+        let len_u8 = content.len();
+        for run in runs {
+            let Some(start_raw) = run.get("startIndex").and_then(Value::as_u64) else {
+                continue;
+            };
+            let Some(len_raw) = run.get("length").and_then(Value::as_u64) else {
+                continue;
+            };
+            let end = (start_raw as usize)
+                .saturating_add(len_raw as usize)
+                .min(len_u8);
+            let start = (start_raw as usize).min(len_u8);
+            if start > cursor {
+                out.push(Span::Text(content[cursor..start].to_owned()));
+            }
+            if end > start {
+                let endpoint = run
+                    .pointer("/onTap/innertubeCommand")
+                    .or_else(|| run.get("onTap"));
+                out.push(span_from_endpoint(
+                    content[start..end].to_owned(),
+                    endpoint,
+                    watching_id,
+                ));
+            }
+            cursor = cursor.max(end);
+        }
+        if cursor < len_u8 {
+            out.push(Span::Text(content[cursor..].to_owned()));
+        }
+        return out;
+    }
     let utf16: Vec<u16> = content.encode_utf16().collect();
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(runs.len() * 2 + 1);
     let mut cursor = 0usize;
     for run in runs {
         let Some(start) = run.get("startIndex").and_then(Value::as_u64) else {
@@ -1314,6 +1377,33 @@ mod tests {
                         verified: false,
                     }
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_count_and_ascii_attributed_spans_preserve_exact_output() {
+        assert_eq!(parse_count("1,234,567 views"), Some(1_234_567));
+        assert_eq!(parse_count("1.5M subscribers"), Some(1_500_000));
+        assert_eq!(parse_count(" "), None);
+
+        let ascii = serde_json::json!({
+            "content": "See 0:15 here and visit",
+            "commandRuns": [{
+                "startIndex": 4,
+                "length": 4,
+                "onTap": { "innertubeCommand": { "watchEndpoint": { "videoId": "aaaaaaaaaaa", "startTimeSeconds": 15 } } }
+            }]
+        });
+        assert_eq!(
+            spans_from_value(Some(&ascii), "aaaaaaaaaaa"),
+            vec![
+                Span::Text("See ".into()),
+                Span::Seek {
+                    text: "0:15".into(),
+                    seconds: 15,
+                },
+                Span::Text(" here and visit".into()),
             ]
         );
     }

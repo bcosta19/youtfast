@@ -3,9 +3,10 @@
 //! not re-fetch every image it draws. The files are cache, never state:
 //! losing them only costs a fetch.
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::backoff::{RequestGate, RequestIntent};
 
@@ -16,7 +17,118 @@ const DISK_BYTES: u64 = 128 * 1024 * 1024;
 /// How many thumbnails download at once; each keeps its connection open
 /// for the next one (see `agent`).
 pub const DOWNLOADS: usize = 4;
-static DISK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Per-directory in-memory index of cached thumbnails so cache misses update
+/// and prune in O(log K) instead of re-reading and stat'ing the whole folder.
+static DISK: LazyLock<Mutex<HashMap<PathBuf, CacheIndex>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[derive(Clone, Copy)]
+struct EntryMeta {
+    modified: SystemTime,
+    seq: u64,
+    bytes: u64,
+}
+
+#[derive(Default)]
+struct CacheIndex {
+    entries: HashMap<PathBuf, EntryMeta>,
+    order: BTreeSet<(SystemTime, u64, PathBuf)>,
+    total_bytes: u64,
+    next_seq: u64,
+}
+
+impl CacheIndex {
+    fn from_dir(dir: &Path) -> Self {
+        let mut index = Self::default();
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return index;
+        };
+        for entry in read.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if !is_cache_filename(name) {
+                continue;
+            }
+            if !entry.file_type().is_ok_and(|ft| ft.is_file()) {
+                continue;
+            }
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            let Ok(modified) = metadata.modified() else {
+                continue;
+            };
+            index.insert(entry.path(), modified, metadata.len());
+        }
+        index
+    }
+
+    fn insert(&mut self, path: PathBuf, modified: SystemTime, bytes: u64) {
+        if let Some(prev) = self.entries.remove(&path) {
+            self.order.remove(&(prev.modified, prev.seq, path.clone()));
+            self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
+        }
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.total_bytes += bytes;
+        self.order.insert((modified, seq, path.clone()));
+        self.entries.insert(
+            path,
+            EntryMeta {
+                modified,
+                seq,
+                bytes,
+            },
+        );
+    }
+
+    fn remove(&mut self, path: &Path) {
+        if let Some(prev) = self.entries.remove(path) {
+            self.order
+                .remove(&(prev.modified, prev.seq, path.to_path_buf()));
+            self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
+        }
+    }
+
+    fn evict_to(&mut self, keep: usize, budget: u64) {
+        self.evict_with(keep, budget, |path| std::fs::remove_file(path));
+    }
+
+    /// Deletes the oldest files until the index fits. A file is forgotten
+    /// only once it is gone from disk: one that could not be deleted keeps
+    /// counting toward the limits and is tried again on the next pass.
+    fn evict_with(
+        &mut self,
+        keep: usize,
+        budget: u64,
+        mut remove: impl FnMut(&Path) -> std::io::Result<()>,
+    ) {
+        let mut undeleted = Vec::new();
+        while self.entries.len() > keep || self.total_bytes > budget {
+            let Some(key) = self.order.pop_first() else {
+                break;
+            };
+            match remove(&key.2) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    undeleted.push(key);
+                }
+                _ => {
+                    if let Some(meta) = self.entries.remove(&key.2) {
+                        self.total_bytes = self.total_bytes.saturating_sub(meta.bytes);
+                    }
+                }
+            }
+        }
+        self.order.extend(undeleted);
+    }
+}
+
+fn is_cache_filename(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 16 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
 
 /// Where `url`'s bytes belong: a file named by the URL's hash.
 pub fn path(dir: &Path, url: &str) -> PathBuf {
@@ -135,22 +247,45 @@ impl YouTubeDownloads {
     }
 }
 
+/// Outcome of checking the local disk cache for one thumbnail.
+pub enum CacheLookup {
+    Hit(Arc<[u8]>),
+    Miss,
+    Corrupt,
+}
+
+/// Checks `path` in the local disk cache without touching the network.
+pub fn lookup_cached(path: &Path) -> CacheLookup {
+    use std::io::Read;
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return CacheLookup::Miss;
+    };
+    if !meta.is_file() {
+        return CacheLookup::Miss;
+    }
+    if meta.len() > MAX_BYTES {
+        return CacheLookup::Corrupt;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return CacheLookup::Miss;
+    };
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    if file.take(MAX_BYTES + 1).read_to_end(&mut bytes).is_err() {
+        return CacheLookup::Corrupt;
+    }
+    match validate(&bytes) {
+        Ok(()) => CacheLookup::Hit(bytes.into()),
+        Err(_) => CacheLookup::Corrupt,
+    }
+}
+
 /// The kept copy at `path`, when it is a regular file that passes the same
 /// checks as a download. Reading one needs no download turn.
-pub fn cached(path: &Path) -> Option<std::sync::Arc<[u8]>> {
-    use std::io::Read;
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_BYTES {
-        return None;
+pub fn cached(path: &Path) -> Option<Arc<[u8]>> {
+    match lookup_cached(path) {
+        CacheLookup::Hit(bytes) => Some(bytes),
+        CacheLookup::Miss | CacheLookup::Corrupt => None,
     }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    validate(&bytes).ok()?;
-    Some(bytes.into())
 }
 
 /// Returns whether `url` must stay in memory only and never touch the disk cache
@@ -186,8 +321,13 @@ pub fn load_or_fetch(
         if !refresh && let Some(bytes) = cached(path) {
             return Ok(bytes);
         }
-        let _disk = DISK.lock().unwrap();
+        let mut disk = DISK.lock().unwrap();
         let _ = std::fs::remove_file(path);
+        if let Some(dir) = path.parent()
+            && let Some(index) = disk.get_mut(dir)
+        {
+            index.remove(path);
+        }
         log::debug!("image: cache repaired");
     }
     fetch(url, path)
@@ -198,12 +338,32 @@ pub fn fetch(url: &str, path: &Path) -> Result<std::sync::Arc<[u8]>, Failure> {
         return fetch_in_memory(url);
     }
     let (bytes, store) = download(url)?;
-    let _disk = DISK.lock().unwrap();
-    if store
-        && youtfast_storage::paths::write_atomic(path, &bytes).is_ok()
-        && let Some(dir) = path.parent()
-    {
-        prune_locked(dir, KEEP, DISK_BYTES);
+    if store {
+        let mut disk = DISK.lock().unwrap();
+        let write_result = match youtfast_storage::paths::write_atomic_cache(path, &bytes) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                youtfast_storage::paths::write_atomic_cache(path, &bytes)
+            }
+            other => other,
+        };
+        if write_result.is_ok()
+            && let Some(dir) = path.parent()
+        {
+            let index = disk
+                .entry(dir.to_path_buf())
+                .or_insert_with(|| CacheIndex::from_dir(dir));
+            if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_cache_filename)
+            {
+                index.insert(path.to_path_buf(), SystemTime::now(), bytes.len() as u64);
+            }
+            index.evict_to(KEEP, DISK_BYTES);
+        }
     }
     Ok(bytes.into())
 }
@@ -289,48 +449,16 @@ fn validate(bytes: &[u8]) -> Result<(), Failure> {
 /// Keeps the newest `KEEP` files; the rest, oldest first, are deleted.
 /// Runs once, off the interface thread, at startup.
 pub fn prune(dir: &Path) {
-    let _disk = DISK.lock().unwrap();
-    prune_locked(dir, KEEP, DISK_BYTES);
+    let mut disk = DISK.lock().unwrap();
+    let mut index = CacheIndex::from_dir(dir);
+    index.evict_to(KEEP, DISK_BYTES);
+    disk.insert(dir.to_path_buf(), index);
 }
 
+#[cfg(test)]
 fn prune_locked(dir: &Path, keep: usize, budget: u64) {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut files: Vec<_> = read
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            let name = entry.file_name();
-            let name = name.to_str()?;
-            if name.is_empty()
-                || name.len() > 16
-                || !name.bytes().all(|byte| byte.is_ascii_hexdigit())
-            {
-                return None;
-            }
-            let metadata = entry.metadata().ok()?;
-            entry.file_type().ok()?.is_file().then_some((
-                entry.path(),
-                metadata.modified().ok()?,
-                metadata.len(),
-            ))
-        })
-        .collect();
-    let mut bytes: u64 = files.iter().map(|(_, _, bytes)| bytes).sum();
-    let mut count = files.len();
-    if count <= keep && bytes <= budget {
-        return;
-    }
-    files.sort_by_key(|(_, modified, _)| *modified);
-    for (path, _, size) in files {
-        if count <= keep && bytes <= budget {
-            break;
-        }
-        if std::fs::remove_file(path).is_ok() {
-            count -= 1;
-            bytes = bytes.saturating_sub(size);
-        }
-    }
+    let mut index = CacheIndex::from_dir(dir);
+    index.evict_to(keep, budget);
 }
 
 #[cfg(test)]
@@ -675,5 +803,89 @@ mod tests {
         assert_eq!(bytes.as_ref(), image);
         assert!(!path.exists());
         assert_eq!(worker.join().unwrap(), 1);
+    }
+
+    #[test]
+    fn cache_index_evicts_oldest_entries_when_count_or_bytes_exceed_budget() {
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .join("target")
+            .join(format!("cache-index-evict-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let p1 = dir.join("0000000000000001");
+        let p2 = dir.join("0000000000000002");
+        let p3 = dir.join("0000000000000003");
+        std::fs::write(&p1, vec![1u8; 60]).unwrap();
+        std::fs::write(&p2, vec![2u8; 60]).unwrap();
+        std::fs::write(&p3, vec![3u8; 60]).unwrap();
+
+        let mut index = CacheIndex::default();
+        index.insert(p1.clone(), t0, 60);
+        index.insert(p2.clone(), t0 + Duration::from_secs(1), 60);
+        index.insert(p3.clone(), t0 + Duration::from_secs(2), 60);
+        index.evict_to(2, 1_000);
+        assert!(!p1.exists());
+        assert!(p2.exists() && p3.exists());
+        assert_eq!(index.total_bytes, 120);
+
+        index.evict_to(10, 80);
+        assert!(!p2.exists());
+        assert!(p3.exists());
+        assert_eq!(index.total_bytes, 60);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cache_index_keeps_counting_a_file_it_could_not_delete_and_retries_it() {
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let p1 = PathBuf::from("0000000000000001");
+        let p2 = PathBuf::from("0000000000000002");
+        let p3 = PathBuf::from("0000000000000003");
+        let mut index = CacheIndex::default();
+        index.insert(p1.clone(), t0, 60);
+        index.insert(p2.clone(), t0 + Duration::from_secs(1), 60);
+        index.insert(p3.clone(), t0 + Duration::from_secs(2), 60);
+
+        // The oldest file is held open: it stays indexed and the next one
+        // goes instead, so the pass still ends within the limits it can reach.
+        let mut tried = Vec::new();
+        index.evict_with(2, 1_000, |path| {
+            tried.push(path.to_path_buf());
+            if path == p1 {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(tried, [p1.clone(), p2.clone()]);
+        assert!(index.entries.contains_key(&p1) && index.entries.contains_key(&p3));
+        assert!(!index.entries.contains_key(&p2));
+        assert_eq!(index.total_bytes, 120);
+        assert_eq!(index.order.len(), 2);
+
+        // Every deletion fails: the pass stops instead of looping, and the
+        // files are all still counted.
+        index.evict_with(0, 0, |_| Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(index.entries.len(), 2);
+        assert_eq!(index.total_bytes, 120);
+
+        // The lock is released: the next pass deletes the oldest first.
+        let mut tried = Vec::new();
+        index.evict_with(1, 1_000, |path| {
+            tried.push(path.to_path_buf());
+            Ok(())
+        });
+        assert_eq!(tried, std::slice::from_ref(&p1));
+        assert_eq!(index.entries.len(), 1);
+        assert!(index.entries.contains_key(&p3));
+        assert_eq!(index.total_bytes, 60);
+
+        // A file someone else already removed is simply forgotten.
+        index.evict_with(0, 0, |_| Err(std::io::ErrorKind::NotFound.into()));
+        assert!(index.entries.is_empty() && index.order.is_empty());
+        assert_eq!(index.total_bytes, 0);
     }
 }

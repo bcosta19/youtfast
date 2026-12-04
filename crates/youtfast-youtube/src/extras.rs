@@ -161,13 +161,23 @@ fn parse(data: &[u8]) -> Result<Vec<Cue>, String> {
         let Some(segments) = event["segs"].as_array() else {
             continue;
         };
-        let text = segments
-            .iter()
-            .filter_map(|s| s["utf8"].as_str())
-            .collect::<String>()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let mut text = String::new();
+        let mut need_space = false;
+        for part in segments.iter().filter_map(|s| s["utf8"].as_str()) {
+            for ch in part.chars() {
+                if ch.is_whitespace() {
+                    if !text.is_empty() {
+                        need_space = true;
+                    }
+                } else {
+                    if need_space {
+                        text.push(' ');
+                        need_space = false;
+                    }
+                    text.push(ch);
+                }
+            }
+        }
         if !text.is_empty() && cues.last().is_none_or(|c| c.text != text) {
             cues.push(Cue {
                 seconds: ms / 1000.0,
@@ -227,5 +237,23 @@ mod tests {
         let (_, uv) = p.frame(999.0).unwrap();
         assert!(uv.max.x <= 1.0 && uv.max.y <= 1.0);
         assert!(p.frame(f64::NAN).is_none());
+    }
+
+    #[test]
+    fn captions_parse_collapses_whitespace_across_segments_in_one_pass() {
+        let raw = serde_json::json!({
+            "events": [
+                { "tStartMs": 500.0, "segs": [
+                    { "utf8": "  first\nline " },
+                    { "utf8": "\t second  " }
+                ] },
+                { "tStartMs": 1000.0, "segs": [{ "utf8": "first line second" }] },
+                { "tStartMs": 1500.0, "segs": [{ "utf8": "next\n" }, { "utf8": "cue" }] }
+            ]
+        });
+        let cues = parse(&serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert_eq!(cues.len(), 2);
+        assert_eq!(cues[0].text, "first line second");
+        assert_eq!(cues[1].text, "next cue");
     }
 }

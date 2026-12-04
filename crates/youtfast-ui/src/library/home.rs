@@ -23,8 +23,8 @@ pub fn home(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
 
     results::panel(ui, |ui| {
         // With a history, For you has something to offer already.
-        let follows_nothing = state.library.subscriptions.is_empty()
-            && state.library.history.is_empty()
+        let follows_nothing = state.library.subscriptions().is_empty()
+            && state.library.history().is_empty()
             && !state.signed_in()
             && state.account != AccountState::SigningIn;
         if follows_nothing && state.feed_filter != FeedFilter::ForYou {
@@ -307,6 +307,20 @@ fn for_you(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
 struct RecommendationPanelState {
     open: bool,
     custom_open: Option<bool>,
+}
+
+#[cfg(test)]
+pub(crate) fn open_recommendation_panel(ctx: &egui::Context) {
+    let panel_id = egui::Id::new("local recommendation settings panel");
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            panel_id,
+            RecommendationPanelState {
+                open: true,
+                custom_open: Some(true),
+            },
+        );
+    });
 }
 
 fn recommendation_controls(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
@@ -916,27 +930,13 @@ fn recommendation_choice<T: Copy + PartialEq>(
     current: &mut T,
     choices: &[(T, &'static str)],
 ) {
-    let translated: Vec<String> = choices
-        .iter()
-        .map(|(_, text)| tr(locale, text).into_owned())
-        .collect();
+    let translated: Vec<std::borrow::Cow<'static, str>> =
+        choices.iter().map(|(_, text)| tr(locale, text)).collect();
+    let refs: Vec<&str> = translated.iter().map(std::borrow::Cow::as_ref).collect();
     let selected = choices
         .iter()
         .position(|(value, _)| value == current)
         .unwrap_or(0);
-    // Estimate segmented control width so narrow viewports fall back cleanly.
-    let estimated_width: f32 = translated
-        .iter()
-        .map(|text| {
-            let w = ui
-                .painter()
-                .layout_no_wrap(text.clone(), theme::semibold(13.0), palette.text)
-                .size()
-                .x;
-            (w + 20.0).max(52.0)
-        })
-        .sum::<f32>()
-        + 6.0;
 
     ui.vertical(|ui| {
         ui.label(
@@ -945,23 +945,22 @@ fn recommendation_choice<T: Copy + PartialEq>(
                 .color(palette.secondary),
         );
         ui.add_space(4.0);
-        if ui.available_width() >= estimated_width {
-            let refs: Vec<&str> = translated.iter().map(String::as_str).collect();
-            if let Some(chosen) = widgets::segmented_control(
-                ui,
-                palette,
-                egui::Id::new(("recommendation-choice", label)),
-                &refs,
-                selected,
-            ) {
-                *current = choices[chosen].0;
+        if let Some(chosen) = widgets::segmented_control_if_fits(
+            ui,
+            palette,
+            egui::Id::new(("recommendation-choice", label)),
+            &refs,
+            selected,
+        ) {
+            if let Some(index) = chosen {
+                *current = choices[index].0;
             }
         } else {
             egui::ComboBox::from_id_salt(("recommendation-choice-combo", label))
-                .selected_text(translated[selected].as_str())
+                .selected_text(refs[selected])
                 .show_ui(ui, |ui| {
-                    for ((value, _), text) in choices.iter().zip(&translated) {
-                        ui.selectable_value(current, *value, text.as_str());
+                    for (&(value, _), &text) in choices.iter().zip(&refs) {
+                        ui.selectable_value(current, value, text);
                     }
                 });
         }
@@ -1223,7 +1222,7 @@ fn short_card(
         response = response.on_hover_text(trf(
             locale,
             "Original title: {title}",
-            &[("title", video.title.clone())],
+            &[("title", &video.title)],
         ));
     }
     widgets::video_interactions(ui, &response, state, video, actions);

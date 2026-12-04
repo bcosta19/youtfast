@@ -64,7 +64,7 @@ pub(super) fn appearance(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) 
                         trf(
                             locale,
                             "{font} couldn't be loaded, so YouTFast uses Inter.",
-                            &[("font", family.clone())],
+                            &[("font", family)],
                         ),
                         false,
                     )),
@@ -130,7 +130,7 @@ pub(super) fn appearance(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) 
                 RichText::new(trf(
                     locale,
                     "Palettes are JSON files in {path}",
-                    &[("path", state.themes_dir.clone())],
+                    &[("path", &state.themes_dir)],
                 ))
                 .font(theme::regular(13.0))
                 .color(palette.secondary),

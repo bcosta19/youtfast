@@ -186,7 +186,7 @@ impl State {
         match result {
             Ok(import) => Some(Command::MergeImport {
                 library: Box::new(self.library.clone()),
-                import,
+                import: Box::new(import),
                 revision,
             }),
             Err(error) => {
@@ -210,14 +210,17 @@ impl State {
         self.library = library;
         self.feed = Listing::Idle;
         self.invalidate_local_for_you(generations);
+        let subs_str = subscriptions.to_string();
+        let hist_str = history.to_string();
+        let wl_str = watch_later.to_string();
         self.notice = Some(if watch_later > 0 {
             youtfast_i18n::format(
                 self.settings.language,
                 "Imported {subscriptions} new subscriptions, {history} new videos of history, and {watch_later} Watch later videos.",
                 &[
-                    ("subscriptions", subscriptions.to_string()),
-                    ("history", history.to_string()),
-                    ("watch_later", watch_later.to_string()),
+                    ("subscriptions", subs_str.as_str()),
+                    ("history", hist_str.as_str()),
+                    ("watch_later", wl_str.as_str()),
                 ],
             )
         } else {
@@ -225,8 +228,8 @@ impl State {
                 self.settings.language,
                 "Imported {subscriptions} new subscriptions and {history} new videos of history.",
                 &[
-                    ("subscriptions", subscriptions.to_string()),
-                    ("history", history.to_string()),
+                    ("subscriptions", subs_str.as_str()),
+                    ("history", hist_str.as_str()),
                 ],
             )
         });
@@ -558,14 +561,14 @@ impl App {
         self.request_with_intent(
             allow_probe,
             Slot::ForYou,
-            Request::ForYou {
+            Request::ForYou(Box::new(ForYouRequest {
                 account,
                 cache_only,
                 seeds,
                 taste,
                 preferences,
                 topic_search_consent,
-            },
+            })),
         );
     }
 
@@ -883,7 +886,7 @@ impl App {
                     more,
                 }),
             ) => {
-                state.fill_playlist(details, items, more);
+                state.fill_playlist(*details, items, more);
             }
             (Slot::Feed, Ok(Payload::Feed { videos, more })) => {
                 feed_page = Some(videos.clone());
@@ -954,13 +957,13 @@ impl App {
                 }),
             ) => {
                 self.open_channel = Some(header.id.clone());
-                state.fill_channel_page(header, items, more);
+                state.fill_channel_page(*header, items, more);
             }
             (Slot::Page, Ok(Payload::About { header, about })) => {
                 if let Some(header) = &header {
                     self.open_channel = Some(header.id.clone());
                 }
-                state.fill_channel_about(header.map(|header| *header), about);
+                state.fill_channel_about(header.map(|header| *header), *about);
             }
             (Slot::Page, Ok(Payload::More { items, more, .. })) => {
                 state.page_more = more;
@@ -1077,8 +1080,10 @@ impl App {
                 state.for_you_more_state = Fetch::Idle;
                 if let PageItems::Videos(videos) = items {
                     let list = state.for_you.items_mut();
+                    let mut seen: std::collections::HashSet<String> =
+                        list.iter().map(|known| known.id.clone()).collect();
                     for video in videos {
-                        if !video.short && !list.iter().any(|known| known.id == video.id) {
+                        if !video.short && seen.insert(video.id.clone()) {
                             list.push(video);
                         }
                     }
@@ -1175,13 +1180,7 @@ impl App {
             .items()
             .iter()
             .filter_map(|video| video.channel_id.clone())
-            .filter(|id| {
-                self.state
-                    .library
-                    .subscriptions
-                    .iter()
-                    .any(|channel| channel.id == *id)
-            })
+            .filter(|id| self.state.library.is_subscribed(id))
             .filter(|id| seen.insert(id.clone()))
             .take(12)
             .collect();
@@ -1199,7 +1198,7 @@ impl App {
             && let Some(known) = self
                 .state
                 .library
-                .subscriptions
+                .subscriptions()
                 .iter()
                 .find(|subscribed| subscribed.id == channel.id)
         {
@@ -1903,7 +1902,7 @@ mod tests {
 
         let parsed = youtfast_storage::backup::parse_reader(json.as_slice());
         assert!(state.prepare_import(parsed, started, current).is_none());
-        assert!(state.library.history.is_empty());
+        assert!(state.library.history().is_empty());
         assert!(state.notice.as_deref().unwrap().contains("Retry"));
         assert!(matches!(
             state.prepare_import(Ok(Import::default()), current, current),
@@ -1917,7 +1916,7 @@ mod tests {
         let mut old = Library::default();
         old.record_watch(Video::from_id("old-history".into()), 1);
         assert!(!state.accept_import(old, (0, 1, 0), 1, 2, &mut HashMap::new()));
-        assert!(state.library.history.is_empty());
+        assert!(state.library.history().is_empty());
         assert!(state.notice.unwrap().contains("Retry"));
     }
 
@@ -1927,7 +1926,7 @@ mod tests {
         let mut imported = Library::default();
         imported.toggle_watch_later(Video::from_id("wl000000001".into()));
         assert!(state.accept_import(imported, (2, 3, 1), 4, 4, &mut HashMap::new()));
-        assert_eq!(state.library.watch_later.len(), 1);
+        assert_eq!(state.library.watch_later().len(), 1);
         assert_eq!(
             state.notice.as_deref(),
             Some(

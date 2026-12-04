@@ -160,6 +160,12 @@ unsafe extern "C" {
         data: *const c_char,
     ) -> c_int;
     pub fn mpv_get_property_string(ctx: *mut mpv_handle, name: *const c_char) -> *mut c_char;
+    pub fn mpv_get_property(
+        ctx: *mut mpv_handle,
+        name: *const c_char,
+        format: mpv_format,
+        data: *mut c_void,
+    ) -> c_int;
     pub fn mpv_set_property(
         ctx: *mut mpv_handle,
         name: *const c_char,

@@ -109,9 +109,8 @@ rfd = "0.18.0"
 # The signed-in session's cookies live in the platform credential store,
 # never in a file. One API, with each target's native provider below.
 keyring-core = "1"
-ehttp = "0.7"
-# Thumbnails download through one agent of ehttp's own HTTP client, at the
-# same version and features, so their connections stay open between them.
+# Thumbnails, DeArrow, SponsorBlock, and the updater share pooled ureq agents
+# so consecutive requests reuse TLS/TCP connections without ehttp.
 ureq = "3"
 # The window's icon, drawn from packaging/icons as in ZapFast.
 resvg = { version = "0.45", default-features = false }

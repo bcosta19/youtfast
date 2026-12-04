@@ -397,9 +397,11 @@ pub struct Mpv {
     at_end: bool,
     /// Only audio streams are requested and decoded.
     audio_only: bool,
-    /// `time-pos` is read on a timer instead of observed: with no video
-    /// frames, each of its changes would otherwise wake a whole interface
-    /// pass just to move the seek bar.
+    /// Mini-player / Picture-in-Picture is active (no main root window frames needed on idle).
+    pip_open: bool,
+    /// `time-pos` and `demuxer-cache-time` are read on a timer instead of observed:
+    /// without observing them per packet/change, mpv does not wake an entire frame
+    /// just to nudge the seek/cache bars.
     position_polled: bool,
     /// [`Mpv::stop`] was called; emit [`Event::Idle`] and trim the C heap once
     /// mpv finishes tearing down any active file.
@@ -563,6 +565,7 @@ impl Mpv {
             signed_in: false,
             at_end: false,
             audio_only: false,
+            pip_open: false,
             position_polled: false,
             stop_pending: false,
             file_started: false,
@@ -750,28 +753,47 @@ impl Mpv {
         let vid = if audio_only { "no" } else { "auto" };
         self.set_property("ytdl-format", format)?;
         self.set_property("vid", vid)?;
-        self.set_position_polled(audio_only)
+        self.set_position_polled(self.audio_only || self.pip_open)
     }
 
-    /// Switches `time-pos` between being observed (a wakeup per change) and
-    /// being read by [`Mpv::poll`] every [`POSITION_EVERY`].
+    /// Tells mpv whether Picture-in-Picture is open so `time-pos` and
+    /// `demuxer-cache-time` are polled instead of waking every change.
+    pub fn set_pip_open(&mut self, pip_open: bool) -> Result<(), Error> {
+        self.pip_open = pip_open;
+        self.set_position_polled(self.audio_only || self.pip_open)
+    }
+
+    /// Switches `time-pos` and `demuxer-cache-time` between being observed
+    /// (a wakeup per change) and being read by [`Mpv::poll`] every [`POSITION_EVERY`].
     fn set_position_polled(&mut self, polled: bool) -> Result<(), Error> {
         if self.position_polled == polled {
             return Ok(());
         }
         self.position_polled = polled;
-        // SAFETY: valid handle; TIME_POS was registered by `new`, and a
-        // static property name.
+        // SAFETY: valid handle; TIME_POS and CACHED_UNTIL were registered by
+        // `new` with static property names.
         let code = unsafe {
             if polled {
-                ffi::mpv_unobserve_property(self.handle.ptr(), TIME_POS)
+                let first = ffi::mpv_unobserve_property(self.handle.ptr(), TIME_POS);
+                let second = ffi::mpv_unobserve_property(self.handle.ptr(), CACHED_UNTIL);
+                if first < 0 { first } else { second }
             } else {
-                ffi::mpv_observe_property(
+                let first = ffi::mpv_observe_property(
                     self.handle.ptr(),
                     TIME_POS,
                     c"time-pos".as_ptr(),
                     ffi::MPV_FORMAT_DOUBLE,
-                )
+                );
+                if first < 0 {
+                    first
+                } else {
+                    ffi::mpv_observe_property(
+                        self.handle.ptr(),
+                        CACHED_UNTIL,
+                        c"demuxer-cache-time".as_ptr(),
+                        ffi::MPV_FORMAT_DOUBLE,
+                    )
+                }
             }
         };
         check(code, "observing the position")
@@ -888,6 +910,36 @@ impl Mpv {
         let result = self.get_property("user-data/mpv/ytdl/json-subprocess-result")?;
         let result: serde_json::Value = serde_json::from_str(&result).ok()?;
         result.get("stdout")?.as_str().map(str::to_owned)
+    }
+
+    fn get_double(&self, name: &CStr) -> Option<f64> {
+        let mut value = 0.0_f64;
+        // SAFETY: `self.handle.ptr()` is a valid initialized handle and `value`
+        // matches `MPV_FORMAT_DOUBLE`.
+        let code = unsafe {
+            ffi::mpv_get_property(
+                self.handle.ptr(),
+                name.as_ptr(),
+                ffi::MPV_FORMAT_DOUBLE,
+                (&mut value as *mut f64).cast(),
+            )
+        };
+        (code >= 0).then_some(value)
+    }
+
+    fn get_flag(&self, name: &CStr) -> Option<bool> {
+        let mut value: c_int = 0;
+        // SAFETY: `self.handle.ptr()` is a valid initialized handle and `value`
+        // matches `MPV_FORMAT_FLAG`.
+        let code = unsafe {
+            ffi::mpv_get_property(
+                self.handle.ptr(),
+                name.as_ptr(),
+                ffi::MPV_FORMAT_FLAG,
+                (&mut value as *mut c_int).cast(),
+            )
+        };
+        (code >= 0).then_some(value != 0)
     }
 
     fn get_property(&self, name: &str) -> Option<String> {
@@ -1030,16 +1082,17 @@ impl Mpv {
                 ffi::MPV_EVENT_LOG_MESSAGE => {
                     // SAFETY: mpv documents data as mpv_event_log_message here.
                     let message = unsafe { &*(event.data as *const ffi::mpv_event_log_message) };
-                    // SAFETY: both strings are valid for the event's lifetime.
-                    let (prefix, text) = unsafe {
-                        (
-                            CStr::from_ptr(message.prefix).to_string_lossy(),
-                            CStr::from_ptr(message.text).to_string_lossy(),
-                        )
-                    };
-                    log::warn!(target: "mpv", "mpv reported a playback diagnostic");
-                    if self.playback_events.active && prefix == "ytdl_hook" {
-                        self.ytdl_failure = Failure::after_ytdl(self.ytdl_failure, &text);
+                    if log::log_enabled!(target: "mpv", log::Level::Warn) {
+                        log::warn!(target: "mpv", "mpv reported a playback diagnostic");
+                    }
+                    if self.playback_events.active {
+                        // SAFETY: both strings are valid for the event's lifetime.
+                        let prefix = unsafe { CStr::from_ptr(message.prefix) }.to_bytes();
+                        if prefix == b"ytdl_hook" {
+                            // SAFETY: `message.text` is valid for the event's lifetime.
+                            let text = unsafe { CStr::from_ptr(message.text) }.to_string_lossy();
+                            self.ytdl_failure = Failure::after_ytdl(self.ytdl_failure, &text);
+                        }
                     }
                 }
                 ffi::MPV_EVENT_IDLE => {
@@ -1057,10 +1110,10 @@ impl Mpv {
             }
         }
         if self.position_polled && self.playback_events.active {
-            self.status.position = self
-                .get_property("time-pos")
-                .and_then(|text| text.parse().ok())
-                .unwrap_or(0.0);
+            // Also read while paused: a paused seek moves `time-pos`, and
+            // nothing else reports it while the property is not observed.
+            self.status.position = self.get_double(c"time-pos").unwrap_or(0.0);
+            self.status.cached_until = self.get_double(c"demuxer-cache-time").unwrap_or(0.0);
             if self.is_playing() {
                 // SAFETY: the boxed context lives until Drop.
                 unsafe { &*self.wakeup }
@@ -1074,7 +1127,7 @@ impl Mpv {
             && !self.file_started
             && self.playback_events.expected.is_none()
             && self.get_property("filename").is_none()
-            && self.get_property("idle-active").as_deref() == Some("yes")
+            && self.get_flag(c"idle-active") == Some(true)
         {
             self.stop_pending = false;
             memory::trim_heap();
@@ -1104,10 +1157,9 @@ impl Mpv {
             .then(|| unsafe { *(property.data as *const c_int) != 0 });
         let integer = (property.format == ffi::MPV_FORMAT_INT64)
             .then(|| unsafe { *(property.data as *const i64) });
-        let string = (property.format == ffi::MPV_FORMAT_STRING).then(|| {
-            unsafe { CStr::from_ptr(*(property.data as *const *const c_char)) }
-                .to_string_lossy()
-                .into_owned()
+        let raw_string = (property.format == ffi::MPV_FORMAT_STRING).then(|| {
+            // SAFETY: caller guarantees `property.data` points at a `*const c_char`.
+            unsafe { CStr::from_ptr(*(property.data as *const *const c_char)) }.to_string_lossy()
         });
         if id == EOF_REACHED {
             self.at_end = flag.unwrap_or(false);
@@ -1123,7 +1175,7 @@ impl Mpv {
             BUFFERING => status.buffering = flag.unwrap_or(false),
             IDLE => status.idle = flag.unwrap_or(true),
             SEEKABLE => status.seekable = flag.unwrap_or(false),
-            MEDIA_TITLE => status.title = string,
+            MEDIA_TITLE => status.title = raw_string.map(std::borrow::Cow::into_owned),
             VIDEO_WIDTH => status.video_width = integer.unwrap_or(0),
             VIDEO_HEIGHT => status.video_height = integer.unwrap_or(0),
             VIDEO_ASPECT => {
@@ -1132,13 +1184,18 @@ impl Mpv {
                     .unwrap_or(0.0);
             }
             FPS => status.fps = double.unwrap_or(0.0),
-            CODEC => status.codec = string,
+            CODEC => status.codec = raw_string.map(std::borrow::Cow::into_owned),
             // "no" (or nothing) while the CPU decodes.
-            HWDEC => status.hwdec = string.filter(|name| !name.is_empty() && name != "no"),
+            HWDEC => {
+                status.hwdec = raw_string
+                    .as_deref()
+                    .filter(|name| !name.is_empty() && *name != "no")
+                    .map(str::to_owned);
+            }
             SPEED => status.speed = double.unwrap_or(1.0),
             MUTE => status.muted = flag.unwrap_or(false),
             TRACKS => {
-                let tracks = string
+                let tracks = raw_string
                     .as_deref()
                     .map(Tracks::from_track_list)
                     .unwrap_or_default();
@@ -1551,6 +1608,12 @@ mod tests {
         assert!(player.audio_only());
         player.set_audio_only(false).unwrap();
         assert!(!player.audio_only());
+        player.set_pip_open(true).unwrap();
+        assert!(player.position_polled);
+        player.set_pip_open(false).unwrap();
+        assert!(!player.position_polled);
+        assert_eq!(player.get_flag(c"idle-active"), Some(true));
+        assert!(player.get_double(c"volume").is_some());
     }
 
     #[test]
@@ -1716,6 +1779,39 @@ mod tests {
         server.join().unwrap();
 
         assert_eq!(outcome, Ok(()));
+    }
+
+    #[test]
+    fn a_paused_seek_moves_the_polled_position() {
+        let _turn = instance_turn();
+        let mut player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();
+        player.set_property("ao", "null").unwrap();
+        player.set_property("vo", "null").unwrap();
+        // Audio-only and PiP read `time-pos` on a timer instead of observing it.
+        player.set_pip_open(true).unwrap();
+        player.load("av://lavfi:sine=duration=60", None).unwrap();
+        player.set_paused(true).unwrap();
+
+        let wait_for = |player: &mut Mpv, what: &str, done: &dyn Fn(&Mpv) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline {
+                let _ = player.poll();
+                if done(player) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("{what} within 10 seconds: {:?}", player.status());
+        };
+        wait_for(&mut player, "no paused load", &|player| {
+            player.has_loaded_file() && player.status().paused
+        });
+
+        player.seek_to(10.0, true).unwrap();
+        wait_for(&mut player, "the paused seek was not reported", &|player| {
+            (player.status().position - 10.0).abs() < 1.0
+        });
+        assert!(player.status().paused);
     }
 
     #[test]

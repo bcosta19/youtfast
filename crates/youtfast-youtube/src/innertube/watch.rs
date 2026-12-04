@@ -1,7 +1,7 @@
 //! Watch page metadata (`details`), comments (`comments`), and player
 //! storyboards/captions (`player_extras`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
@@ -28,8 +28,87 @@ pub async fn details(rp: &Client, id: &str) -> Result<Details, String> {
 }
 
 pub fn parse_details(page: &Value, id: &str) -> Details {
-    let primary = find(page, &|v| v.get("videoPrimaryInfoRenderer"));
-    let secondary = find(page, &|v| v.get("videoSecondaryInfoRenderer"));
+    let mut primary: Option<&Value> = None;
+    let mut secondary: Option<&Value> = None;
+    let mut fallback_like_count: Option<u64> = None;
+    let mut chapters: Vec<Chapter> = Vec::new();
+    let mut seen_chapters: HashSet<u32> = HashSet::new();
+    let mut fallback_comment_count: Option<u64> = None;
+    let mut fallback_comment_token: Option<String> = None;
+
+    collect(page, &mut |value| {
+        if primary.is_none()
+            && let Some(p) = value.get("videoPrimaryInfoRenderer")
+        {
+            primary = Some(p);
+        }
+        if secondary.is_none()
+            && let Some(s) = value.get("videoSecondaryInfoRenderer")
+        {
+            secondary = Some(s);
+        }
+        if fallback_like_count.is_none() {
+            fallback_like_count = value
+                .pointer("/likeCountEntity/likeCountIfIndifferent/content")
+                .or_else(|| {
+                    value.pointer("/likeCountEntity/expandedLikeCountIfIndifferent/content")
+                })
+                .and_then(Value::as_str)
+                .and_then(parse_count);
+        }
+        if let Some(ch) = value.get("chapterRenderer") {
+            if let Some(name) = text(ch.get("title"))
+                && let Some(ms) = ch.get("timeRangeStartMillis").and_then(Value::as_u64)
+            {
+                let seconds = (ms / 1000) as u32;
+                if seen_chapters.insert(seconds) {
+                    chapters.push(Chapter { name, seconds });
+                }
+            }
+        } else if let Some(macro_item) = value.get("macroMarkersListItemRenderer")
+            && let Some(name) = text(macro_item.get("title"))
+        {
+            let seconds = macro_item
+                .pointer("/onTap/watchEndpoint/startTimeSeconds")
+                .and_then(Value::as_u64)
+                .map(|s| s as u32)
+                .or_else(|| {
+                    text(macro_item.get("timeDescription"))
+                        .and_then(|t| parse_length(&t))
+                        .map(|s| s as u32)
+                });
+            if let Some(seconds) = seconds
+                && seen_chapters.insert(seconds)
+            {
+                chapters.push(Chapter { name, seconds });
+            }
+        }
+        if fallback_comment_count.is_none()
+            && let Some(header) = value.get("commentsHeaderRenderer")
+        {
+            fallback_comment_count = text(header.get("countText"))
+                .or_else(|| text(header.get("commentsCount")))
+                .and_then(|s| parse_count(&s));
+        }
+        if fallback_comment_count.is_none()
+            && let Some(entry) = value.get("commentsEntryPointHeaderRenderer")
+        {
+            fallback_comment_count = text(entry.get("commentCount")).and_then(|s| parse_count(&s));
+        }
+        if fallback_comment_token.is_none()
+            && let Some(section) = value.get("itemSectionRenderer")
+        {
+            let is_comments = section
+                .get("sectionIdentifier")
+                .or_else(|| section.get("targetId"))
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.contains("comment"));
+            if is_comments {
+                fallback_comment_token = find(section, &extract_ctoken);
+            }
+        }
+    });
+
     let owner = secondary.and_then(|s| s.pointer("/owner/videoOwnerRenderer"));
 
     let title = primary
@@ -61,7 +140,9 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
         .unwrap_or(false);
     let members_only = primary.map(|p| members_only_badges(p.get("badges")));
 
-    let likes = extract_like_count(page, primary).map(|n| n as u32);
+    let likes = extract_primary_like_count(primary)
+        .or(fallback_like_count)
+        .map(|n| n as u32);
 
     let published =
         primary.and_then(|p| text(p.get("dateText")).or_else(|| text(p.get("relativeDateText"))));
@@ -78,15 +159,15 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
         })
         .unwrap_or_default();
 
-    let chapters = extract_chapters(page);
-
     let related_root = page
         .pointer("/contents/twoColumnWatchNextResults/secondaryResults/secondaryResults")
         .unwrap_or(&Value::Null);
     let (mut related, _) = collect_videos_and_ctoken(related_root);
     related.retain(|v| v.id != id);
 
-    let (comments_token, comment_count) = extract_comments_entry(page);
+    let (panel_token, panel_count) = extract_panel_comments_entry(page);
+    let comments_token = panel_token.or(fallback_comment_token);
+    let comment_count = panel_count.or(fallback_comment_count);
     let visitor_data = page
         .pointer("/responseContext/visitorData")
         .and_then(Value::as_str)
@@ -116,25 +197,16 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
     }
 }
 
-fn extract_like_count(page: &Value, primary: Option<&Value>) -> Option<u64> {
-    if let Some(primary) = primary
-        && let Some(count) = find(primary, &|v| {
-            let btn = v.get("likeButtonViewModel")?.get("likeButtonViewModel")?;
-            let title = btn
-                .pointer(
-                    "/toggleButtonViewModel/toggleButtonViewModel/defaultButtonViewModel/buttonViewModel/title",
-                )
-                .and_then(Value::as_str)?;
-            parse_count(title)
-        })
-    {
-        return Some(count);
-    }
-    find(page, &|v| {
-        v.pointer("/likeCountEntity/likeCountIfIndifferent/content")
-            .or_else(|| v.pointer("/likeCountEntity/expandedLikeCountIfIndifferent/content"))
-            .and_then(Value::as_str)
-            .and_then(parse_count)
+fn extract_primary_like_count(primary: Option<&Value>) -> Option<u64> {
+    let primary = primary?;
+    find(primary, &|v| {
+        let btn = v.get("likeButtonViewModel")?.get("likeButtonViewModel")?;
+        let title = btn
+            .pointer(
+                "/toggleButtonViewModel/toggleButtonViewModel/defaultButtonViewModel/buttonViewModel/title",
+            )
+            .and_then(Value::as_str)?;
+        parse_count(title)
     })
 }
 
@@ -170,44 +242,7 @@ fn parse_date_text(raw: &str) -> Option<String> {
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
-fn extract_chapters(page: &Value) -> Vec<Chapter> {
-    let mut chapters: Vec<Chapter> = Vec::new();
-    collect(page, &mut |value| {
-        if let Some(ch) = value.get("chapterRenderer") {
-            let Some(name) = text(ch.get("title")) else {
-                return;
-            };
-            let Some(ms) = ch.get("timeRangeStartMillis").and_then(Value::as_u64) else {
-                return;
-            };
-            let seconds = (ms / 1000) as u32;
-            if !chapters.iter().any(|c| c.seconds == seconds) {
-                chapters.push(Chapter { name, seconds });
-            }
-        } else if let Some(macro_item) = value.get("macroMarkersListItemRenderer") {
-            let Some(name) = text(macro_item.get("title")) else {
-                return;
-            };
-            let seconds = macro_item
-                .pointer("/onTap/watchEndpoint/startTimeSeconds")
-                .and_then(Value::as_u64)
-                .map(|s| s as u32)
-                .or_else(|| {
-                    text(macro_item.get("timeDescription"))
-                        .and_then(|t| parse_length(&t))
-                        .map(|s| s as u32)
-                });
-            if let Some(seconds) = seconds
-                && !chapters.iter().any(|c| c.seconds == seconds)
-            {
-                chapters.push(Chapter { name, seconds });
-            }
-        }
-    });
-    chapters
-}
-
-fn extract_comments_entry(page: &Value) -> (Option<String>, Option<u64>) {
+fn extract_panel_comments_entry(page: &Value) -> (Option<String>, Option<u64>) {
     let mut token = None;
     let mut count = None;
 
@@ -235,33 +270,6 @@ fn extract_comments_entry(page: &Value) -> (Option<String>, Option<u64>) {
             }
         }
     }
-
-    collect(page, &mut |value| {
-        if count.is_none()
-            && let Some(header) = value.get("commentsHeaderRenderer")
-        {
-            count = text(header.get("countText"))
-                .or_else(|| text(header.get("commentsCount")))
-                .and_then(|s| parse_count(&s));
-        }
-        if count.is_none()
-            && let Some(entry) = value.get("commentsEntryPointHeaderRenderer")
-        {
-            count = text(entry.get("commentCount")).and_then(|s| parse_count(&s));
-        }
-        if token.is_none()
-            && let Some(section) = value.get("itemSectionRenderer")
-        {
-            let is_comments = section
-                .get("sectionIdentifier")
-                .or_else(|| section.get("targetId"))
-                .and_then(Value::as_str)
-                .is_some_and(|s| s.contains("comment"));
-            if is_comments {
-                token = find(section, &extract_ctoken);
-            }
-        }
-    });
 
     (token, count)
 }

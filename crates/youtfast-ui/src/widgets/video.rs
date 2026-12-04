@@ -141,14 +141,27 @@ fn compact_members_badge(ui: &Ui, thumbnail: Rect) {
 /// Uses a community thumbnail only after egui has decoded and uploaded it.
 pub(crate) fn video_thumbnail(ui: &Ui, state: &State, video: &Video) -> egui::Image<'static> {
     if let Some(url) = state.dearrow_thumbnail_url(video) {
-        let dearrow = youtfast_app::images::remote(ui, &url);
-        if youtfast_app::images::is_loaded(&url)
+        let (dearrow, status) = youtfast_app::images::remote_with_status(ui, &url);
+        if matches!(status, Some(Ok(_)))
             && matches!(
                 dearrow.load_for_size(ui.ctx(), egui::Vec2::ZERO),
                 Ok(egui::load::TexturePoll::Ready { .. })
             )
         {
             return dearrow;
+        }
+    }
+    const HEAD: &str = "https://i.ytimg.com/vi/";
+    const TAIL: &str = "/mqdefault.jpg";
+    let mut stack = [0u8; 96];
+    let needed = HEAD.len() + video.id.len() + TAIL.len();
+    if needed <= stack.len() {
+        stack[..HEAD.len()].copy_from_slice(HEAD.as_bytes());
+        let mid = HEAD.len() + video.id.len();
+        stack[HEAD.len()..mid].copy_from_slice(video.id.as_bytes());
+        stack[mid..needed].copy_from_slice(TAIL.as_bytes());
+        if let Ok(url) = std::str::from_utf8(&stack[..needed]) {
+            return youtfast_app::images::remote(ui, url);
         }
     }
     youtfast_app::images::remote(ui, &video.thumbnail())
@@ -213,9 +226,28 @@ pub(crate) fn thumbnail(
     }
 }
 
+thread_local! {
+    /// Hands the most recently drawn video card/row's channel and avatar hit
+    /// rects directly to [`video_interactions`] without locking `ctx.data`.
+    static LAST_LINK_RECTS: std::cell::Cell<(Id, Option<Rect>, Option<Rect>)> =
+        const { std::cell::Cell::new((Id::NULL, None, None)) };
+}
+
+fn record_link_rects(id: Id, channel_rect: Option<Rect>, avatar_rect: Option<Rect>) {
+    LAST_LINK_RECTS.set((id, channel_rect, avatar_rect));
+}
+
+fn take_link_rects(id: Id) -> Option<(Option<Rect>, Option<Rect>)> {
+    let (cached_id, channel, avatar) = LAST_LINK_RECTS.get();
+    (cached_id == id).then(|| {
+        LAST_LINK_RECTS.set((Id::NULL, None, None));
+        (channel, avatar)
+    })
+}
+
 /// The text YouTube puts beside or under a thumbnail: the title on up to
 /// two lines, the channel, then `views · age` (and the note). Drawn from
-/// `at`, `width` wide. Returns the height used.
+/// `at`, `width` wide. Returns the channel link rect when drawn.
 #[allow(
     clippy::too_many_arguments,
     reason = "Explicit language alongside drawing geometry, identity and presentation"
@@ -225,11 +257,10 @@ fn video_text(
     state: &State,
     video: &Video,
     note: Option<&str>,
-    id: Id,
     at: Pos2,
     width: f32,
     locale: Locale,
-) -> f32 {
+) -> Option<Rect> {
     let palette = &state.palette;
     let painter = ui.painter();
     let lines = |text: &str, font: FontId, color: Color32, rows: usize| {
@@ -249,12 +280,16 @@ fn video_text(
     );
     y += title.rect.height() + 5.0;
     painter.galley(at, title, palette.text);
+    let mut channel_rect = None;
     if let Some(channel) = video.channel.as_deref().filter(|name| !name.is_empty()) {
         let galley = lines(channel, theme::regular(13.0), palette.secondary, 1);
         let height = galley.rect.height();
-        let rect = Rect::from_min_size(pos2(at.x, y), vec2(galley.size().x, height));
-        ui.ctx()
-            .data_mut(|d| d.insert_temp(id.with("channel-rect"), rect));
+        if video.channel_id.is_some() {
+            channel_rect = Some(Rect::from_min_size(
+                pos2(at.x, y),
+                vec2(galley.size().x, height),
+            ));
+        }
         painter.galley(pos2(at.x, y), galley, palette.secondary);
         y += height + 2.0;
     }
@@ -267,11 +302,9 @@ fn video_text(
     }
     if !rest.is_empty() {
         let galley = lines(&rest, theme::regular(13.0), palette.secondary, 1);
-        let height = galley.rect.height();
         painter.galley(pos2(at.x, y), galley, palette.secondary);
-        y += height;
     }
-    y - at.y
+    channel_rect
 }
 
 /// The part of `video` watched (0..1), from its resume position.
@@ -364,21 +397,21 @@ fn video_row_sized(
     thumbnail(ui, state, video, thumb_rect, watched, locale);
     let text_x = thumb_rect.right() + 12.0;
     let width = (rect.right() - text_x - pad - 34.0).max(20.0);
-    video_text(
+    let channel_rect = video_text(
         ui,
         state,
         video,
         note,
-        response.id,
         pos2(text_x, thumb_rect.top() + 2.0),
         width,
         locale,
     );
+    record_link_rects(response.id, channel_rect, None);
     if state.dearrow_replacement_title(video).is_some() && !video.title.is_empty() {
         response = response.on_hover_text(trf(
             locale,
             "Original title: {title}",
-            &[("title", video.title.clone())],
+            &[("title", &video.title)],
         ));
     }
     response
@@ -417,9 +450,9 @@ pub fn video_interactions(
     if !ui.is_rect_visible(response.rect) {
         return;
     }
-    let label = video_accessible_label(state, video, locale);
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
+        let label = video_accessible_label(state, video, locale);
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
     });
     // `put` advances its Ui's layout cursor. These controls overlay a card
     // already allocated by the parent, so keep their layout and automatic
@@ -431,12 +464,19 @@ pub fn video_interactions(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     let ui = &mut overlay;
-    for part in ["channel-rect", "avatar-rect"] {
-        if let (Some(id), Some(rect)) = (
-            &video.channel_id,
-            ui.ctx()
-                .data(|d| d.get_temp::<Rect>(response.id.with(part))),
-        ) {
+    if let Some(id) = &video.channel_id {
+        let (channel_rect, avatar_rect) = take_link_rects(response.id).unwrap_or_else(|| {
+            ui.ctx().data(|d| {
+                (
+                    d.get_temp::<Rect>(response.id.with("channel-rect")),
+                    d.get_temp::<Rect>(response.id.with("avatar-rect")),
+                )
+            })
+        });
+        for (part, rect) in [("channel-rect", channel_rect), ("avatar-rect", avatar_rect)] {
+            let Some(rect) = rect else {
+                continue;
+            };
             let link = ui
                 .interact(
                     rect,
@@ -623,7 +663,7 @@ pub(crate) fn device_playlist_checkbox(
     video_id: &str,
     locale: Locale,
 ) -> Option<bool> {
-    let mut saved = playlist.videos.iter().any(|video| video.id == video_id);
+    let mut saved = playlist.contains_video(video_id);
     let can_toggle = saved || !playlist.is_full();
     let changed = ui
         .add_enabled(
@@ -686,23 +726,25 @@ pub fn video_card(
         video.channel.as_deref().unwrap_or(""),
         avatar_rect,
     );
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(response.id.with("avatar-rect"), avatar_rect));
-    video_text(
+    let channel_rect = video_text(
         ui,
         state,
         video,
         None,
-        response.id,
         pos2(thumb_rect.left() + 46.0, thumb_rect.bottom() + 10.0),
         (thumb.x - 78.0).max(20.0),
         locale,
+    );
+    record_link_rects(
+        response.id,
+        channel_rect,
+        video.channel_id.is_some().then_some(avatar_rect),
     );
     if state.dearrow_replacement_title(video).is_some() && !video.title.is_empty() {
         response = response.on_hover_text(trf(
             locale,
             "Original title: {title}",
-            &[("title", video.title.clone())],
+            &[("title", &video.title)],
         ));
     }
     response
@@ -1111,8 +1153,9 @@ mod tests {
                 "later" => rect.min + vec2(26.0, 26.0),
                 "queue" => rect.min + vec2(62.0, 26.0),
                 "channel" => ctx
-                    .data(|data| data.get_temp::<Rect>(id.with("channel-rect")))
+                    .read_response(id.with(("open-channel", "channel-rect")))
                     .expect("the channel link must have a hit target")
+                    .rect
                     .center(),
                 "menu" => rect.right_bottom() - vec2(16.0, 48.0),
                 _ => rect.center(),

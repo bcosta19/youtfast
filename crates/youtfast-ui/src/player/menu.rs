@@ -111,7 +111,7 @@ pub(super) fn menu(
                             let auto = trf(
                                 locale,
                                 "Auto (up to {resolution}p)",
-                                &[("resolution", Quality::AUTO.to_string())],
+                                &[("resolution", &Quality::AUTO.to_string())],
                             );
                             if pick_row(
                                 ui,
@@ -304,7 +304,7 @@ fn main_menu(
             (Quality::Auto, Some(playing)) => trf(
                 locale,
                 "Auto · {resolution}",
-                &[("resolution", playing.label())],
+                &[("resolution", &playing.label())],
             ),
             (Quality::Auto, None) => tr(locale, "Auto").into_owned(),
             (_, Some(playing)) => playing.label(),
@@ -476,7 +476,7 @@ fn playback_details(status: &Status, locale: Locale) -> String {
         Some(decoder) => trf(
             locale,
             "hardware decoding ({decoder})",
-            &[("decoder", decoder.clone())],
+            &[("decoder", decoder)],
         ),
         None => tr(locale, "software decoding").into_owned(),
     });

@@ -20,7 +20,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             let version_title = trf(
                 locale,
                 "YouTFast {version}",
-                &[("version", updater::CURRENT_VERSION.to_owned())],
+                &[("version", updater::CURRENT_VERSION)],
             );
             let status_description = match &state.update {
                 UpdateState::Idle => tr(
@@ -35,30 +35,30 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                         trf(
                             locale,
                             "Version v{version} is available. Flatpak updates cannot run inside the sandbox; update with the command below or from GitHub Releases.",
-                            &[("version", release.version.clone())],
+                            &[("version", &release.version)],
                         )
                     } else {
                         trf(
                             locale,
                             "Version v{version} is available. In-app updates are not available for this installation method; update from GitHub Releases.",
-                            &[("version", release.version.clone())],
+                            &[("version", &release.version)],
                         )
                     }
                 }
                 UpdateState::Available(release) if release.kind.is_major() => trf(
                     locale,
                     "Major version v{version} is available. Major updates require manual installation.",
-                    &[("version", release.version.clone())],
+                    &[("version", &release.version)],
                 ),
                 UpdateState::Available(release) => trf(
                     locale,
                     "Version v{version} is available.",
-                    &[("version", release.version.clone())],
+                    &[("version", &release.version)],
                 ),
                 UpdateState::Installing(release) => trf(
                     locale,
                     "Downloading and installing YouTFast v{version}…",
-                    &[("version", release.version.clone())],
+                    &[("version", &release.version)],
                 ),
                 UpdateState::Installed {
                     version,
@@ -67,7 +67,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 } => trf(
                     locale,
                     "Update to v{version} is ready. Restart YouTFast to finish installing.",
-                    &[("version", version.clone())],
+                    &[("version", version)],
                 ),
                 UpdateState::Installed {
                     version,
@@ -76,7 +76,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 } => trf(
                     locale,
                     "Automatically updated to v{version}. Restart YouTFast to use the new version.",
-                    &[("version", version.clone())],
+                    &[("version", version)],
                 ),
                 UpdateState::Installed {
                     version,
@@ -85,7 +85,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 } => trf(
                     locale,
                     "Updated to v{version}. Restart YouTFast to use the new version.",
-                    &[("version", version.clone())],
+                    &[("version", version)],
                 ),
                 UpdateState::Failed(error) => youtfast_i18n::message(locale, error).into_owned(),
             };
@@ -102,7 +102,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                             let label = trf(
                                 locale,
                                 "Update to v{version}",
-                                &[("version", release.version.clone())],
+                                &[("version", &release.version)],
                             );
                             if widgets::button(ui, &raised, &label, widgets::ButtonStyle::Primary)
                                 .clicked()
@@ -204,7 +204,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                         trf(
                             locale,
                             "What's new in v{version}",
-                            &[("version", release.version.clone())],
+                            &[("version", &release.version)],
                         ),
                         release.changelog.clone(),
                     ))
@@ -215,7 +215,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     trf(
                         locale,
                         "What changed in v{version} (Changelog)",
-                        &[("version", version.clone())],
+                        &[("version", version)],
                     ),
                     changelog.clone(),
                 )),
@@ -232,7 +232,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                             trf(
                                 locale,
                                 "What changed in v{version} (Changelog)",
-                                &[("version", version.clone())],
+                                &[("version", version)],
                             ),
                             changelog.clone(),
                         ))
@@ -244,7 +244,7 @@ pub(super) fn about(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                                 trf(
                                     locale,
                                     "What changed in v{version} (Changelog)",
-                                    &[("version", updater::CURRENT_VERSION.to_owned())],
+                                    &[("version", updater::CURRENT_VERSION)],
                                 ),
                                 notes,
                             )

@@ -83,12 +83,8 @@ pub(super) fn skip_button(
     }) else {
         return;
     };
-    let label = segment.label();
-    let text = trf(
-        locale,
-        "Skip {segment}",
-        &[("segment", tr(locale, label).into_owned())],
-    );
+    let label = tr(locale, segment.label());
+    let text = trf(locale, "Skip {segment}", &[("segment", label.as_ref())]);
     let galley = ui
         .painter()
         .layout_no_wrap(text, theme::semibold(14.0), Color32::WHITE);
@@ -141,7 +137,7 @@ pub(super) fn countdown(ui: &mut Ui, rect: Rect, state: &State, actions: &mut Ve
         RichText::new(trf(
             locale,
             "Up next in {seconds}",
-            &[("seconds", seconds.to_string())],
+            &[("seconds", &seconds.to_string())],
         ))
         .font(theme::regular(14.0))
         .color(Color32::from_white_alpha(200)),

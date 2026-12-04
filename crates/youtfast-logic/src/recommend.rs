@@ -56,12 +56,12 @@ pub fn seeds(history: &[Watched]) -> Vec<Seed> {
 
 /// Like [`seeds`], skipping videos hidden or from channels blocked in `library`.
 pub fn seeds_for_library(library: &Library) -> Vec<Seed> {
-    seeds_filtered(&library.history, |video| library.is_hidden(video))
+    seeds_filtered(library.history(), |video| library.is_hidden(video))
 }
 
 /// Whether the device history has any video that can seed recommendations.
 pub fn has_eligible_history(library: &Library) -> bool {
-    eligible_watches(&library.history, |video| library.is_hidden(video))
+    eligible_watches(library.history(), |video| library.is_hidden(video))
         .next()
         .is_some()
 }
@@ -144,8 +144,8 @@ fn taste_filtered(
 /// Like [`taste`], populated with `library`'s hidden videos and blocked channels.
 pub fn taste_for_library(library: &Library) -> Taste {
     let mut t = taste_filtered(
-        &library.history,
-        &library.subscriptions,
+        library.history(),
+        library.subscriptions(),
         |video| library.is_hidden(video),
         |id| library.is_channel_blocked(id),
     );
@@ -170,15 +170,15 @@ pub fn rank_with(
     preferences: &Recommendations,
     now: i64,
 ) -> Vec<Video> {
-    rank_combined(related, &[], taste, preferences, now)
+    rank_combined(related, &[] as &[Vec<Video>], taste, preferences, now)
 }
 
 /// Ranks history-based related videos together with explicit topic search
 /// buckets, interleaving active topics with history so one watched niche does
 /// not crowd out chosen topics.
-pub fn rank_combined(
-    history: &[(f64, Vec<Video>)],
-    topics: &[Vec<Video>],
+pub fn rank_combined<H: AsRef<[Video]>, T: AsRef<[Video]>>(
+    history: &[(f64, H)],
+    topics: &[T],
     taste: &Taste,
     preferences: &Recommendations,
     now: i64,
@@ -215,8 +215,8 @@ pub fn rank_combined(
     }
 }
 
-fn rank_history(
-    related: &[(f64, Vec<Video>)],
+fn rank_history<H: AsRef<[Video]>>(
+    related: &[(f64, H)],
     taste: &Taste,
     preferences: &Recommendations,
     muted: &[String],
@@ -225,16 +225,19 @@ fn rank_history(
 ) -> Vec<Video> {
     // Track best single-seed score separately from extra-seed agreement so one
     // repeatedly watched channel cannot overpower every filter preference.
-    let mut scores: HashMap<String, (f64, f64, Video)> = HashMap::new();
+    let need_topic_text = !preferences.topics.is_empty() || !interests.is_empty();
+    let mut scores: HashMap<String, (f64, f64, Video, Option<String>)> = HashMap::new();
     for (weight, videos) in related {
-        for (place, video) in videos.iter().enumerate() {
-            if !is_candidate(video, taste, preferences.duration, muted) {
+        for (place, video) in videos.as_ref().iter().enumerate() {
+            let Some(title_lower) =
+                is_candidate(video, taste, preferences.duration, muted, need_topic_text)
+            else {
                 continue;
-            }
+            };
             let score = weight / (1.0 + place as f64 * 0.15);
             scores
                 .entry(video.id.clone())
-                .and_modify(|(best, extra, _)| {
+                .and_modify(|(best, extra, _, _)| {
                     if score > *best {
                         *extra += *best;
                         *best = score;
@@ -242,15 +245,20 @@ fn rank_history(
                         *extra += score;
                     }
                 })
-                .or_insert((score, 0.0, video.clone()));
+                .or_insert((score, 0.0, video.clone(), title_lower));
         }
     }
     let ranked: Vec<(f64, Video)> = scores
         .into_values()
-        .map(|(best, extra, video)| {
+        .map(|(best, extra, video, title_lower)| {
             let base = best + 0.35 * extra;
             let mult = channel_multiplier(&video, taste, preferences.channels)
-                * topic_multiplier(&video, &preferences.topics, interests)
+                * topic_multiplier(
+                    &video,
+                    title_lower.as_deref(),
+                    &preferences.topics,
+                    interests,
+                )
                 * priority_multiplier(&video, preferences.priority, now);
             (base * mult, video)
         })
@@ -258,31 +266,39 @@ fn rank_history(
     finish_scored_lane(ranked, preferences.channels)
 }
 
-fn rank_topics(
-    topics: &[Vec<Video>],
+fn rank_topics<T: AsRef<[Video]>>(
+    topics: &[T],
     taste: &Taste,
     preferences: &Recommendations,
     muted: &[String],
     interests: &[String],
     now: i64,
 ) -> (Vec<Video>, usize) {
+    let need_topic_text = !preferences.topics.is_empty() || !interests.is_empty();
     let mut lanes: Vec<std::collections::VecDeque<Video>> = topics
         .iter()
         .map(|videos| {
             let mut seen = HashSet::new();
             let ranked: Vec<(f64, Video)> = videos
+                .as_ref()
                 .iter()
                 .enumerate()
-                .filter(|(_, video)| {
-                    is_candidate(video, taste, preferences.duration, muted)
-                        && seen.insert(video.id.clone())
-                })
-                .map(|(place, video)| {
+                .filter_map(|(place, video)| {
+                    let title_lower =
+                        is_candidate(video, taste, preferences.duration, muted, need_topic_text)?;
+                    if !seen.insert(video.id.clone()) {
+                        return None;
+                    }
                     let base = 1.0 / (1.0 + place as f64 * 0.15);
                     let mult = channel_multiplier(video, taste, preferences.channels)
-                        * topic_multiplier(video, &preferences.topics, interests)
+                        * topic_multiplier(
+                            video,
+                            title_lower.as_deref(),
+                            &preferences.topics,
+                            interests,
+                        )
                         * priority_multiplier(video, preferences.priority, now);
-                    (base * mult, video.clone())
+                    Some((base * mult, video.clone()))
                 })
                 .collect();
             finish_scored_lane(ranked, preferences.channels).into()
@@ -392,10 +408,6 @@ fn interleave_lanes(
     out
 }
 
-fn matches_terms(text: &str, terms: &[String]) -> bool {
-    !terms.is_empty() && matches_terms_lower(&text.to_lowercase(), terms)
-}
-
 fn matches_terms_lower(text_lower: &str, terms: &[String]) -> bool {
     !terms.is_empty() && terms.iter().any(|term| text_lower.contains(term))
 }
@@ -445,24 +457,37 @@ pub fn has_eligible_candidates(
         .collect();
     videos
         .iter()
-        .any(|video| is_candidate(video, taste, preferences.duration, &muted))
+        .any(|video| is_candidate(video, taste, preferences.duration, &muted, false).is_some())
 }
 
+/// Returns `Some(title_lower)` when `video` passes filters (and lowercases its
+/// title at most once when either muted terms or topic preferences need it).
 fn is_candidate(
     video: &Video,
     taste: &Taste,
     duration: RecommendationDuration,
     muted: &[String],
-) -> bool {
-    !video.short
-        && matches_duration(video, duration)
-        && !matches_terms(&video.title, muted)
-        && !taste.watched.contains(&video.id)
-        && !taste.hidden_videos.contains(&video.id)
-        && !video
+    need_topic_text: bool,
+) -> Option<Option<String>> {
+    if video.short
+        || !matches_duration(video, duration)
+        || taste.watched.contains(&video.id)
+        || taste.hidden_videos.contains(&video.id)
+        || video
             .channel_id
             .as_deref()
             .is_some_and(|id| taste.blocked_channels.contains(id))
+    {
+        return None;
+    }
+    if muted.is_empty() && !need_topic_text {
+        return Some(None);
+    }
+    let title_lower = video.title.to_lowercase();
+    if !muted.is_empty() && matches_terms_lower(&title_lower, muted) {
+        return None;
+    }
+    Some(Some(title_lower))
 }
 
 fn channel_multiplier(video: &Video, taste: &Taste, channels: RecommendationChannels) -> f64 {
@@ -490,8 +515,25 @@ fn matches_topic_text(text: &str, topics: &[RecommendationTopic], interests: &[S
     matches_terms_lower(&lower, interests) || matches_preset_keywords_lower(&lower, topics)
 }
 
-fn topic_multiplier(video: &Video, topics: &[RecommendationTopic], interests: &[String]) -> f64 {
-    let matched = matches_topic_text(&video.title, topics, interests)
+fn topic_multiplier(
+    video: &Video,
+    title_lower: Option<&str>,
+    topics: &[RecommendationTopic],
+    interests: &[String],
+) -> f64 {
+    if topics.is_empty() && interests.is_empty() {
+        return 1.0;
+    }
+    let owned_lower;
+    let title_lower = match title_lower {
+        Some(lower) => lower,
+        None => {
+            owned_lower = video.title.to_lowercase();
+            &owned_lower
+        }
+    };
+    let matched = matches_terms_lower(title_lower, interests)
+        || matches_preset_keywords_lower(title_lower, topics)
         || video
             .channel
             .as_deref()
@@ -717,14 +759,28 @@ mod tests {
             .collect::<Vec<_>>();
         let taste = Taste::default();
         assert_eq!(
-            rank_combined(&[], &candidates, &taste, &preferences, 0)[0].id,
+            rank_combined(
+                &[] as &[(f64, Vec<Video>)],
+                &candidates,
+                &taste,
+                &preferences,
+                0
+            )[0]
+            .id,
             "unrelated"
         );
 
         preferences.topics.push(RecommendationTopic::History);
         assert_eq!(preferences.topic_queries(false), queries);
         assert_eq!(
-            rank_combined(&[], &candidates, &taste, &preferences, 0)[0].id,
+            rank_combined(
+                &[] as &[(f64, Vec<Video>)],
+                &candidates,
+                &taste,
+                &preferences,
+                0
+            )[0]
+            .id,
             "history"
         );
     }
@@ -852,18 +908,19 @@ mod tests {
             name: "Blocked".into(),
             avatar: None,
         };
-        library.subscriptions.push(blocked.clone());
+        library.push_subscription(blocked.clone());
         assert!(library.block_channel(blocked));
         assert!(library.hide_video("hidden-watch".into()));
-        library.history.push(watched("hidden-watch", "UCside", 0.0));
-        library.history.extend(
+        let mut history = vec![watched("hidden-watch", "UCside", 0.0)];
+        history.extend(
             (0..AFFINITY_WATCHES).map(|i| watched(&format!("blocked-{i}"), "UCblocked", 0.0)),
         );
-        library.history.extend([
+        history.extend([
             watched("first", "UCgood", 0.0),
             watched("second", "UCgood", 0.0),
             watched("third", "UCside", 0.0),
         ]);
+        library.set_history(history);
 
         let taste = taste_for_library(&library);
         assert_eq!(taste.channels.len(), 2);
@@ -1055,7 +1112,7 @@ mod tests {
             vec![video("b1", "UCb"), video("b2", "UCb2")],
         ];
         let ids: Vec<String> = rank_combined(
-            &[],
+            &[] as &[(f64, Vec<Video>)],
             &topics,
             &Taste::default(),
             &Recommendations::default(),

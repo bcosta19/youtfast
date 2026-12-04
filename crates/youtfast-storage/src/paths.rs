@@ -101,6 +101,17 @@ fn only_the_owner(_: &Path) {}
 /// has its own temporary file, so writes racing on one path (the backend's
 /// saves, the one at exit) never rename or fill each other's.
 pub fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    write_atomic_inner(path, contents, true)
+}
+
+/// Atomically writes a disposable cache file (`0o600`, symlink-safe, temp file
+/// and rename) without `fsync`, because losing cached thumbnails only costs a
+/// new download. Durable state must use [`write_atomic`].
+pub fn write_atomic_cache(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    write_atomic_inner(path, contents, false)
+}
+
+fn write_atomic_inner(path: &Path, contents: &[u8], sync: bool) -> std::io::Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(metadata) if !metadata.is_file() => {
             return Err(std::io::Error::other(
@@ -128,9 +139,14 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&temporary)?;
         file.write_all(contents)?;
-        file.sync_all()?;
+        if sync {
+            file.sync_all()?;
+        }
         std::fs::rename(&temporary, path)?;
-        sync_parent(path)
+        if sync {
+            sync_parent(path)?;
+        }
+        Ok(())
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
@@ -403,5 +419,26 @@ mod tests {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_writes_reject_symlinks_and_write_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let original = test_path("cache-link-original");
+        let link = test_path("cache-link");
+        std::fs::write(&original, b"original").unwrap();
+        std::os::unix::fs::symlink(&original, &link).unwrap();
+        assert!(write_atomic_cache(&link, b"replacement").is_err());
+        assert_eq!(std::fs::read(&original).unwrap(), b"original");
+        std::fs::remove_file(&link).unwrap();
+        std::fs::remove_file(&original).unwrap();
+
+        let target = test_path("cache-owner");
+        write_atomic_cache(&target, b"thumb").unwrap();
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read(&target).unwrap(), b"thumb");
+        std::fs::remove_file(&target).unwrap();
     }
 }

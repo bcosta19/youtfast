@@ -336,7 +336,7 @@ fn checked_line(state: &State) -> String {
             trf(
                 locale,
                 "Checked at {time}",
-                &[("time", clock.get(..5).unwrap_or(&clock).to_owned())],
+                &[("time", clock.get(..5).unwrap_or(&clock))],
             )
         }
         None => tr(locale, "Not checked yet").into_owned(),
@@ -350,7 +350,7 @@ fn checked_line(state: &State) -> String {
     line.push_str(&trf(
         locale,
         ", next check in {minutes} min",
-        &[("minutes", next.max(1).to_string())],
+        &[("minutes", &next.max(1).to_string())],
     ));
     line
 }
@@ -373,7 +373,12 @@ fn rows(ui: &mut Ui, state: &State, actions: &mut Vec<Action>, page: bool) {
             .position(|bucket| *bucket != day)
             .map_or(videos.len(), |offset| start + offset);
         let mut render_items = |ui: &mut Ui| {
-            for (index, video) in videos.iter().enumerate().take(end).skip(start) {
+            let count = end - start;
+            let selected = (page && state.cursor_moved && (start..end).contains(&state.cursor))
+                .then(|| state.cursor - start);
+            results::virtual_rows(ui, 106.0, count, selected, |ui, offset| {
+                let index = start + offset;
+                let video = &videos[index];
                 let selected = page && state.is_cursor(index);
                 let watched = widgets::watched(&state.library, video);
                 let response =
@@ -392,7 +397,7 @@ fn rows(ui: &mut Ui, state: &State, actions: &mut Vec<Action>, page: bool) {
                     }
                 }
                 results::video_menu(&response, state, video, actions);
-            }
+            });
         };
 
         if page {

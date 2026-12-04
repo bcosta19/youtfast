@@ -13,10 +13,18 @@ use youtfast_core::model::Channel;
 /// A frameless button that is just the icon, a round tint under it that fades
 /// in on hover.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, hint: &str) -> Response {
+    icon_button_lazy(ui, icon, size, || hint.to_owned())
+}
+
+/// Like [`icon_button`], but computes the tooltip/accessible label lazily only
+/// when hovered or queried by accessibility, avoiding per-frame formatting.
+pub fn icon_button_lazy(ui: &mut Ui, icon: Icon, size: f32, hint: impl Fn() -> String) -> Response {
     let edge = (size + 12.0).max(32.0);
     let (rect, response) = ui.allocate_exact_size(vec2(edge, edge), Sense::click());
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), hint));
+    response.widget_info(|| {
+        let label = hint();
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+    });
     if response.has_focus() {
         ui.painter().circle_stroke(
             rect.center(),
@@ -41,7 +49,9 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, hint: &str) -> Response {
     let tint = ui.visuals().text_color();
     icon.image(tint, size)
         .paint_at(ui, Rect::from_center_size(rect.center(), vec2(size, size)));
-    response.on_hover_text(hint)
+    response.on_hover_ui(|ui| {
+        ui.label(hint());
+    })
 }
 
 /// How a pill button reads.
@@ -454,8 +464,31 @@ pub fn segmented_control(
     labels: &[&str],
     selected: usize,
 ) -> Option<usize> {
+    segmented_control_inner(ui, palette, id, labels, selected, false).flatten()
+}
+
+/// Like [`segmented_control`], returning `None` before painting if the shaped
+/// segments do not fit within `ui.available_width()`.
+pub fn segmented_control_if_fits(
+    ui: &mut Ui,
+    palette: &Palette,
+    id: egui::Id,
+    labels: &[&str],
+    selected: usize,
+) -> Option<Option<usize>> {
+    segmented_control_inner(ui, palette, id, labels, selected, true)
+}
+
+fn segmented_control_inner(
+    ui: &mut Ui,
+    palette: &Palette,
+    id: egui::Id,
+    labels: &[&str],
+    selected: usize,
+    require_fit: bool,
+) -> Option<Option<usize>> {
     if labels.is_empty() {
-        return None;
+        return Some(None);
     }
     let spec = style_spec(ui);
     let pad = 3.0;
@@ -482,6 +515,9 @@ pub fn segmented_control(
         })
         .collect();
     let total_width = content_width + pad * 2.0;
+    if require_fit && ui.available_width() < total_width {
+        return None;
+    }
     let (track_rect, _) = ui.allocate_exact_size(vec2(total_width, height), Sense::hover());
     let track_radius = CornerRadius::same(spec.ctrl_radius.saturating_add(2));
     let thumb_radius = CornerRadius::same(spec.ctrl_radius);
@@ -577,7 +613,7 @@ pub fn segmented_control(
             chosen = Some(index);
         }
     }
-    chosen
+    Some(chosen)
 }
 
 /// Configuration for [`text_input`].

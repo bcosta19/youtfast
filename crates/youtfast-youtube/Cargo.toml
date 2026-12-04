@@ -13,7 +13,6 @@ youtfast-core.workspace = true
 youtfast-storage.workspace = true
 base64.workspace = true
 egui.workspace = true
-ehttp.workspace = true
 image.workspace = true
 jiff.workspace = true
 log.workspace = true

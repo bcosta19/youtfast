@@ -28,15 +28,59 @@ const LOCAL_PLAYLIST_PREFIX: &str = "local-";
 /// A video left within this many seconds of its start or end starts over.
 const RESUME_MARGIN: f64 = 15.0;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(from = "RawDevicePlaylist")]
 pub struct DevicePlaylist {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub videos: Vec<Video>,
+    #[serde(skip)]
+    video_ids: HashSet<String>,
+}
+
+impl PartialEq for DevicePlaylist {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.name == other.name && self.videos == other.videos
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct RawDevicePlaylist {
+    id: String,
+    name: String,
+    videos: Vec<Video>,
+}
+
+impl From<RawDevicePlaylist> for DevicePlaylist {
+    fn from(raw: RawDevicePlaylist) -> Self {
+        Self::new(raw.id, raw.name, raw.videos)
+    }
 }
 
 impl DevicePlaylist {
+    /// Builds a [`DevicePlaylist`] and populates its $O(1)$ `video_ids` index.
+    pub fn new(id: String, name: String, videos: Vec<Video>) -> Self {
+        let mut playlist = Self {
+            id,
+            name,
+            videos,
+            video_ids: HashSet::new(),
+        };
+        playlist.reindex_videos();
+        playlist
+    }
+
+    /// Whether `video_id` is in this playlist ($O(1)$ lookup).
+    pub fn contains_video(&self, video_id: &str) -> bool {
+        self.video_ids.contains(video_id)
+    }
+
+    fn reindex_videos(&mut self) {
+        self.video_ids = self.videos.iter().map(|video| video.id.clone()).collect();
+    }
+
     /// Whether `id` names a playlist stored on this computer rather than on YouTube.
     pub fn is_local_id(id: &str) -> bool {
         id.starts_with(LOCAL_PLAYLIST_PREFIX)
@@ -65,11 +109,11 @@ impl DevicePlaylist {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(from = "RawLibrary")]
 pub struct Library {
-    pub subscriptions: Vec<Channel>,
+    subscriptions: Arc<Vec<Channel>>,
     /// Most recent first.
-    pub history: Vec<Watched>,
+    history: Arc<Vec<Watched>>,
     /// Most recently added first.
-    pub watch_later: Vec<Video>,
+    watch_later: Arc<Vec<Video>>,
     /// Copy-on-write so snapshots share the collection and its unchanged playlists.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     playlists: Arc<Vec<Arc<DevicePlaylist>>>,
@@ -87,14 +131,14 @@ pub struct Library {
     /// Video ids hidden via "Not interested", oldest first, bounded to
     /// [`HIDDEN_VIDEOS_LIMIT`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    hidden_videos: Vec<String>,
+    hidden_videos: Arc<Vec<String>>,
     /// Channels blocked via "Don't recommend channel", oldest first, bounded
     /// to [`BLOCKED_CHANNELS_LIMIT`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    blocked_channels: Vec<Channel>,
+    blocked_channels: Arc<Vec<Channel>>,
     /// Per-item modification timestamps and tombstones for device sync.
     #[serde(default, skip_serializing_if = "SyncMetadata::is_empty")]
-    pub(crate) sync: SyncMetadata,
+    pub(crate) sync: Arc<SyncMetadata>,
     /// Whether loading assigned fresh IDs that must be saved before syncing.
     #[serde(skip)]
     migrated_playlist_ids: bool,
@@ -106,18 +150,32 @@ pub struct Library {
     /// `resume_position` without scanning it. Kept by `reindex_watched` and
     /// the position setters; rebuilt on load, never written.
     #[serde(skip)]
-    watched_ids: HashMap<String, f64>,
+    watched_ids: Arc<HashMap<String, f64>>,
     /// Changes whenever the history's rows or their titles change (not their
     /// resume positions), so views can cache what they derive from it.
     /// Unique across libraries; 0 until the first change.
     #[serde(skip)]
     history_stamp: u64,
+    #[serde(skip)]
+    subscriptions_stamp: u64,
+    #[serde(skip)]
+    watch_later_stamp: u64,
+    #[serde(skip)]
+    playlists_stamp: u64,
+    #[serde(skip)]
+    filters_stamp: u64,
+    /// In-memory index of `subscriptions` for O(1) `is_subscribed` lookups.
+    #[serde(skip)]
+    subscribed_ids: Arc<HashSet<String>>,
+    /// In-memory index of `watch_later` for O(1) `in_watch_later` lookups.
+    #[serde(skip)]
+    watch_later_ids: Arc<HashSet<String>>,
     /// In-memory index of `hidden_videos` for O(1) lookups.
     #[serde(skip)]
-    hidden_ids: HashSet<String>,
+    hidden_ids: Arc<HashSet<String>>,
     /// In-memory index of `blocked_channels` for O(1) lookups.
     #[serde(skip)]
-    blocked_ids: HashSet<String>,
+    blocked_ids: Arc<HashSet<String>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -140,24 +198,32 @@ struct RawLibrary {
 impl From<RawLibrary> for Library {
     fn from(raw: RawLibrary) -> Self {
         let mut library = Self {
-            subscriptions: raw.subscriptions,
-            history: raw.history,
-            watch_later: raw.watch_later,
+            subscriptions: Arc::new(raw.subscriptions),
+            history: Arc::new(raw.history),
+            watch_later: Arc::new(raw.watch_later),
             playlists: Arc::new(raw.playlists.into_iter().map(Arc::new).collect()),
             accounts: raw.accounts,
             active_account: raw.active_account,
             alerts_seen_at: raw.alerts_seen_at,
             alerts_notified_at: raw.alerts_notified_at,
-            hidden_videos: raw.hidden_videos,
-            blocked_channels: raw.blocked_channels,
-            sync: raw.sync,
+            hidden_videos: Arc::new(raw.hidden_videos),
+            blocked_channels: Arc::new(raw.blocked_channels),
+            sync: Arc::new(raw.sync),
             migrated_playlist_ids: false,
             account: raw.account,
-            watched_ids: HashMap::new(),
+            watched_ids: Arc::new(HashMap::new()),
             history_stamp: 0,
-            hidden_ids: HashSet::new(),
-            blocked_ids: HashSet::new(),
+            subscriptions_stamp: 0,
+            watch_later_stamp: 0,
+            playlists_stamp: 0,
+            filters_stamp: 0,
+            subscribed_ids: Arc::new(HashSet::new()),
+            watch_later_ids: Arc::new(HashSet::new()),
+            hidden_ids: Arc::new(HashSet::new()),
+            blocked_ids: Arc::new(HashSet::new()),
         };
+        library.reindex_subscriptions();
+        library.reindex_watch_later();
         library.reindex_watched();
         library.reindex_filters();
         library.sanitize_playlists();
@@ -166,8 +232,8 @@ impl From<RawLibrary> for Library {
     }
 }
 
-/// Hands out `Library::history_stamp`s.
-static HISTORY_STAMPS: AtomicU64 = AtomicU64::new(1);
+/// Hands out monotonic library change stamps.
+static LIBRARY_STAMPS: AtomicU64 = AtomicU64::new(1);
 
 /// A named YouTube account; how its session was read is its `source`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -235,10 +301,11 @@ impl Library {
     /// Rebuilds the in-memory `hidden_ids` and `blocked_ids` indexes and
     /// enforces deduplication and size bounds after deserialization.
     fn reindex_filters(&mut self) {
-        let capacity = self.hidden_videos.len().min(HIDDEN_VIDEOS_LIMIT);
+        let hidden = Arc::make_mut(&mut self.hidden_videos);
+        let capacity = hidden.len().min(HIDDEN_VIDEOS_LIMIT);
         let mut hidden_ids = HashSet::with_capacity(capacity);
         let mut clean_hidden = Vec::with_capacity(capacity);
-        for id in self.hidden_videos.drain(..).rev() {
+        for id in hidden.drain(..).rev() {
             if !id.is_empty() && hidden_ids.insert(id.clone()) {
                 clean_hidden.push(id);
                 if clean_hidden.len() == HIDDEN_VIDEOS_LIMIT {
@@ -247,13 +314,14 @@ impl Library {
             }
         }
         clean_hidden.reverse();
-        self.hidden_videos = clean_hidden;
-        self.hidden_ids = hidden_ids;
+        *hidden = clean_hidden;
+        self.hidden_ids = Arc::new(hidden_ids);
 
-        let capacity = self.blocked_channels.len().min(BLOCKED_CHANNELS_LIMIT);
+        let blocked = Arc::make_mut(&mut self.blocked_channels);
+        let capacity = blocked.len().min(BLOCKED_CHANNELS_LIMIT);
         let mut blocked_ids = HashSet::with_capacity(capacity);
         let mut clean_blocked = Vec::with_capacity(capacity);
-        for channel in self.blocked_channels.drain(..).rev() {
+        for channel in blocked.drain(..).rev() {
             if !channel.id.is_empty() && blocked_ids.insert(channel.id.clone()) {
                 clean_blocked.push(channel);
                 if clean_blocked.len() == BLOCKED_CHANNELS_LIMIT {
@@ -262,8 +330,29 @@ impl Library {
             }
         }
         clean_blocked.reverse();
-        self.blocked_channels = clean_blocked;
-        self.blocked_ids = blocked_ids;
+        *blocked = clean_blocked;
+        self.blocked_ids = Arc::new(blocked_ids);
+        self.touch_filters();
+    }
+
+    fn reindex_subscriptions(&mut self) {
+        self.subscribed_ids = Arc::new(
+            self.subscriptions
+                .iter()
+                .map(|channel| channel.id.clone())
+                .collect(),
+        );
+        self.touch_subscriptions();
+    }
+
+    fn reindex_watch_later(&mut self) {
+        self.watch_later_ids = Arc::new(
+            self.watch_later
+                .iter()
+                .map(|video| video.id.clone())
+                .collect(),
+        );
+        self.touch_watch_later();
     }
 
     /// Rebuilds the video-id index `watched` reads after the history
@@ -271,22 +360,116 @@ impl Library {
     fn reindex_watched(&mut self) {
         // The first entry of an id is the one `resume_position` reads.
         let mut ids = HashMap::with_capacity(self.history.len());
-        for watched in &self.history {
+        for watched in self.history.iter() {
             ids.entry(watched.video.id.clone())
                 .or_insert(watched.position);
         }
-        self.sync.position_at.retain(|id, _| ids.contains_key(id));
-        self.watched_ids = ids;
+        Arc::make_mut(&mut self.sync)
+            .position_at
+            .retain(|id, _| ids.contains_key(id));
+        self.watched_ids = Arc::new(ids);
         self.touch_history();
     }
 
     fn touch_history(&mut self) {
-        self.history_stamp = HISTORY_STAMPS.fetch_add(1, Ordering::Relaxed);
+        self.history_stamp = LIBRARY_STAMPS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn touch_subscriptions(&mut self) {
+        self.subscriptions_stamp = LIBRARY_STAMPS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn touch_watch_later(&mut self) {
+        self.watch_later_stamp = LIBRARY_STAMPS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn touch_playlists(&mut self) {
+        self.playlists_stamp = LIBRARY_STAMPS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn touch_filters(&mut self) {
+        self.filters_stamp = LIBRARY_STAMPS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Changes whenever the history's rows or their titles do; see the field.
     pub fn history_stamp(&self) -> u64 {
         self.history_stamp
+    }
+
+    pub fn subscriptions_stamp(&self) -> u64 {
+        self.subscriptions_stamp
+    }
+
+    pub fn watch_later_stamp(&self) -> u64 {
+        self.watch_later_stamp
+    }
+
+    pub fn playlists_stamp(&self) -> u64 {
+        self.playlists_stamp
+    }
+
+    pub fn filters_stamp(&self) -> u64 {
+        self.filters_stamp
+    }
+
+    /// Subscribed channels on this device.
+    pub fn subscriptions(&self) -> &[Channel] {
+        &self.subscriptions
+    }
+
+    /// Replaces the device subscriptions list and updates its $O(1)$ index.
+    pub fn set_subscriptions(&mut self, channels: Vec<Channel>) {
+        self.subscriptions = Arc::new(channels);
+        self.reindex_subscriptions();
+    }
+
+    /// Appends a channel to device subscriptions and updates its $O(1)$ index.
+    pub fn push_subscription(&mut self, channel: Channel) {
+        Arc::make_mut(&mut self.subscribed_ids).insert(channel.id.clone());
+        Arc::make_mut(&mut self.subscriptions).push(channel);
+        self.touch_subscriptions();
+    }
+
+    /// Device watch history, most recent first.
+    pub fn history(&self) -> &[Watched] {
+        &self.history
+    }
+
+    /// Replaces the device watch history and updates its $O(1)$ index.
+    pub fn set_history(&mut self, history: Vec<Watched>) {
+        self.history = Arc::new(history);
+        self.reindex_watched();
+    }
+
+    /// Appends a watch entry directly (used by tests and offline fixtures).
+    pub fn push_history(&mut self, watched: Watched) {
+        Arc::make_mut(&mut self.history).push(watched);
+        self.reindex_watched();
+    }
+
+    /// Device Watch later list, most recently added first.
+    pub fn watch_later(&self) -> &[Video] {
+        &self.watch_later
+    }
+
+    /// Replaces the device Watch later list and updates its $O(1)$ index.
+    pub fn set_watch_later(&mut self, videos: Vec<Video>) {
+        self.watch_later = Arc::new(videos);
+        self.reindex_watch_later();
+    }
+
+    /// Appends a video to Watch later and updates its $O(1)$ index.
+    pub fn push_watch_later(&mut self, video: Video) {
+        Arc::make_mut(&mut self.watch_later_ids).insert(video.id.clone());
+        Arc::make_mut(&mut self.watch_later).push(video);
+        self.touch_watch_later();
+    }
+
+    pub fn set_history_video_members_only(&mut self, index: usize, members_only: Option<bool>) {
+        if let Some(watched) = Arc::make_mut(&mut self.history).get_mut(index) {
+            watched.video.members_only = members_only;
+            self.touch_history();
+        }
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -309,41 +492,61 @@ impl Library {
     }
 
     pub fn is_subscribed(&self, channel_id: &str) -> bool {
-        self.subscriptions
-            .iter()
-            .any(|channel| channel.id == channel_id)
+        self.subscribed_ids.contains(channel_id)
     }
 
     /// Subscribes, or unsubscribes when already subscribed. Returns whether
     /// the channel is subscribed now.
     pub fn toggle_subscription(&mut self, channel: Channel) -> bool {
         let now = youtfast_core::util::now();
-        if let Some(removed) = take_first(&mut self.subscriptions, |known| known.id == channel.id) {
-            self.sync.mark_unsubscribed(&removed.id, now);
+        let removed = if self.subscribed_ids.contains(&channel.id) {
+            take_first(Arc::make_mut(&mut self.subscriptions), |known| {
+                known.id == channel.id
+            })
+        } else {
+            None
+        };
+        if let Some(removed) = removed {
+            Arc::make_mut(&mut self.subscribed_ids).remove(&removed.id);
+            Arc::make_mut(&mut self.sync).mark_unsubscribed(&removed.id, now);
+            self.touch_subscriptions();
             false
         } else {
-            self.sync.mark_subscribed(&channel.id, now);
-            self.subscriptions.push(channel);
-            self.subscriptions
-                .sort_by_cached_key(|channel| channel.name.to_lowercase());
+            Arc::make_mut(&mut self.sync).mark_subscribed(&channel.id, now);
+            Arc::make_mut(&mut self.subscribed_ids).insert(channel.id.clone());
+            let subscriptions = Arc::make_mut(&mut self.subscriptions);
+            subscriptions.push(channel);
+            subscriptions.sort_by_cached_key(|channel| channel.name.to_lowercase());
+            self.touch_subscriptions();
             true
         }
     }
 
     pub fn in_watch_later(&self, video_id: &str) -> bool {
-        self.watch_later.iter().any(|video| video.id == video_id)
+        self.watch_later_ids.contains(video_id)
     }
 
     /// Adds to Watch later, or removes when already there. Returns whether
     /// the video is there now.
     pub fn toggle_watch_later(&mut self, video: Video) -> bool {
         let now = youtfast_core::util::now();
-        if let Some(removed) = take_first(&mut self.watch_later, |known| known.id == video.id) {
-            self.sync.mark_watch_later_removed(&removed.id, now);
+        let removed = if self.watch_later_ids.contains(&video.id) {
+            take_first(Arc::make_mut(&mut self.watch_later), |known| {
+                known.id == video.id
+            })
+        } else {
+            None
+        };
+        if let Some(removed) = removed {
+            Arc::make_mut(&mut self.watch_later_ids).remove(&removed.id);
+            Arc::make_mut(&mut self.sync).mark_watch_later_removed(&removed.id, now);
+            self.touch_watch_later();
             false
         } else {
-            self.sync.mark_watch_later_added(&video.id, now);
-            self.watch_later.insert(0, video);
+            Arc::make_mut(&mut self.sync).mark_watch_later_added(&video.id, now);
+            Arc::make_mut(&mut self.watch_later_ids).insert(video.id.clone());
+            Arc::make_mut(&mut self.watch_later).insert(0, video);
+            self.touch_watch_later();
             true
         }
     }
@@ -361,18 +564,23 @@ impl Library {
     /// Marks a video as "Not interested" on this device, keeping at most
     /// [`HIDDEN_VIDEOS_LIMIT`] entries (dropping the oldest).
     pub fn hide_video(&mut self, id: String) -> bool {
-        if id.is_empty() || !self.hidden_ids.insert(id.clone()) {
+        if id.is_empty() || self.hidden_ids.contains(&id) {
             return false;
         }
-        self.sync.mark_hidden(&id, youtfast_core::util::now());
-        self.hidden_videos.push(id);
-        if self.hidden_videos.len() > HIDDEN_VIDEOS_LIMIT {
-            let excess = self.hidden_videos.len() - HIDDEN_VIDEOS_LIMIT;
-            for dropped in self.hidden_videos.drain(..excess) {
-                self.hidden_ids.remove(&dropped);
-                self.sync.hidden_at.remove(&dropped);
+        Arc::make_mut(&mut self.hidden_ids).insert(id.clone());
+        Arc::make_mut(&mut self.sync).mark_hidden(&id, youtfast_core::util::now());
+        let hidden = Arc::make_mut(&mut self.hidden_videos);
+        hidden.push(id);
+        if hidden.len() > HIDDEN_VIDEOS_LIMIT {
+            let excess = hidden.len() - HIDDEN_VIDEOS_LIMIT;
+            let hidden_ids = Arc::make_mut(&mut self.hidden_ids);
+            let sync = Arc::make_mut(&mut self.sync);
+            for dropped in hidden.drain(..excess) {
+                hidden_ids.remove(&dropped);
+                sync.hidden_at.remove(&dropped);
             }
         }
+        self.touch_filters();
         true
     }
 
@@ -385,40 +593,45 @@ impl Library {
         if self.hidden_videos.is_empty() && self.hidden_ids.is_empty() {
             return false;
         }
-        self.sync.bump_hidden_cleared(youtfast_core::util::now());
-        self.hidden_videos.clear();
-        self.hidden_ids.clear();
+        Arc::make_mut(&mut self.sync).bump_hidden_cleared(youtfast_core::util::now());
+        Arc::make_mut(&mut self.hidden_videos).clear();
+        Arc::make_mut(&mut self.hidden_ids).clear();
+        self.touch_filters();
         true
     }
 
     /// Blocks a channel from Home, Subscriptions, and local recommendations,
     /// keeping at most [`BLOCKED_CHANNELS_LIMIT`] entries (dropping the oldest).
     pub fn block_channel(&mut self, channel: Channel) -> bool {
-        if channel.id.is_empty() || !self.blocked_ids.insert(channel.id.clone()) {
+        if channel.id.is_empty() || self.blocked_ids.contains(&channel.id) {
             return false;
         }
-        self.sync
-            .mark_blocked(&channel.id, youtfast_core::util::now());
-        self.blocked_channels.push(channel);
-        if self.blocked_channels.len() > BLOCKED_CHANNELS_LIMIT {
-            let excess = self.blocked_channels.len() - BLOCKED_CHANNELS_LIMIT;
-            for dropped in self.blocked_channels.drain(..excess) {
-                self.blocked_ids.remove(&dropped.id);
-                self.sync.blocked_at.remove(&dropped.id);
+        Arc::make_mut(&mut self.blocked_ids).insert(channel.id.clone());
+        Arc::make_mut(&mut self.sync).mark_blocked(&channel.id, youtfast_core::util::now());
+        let blocked = Arc::make_mut(&mut self.blocked_channels);
+        blocked.push(channel);
+        if blocked.len() > BLOCKED_CHANNELS_LIMIT {
+            let excess = blocked.len() - BLOCKED_CHANNELS_LIMIT;
+            let blocked_ids = Arc::make_mut(&mut self.blocked_ids);
+            let sync = Arc::make_mut(&mut self.sync);
+            for dropped in blocked.drain(..excess) {
+                blocked_ids.remove(&dropped.id);
+                sync.blocked_at.remove(&dropped.id);
             }
         }
+        self.touch_filters();
         true
     }
 
     /// Unblocks a channel by id. Returns whether the channel was blocked.
     pub fn unblock_channel(&mut self, channel_id: &str) -> bool {
-        if !self.blocked_ids.remove(channel_id) {
+        if !self.blocked_ids.contains(channel_id) {
             return false;
         }
-        self.sync
-            .mark_unblocked(channel_id, youtfast_core::util::now());
-        self.blocked_channels
-            .retain(|channel| channel.id != channel_id);
+        Arc::make_mut(&mut self.blocked_ids).remove(channel_id);
+        Arc::make_mut(&mut self.sync).mark_unblocked(channel_id, youtfast_core::util::now());
+        Arc::make_mut(&mut self.blocked_channels).retain(|channel| channel.id != channel_id);
+        self.touch_filters();
         true
     }
 
@@ -460,30 +673,31 @@ impl Library {
                 .videos
                 .retain(|video| !video.id.is_empty() && seen_videos.insert(video.id.clone()));
             playlist.videos.truncate(PLAYLIST_VIDEOS_LIMIT);
+            playlist.reindex_videos();
             kept += 1;
             true
         });
+        self.touch_playlists();
     }
 
     /// Older IDs were unique only on the device that allocated them. Re-key
     /// each retained playlist without treating a number from another device
     /// as the same playlist. Legacy tombstones cannot name any wire ID.
     fn migrate_playlist_ids(&mut self) {
+        let sync = Arc::make_mut(&mut self.sync);
         for playlist in Arc::make_mut(&mut self.playlists) {
             if !DevicePlaylist::is_sync_id(&playlist.id) {
                 let playlist = Arc::make_mut(playlist);
                 let old_id = std::mem::replace(&mut playlist.id, DevicePlaylist::new_id());
                 self.migrated_playlist_ids = true;
-                if let Some(at) = self.sync.playlists_at.remove(&old_id) {
-                    self.sync.playlists_at.insert(playlist.id.clone(), at);
+                if let Some(at) = sync.playlists_at.remove(&old_id) {
+                    sync.playlists_at.insert(playlist.id.clone(), at);
                 }
             }
         }
-        self.sync
-            .playlists_at
+        sync.playlists_at
             .retain(|id, _| DevicePlaylist::is_sync_id(id));
-        self.sync
-            .deleted_playlists
+        sync.deleted_playlists
             .retain(|id, _| DevicePlaylist::is_sync_id(id));
     }
 
@@ -499,12 +713,13 @@ impl Library {
             return None;
         }
         let id = DevicePlaylist::new_id();
-        self.sync.touch_playlist(&id, youtfast_core::util::now());
-        Arc::make_mut(&mut self.playlists).push(Arc::new(DevicePlaylist {
-            id: id.clone(),
-            name: name.to_owned(),
-            videos: Vec::new(),
-        }));
+        Arc::make_mut(&mut self.sync).touch_playlist(&id, youtfast_core::util::now());
+        Arc::make_mut(&mut self.playlists).push(Arc::new(DevicePlaylist::new(
+            id.clone(),
+            name.to_owned(),
+            Vec::new(),
+        )));
+        self.touch_playlists();
         Some(id)
     }
 
@@ -518,7 +733,8 @@ impl Library {
             return false;
         };
         self.playlist_mut(index).name = name.to_owned();
-        self.sync.touch_playlist(id, youtfast_core::util::now());
+        Arc::make_mut(&mut self.sync).touch_playlist(id, youtfast_core::util::now());
+        self.touch_playlists();
         true
     }
 
@@ -529,8 +745,8 @@ impl Library {
         };
         Arc::make_mut(&mut self.playlists).remove(index);
         // Legacy libraries may not yet have a high-water mark.
-        self.sync
-            .mark_playlist_deleted(id, youtfast_core::util::now());
+        Arc::make_mut(&mut self.sync).mark_playlist_deleted(id, youtfast_core::util::now());
+        self.touch_playlists();
         true
     }
 
@@ -555,7 +771,13 @@ impl Library {
     /// Whether `video_id` is in the device-local playlist `playlist_id`.
     pub fn in_playlist(&self, playlist_id: &str, video_id: &str) -> bool {
         self.playlist(playlist_id)
-            .is_some_and(|playlist| playlist.videos.iter().any(|video| video.id == video_id))
+            .is_some_and(|playlist| playlist.contains_video(video_id))
+    }
+
+    /// Whether `video_id` appears in any device-local playlist ($O(P)$).
+    pub fn in_any_playlist(&self, video_id: &str) -> bool {
+        self.playlists()
+            .any(|playlist| playlist.contains_video(video_id))
     }
 
     /// Appends `video` to `playlist_id`, deduplicating by `video.id` and respecting bounds.
@@ -567,12 +789,14 @@ impl Library {
             return false;
         };
         let playlist = &self.playlists[index];
-        if playlist.is_full() || playlist.videos.iter().any(|known| known.id == video.id) {
+        if playlist.is_full() || playlist.contains_video(&video.id) {
             return false;
         }
-        self.playlist_mut(index).videos.push(video);
-        self.sync
-            .touch_playlist(playlist_id, youtfast_core::util::now());
+        let playlist = self.playlist_mut(index);
+        playlist.video_ids.insert(video.id.clone());
+        playlist.videos.push(video);
+        Arc::make_mut(&mut self.sync).touch_playlist(playlist_id, youtfast_core::util::now());
+        self.touch_playlists();
         true
     }
 
@@ -581,6 +805,9 @@ impl Library {
         let Some(index) = self.playlist_index(playlist_id) else {
             return false;
         };
+        if !self.playlists[index].contains_video(video_id) {
+            return false;
+        }
         let Some(row) = self.playlists[index]
             .videos
             .iter()
@@ -588,9 +815,11 @@ impl Library {
         else {
             return false;
         };
-        self.playlist_mut(index).videos.remove(row);
-        self.sync
-            .touch_playlist(playlist_id, youtfast_core::util::now());
+        let playlist = self.playlist_mut(index);
+        playlist.videos.remove(row);
+        playlist.video_ids.remove(video_id);
+        Arc::make_mut(&mut self.sync).touch_playlist(playlist_id, youtfast_core::util::now());
+        self.touch_playlists();
         true
     }
 
@@ -613,8 +842,8 @@ impl Library {
             let videos = &mut self.playlist_mut(index).videos;
             let video = videos.remove(from);
             videos.insert(to, video);
-            self.sync
-                .touch_playlist(playlist_id, youtfast_core::util::now());
+            Arc::make_mut(&mut self.sync).touch_playlist(playlist_id, youtfast_core::util::now());
+            self.touch_playlists();
             true
         } else {
             false
@@ -623,11 +852,13 @@ impl Library {
 
     /// Puts the video at the top of the history, keeping where it was left.
     pub fn record_watch(&mut self, video: Video, now: i64) {
-        let at = self.sync.record_watch_timestamp(&video.id, now);
-        self.sync.removed_history.remove(&video.id);
-        let position = take_first(&mut self.history, |watched| watched.video.id == video.id)
+        let sync = Arc::make_mut(&mut self.sync);
+        let at = sync.record_watch_timestamp(&video.id, now);
+        sync.removed_history.remove(&video.id);
+        let history = Arc::make_mut(&mut self.history);
+        let position = take_first(history, |watched| watched.video.id == video.id)
             .map_or(0.0, |watched| watched.position);
-        self.history.insert(
+        history.insert(
             0,
             Watched {
                 video,
@@ -635,7 +866,7 @@ impl Library {
                 position,
             },
         );
-        self.history.truncate(HISTORY_LIMIT);
+        history.truncate(HISTORY_LIMIT);
         self.reindex_watched();
     }
 
@@ -654,8 +885,10 @@ impl Library {
     /// Remembers where the video was left. Near its end counts as finished,
     /// so it starts over next time.
     pub fn set_position(&mut self, video_id: &str, position: f64, duration: f64) {
-        let Some(watched) = self
-            .history
+        if !self.watched_ids.contains_key(video_id) {
+            return;
+        }
+        let Some(watched) = Arc::make_mut(&mut self.history)
             .iter_mut()
             .find(|watched| watched.video.id == video_id)
         else {
@@ -668,22 +901,30 @@ impl Library {
             position
         };
         let watched_at = watched.at;
-        self.sync
-            .touch_position(video_id, watched_at, youtfast_core::util::now());
+        Arc::make_mut(&mut self.sync).touch_position(
+            video_id,
+            watched_at,
+            youtfast_core::util::now(),
+        );
         self.sync_position(video_id);
     }
 
     /// The video was watched to its end: next time it starts over.
     pub fn mark_finished(&mut self, video_id: &str) {
-        if let Some(watched) = self
-            .history
+        if !self.watched_ids.contains_key(video_id) {
+            return;
+        }
+        if let Some(watched) = Arc::make_mut(&mut self.history)
             .iter_mut()
             .find(|watched| watched.video.id == video_id)
         {
             watched.position = 0.0;
             let watched_at = watched.at;
-            self.sync
-                .touch_position(video_id, watched_at, youtfast_core::util::now());
+            Arc::make_mut(&mut self.sync).touch_position(
+                video_id,
+                watched_at,
+                youtfast_core::util::now(),
+            );
             self.sync_position(video_id);
         }
     }
@@ -691,7 +932,8 @@ impl Library {
     /// Copies the first history entry of this id's position into the index.
     fn sync_position(&mut self, video_id: &str) {
         if let Some(watched) = self.history.iter().find(|w| w.video.id == video_id)
-            && let Some(slot) = self.watched_ids.get_mut(video_id)
+            && self.watched_ids.contains_key(video_id)
+            && let Some(slot) = Arc::make_mut(&mut self.watched_ids).get_mut(video_id)
         {
             *slot = watched.position;
         }
@@ -700,34 +942,52 @@ impl Library {
     /// Replaces what the library knows about a video (its title once a
     /// video opened from a link has loaded, for example).
     pub fn update_video(&mut self, video: &Video) {
-        for watched in &mut self.history {
-            if watched.video.id == video.id {
-                watched.video = video.clone();
-                self.history_stamp = HISTORY_STAMPS.fetch_add(1, Ordering::Relaxed);
+        if self.watched_ids.contains_key(&video.id) {
+            let mut changed = false;
+            for watched in Arc::make_mut(&mut self.history) {
+                if watched.video.id == video.id {
+                    watched.video = video.clone();
+                    changed = true;
+                }
+            }
+            if changed {
+                self.touch_history();
             }
         }
-        for later in &mut self.watch_later {
-            if later.id == video.id {
-                *later = video.clone();
+        if self.watch_later_ids.contains(&video.id) {
+            let mut changed = false;
+            for later in Arc::make_mut(&mut self.watch_later) {
+                if later.id == video.id {
+                    *later = video.clone();
+                    changed = true;
+                }
+            }
+            if changed {
+                self.touch_watch_later();
             }
         }
+        let mut playlists_changed = false;
         for index in 0..self.playlists.len() {
-            if let Some(row) = self.playlists[index]
-                .videos
-                .iter()
-                .position(|entry| entry.id == video.id && entry != video)
+            if self.playlists[index].contains_video(&video.id)
+                && let Some(row) = self.playlists[index]
+                    .videos
+                    .iter()
+                    .position(|entry| entry.id == video.id && entry != video)
             {
                 self.playlist_mut(index).videos[row] = video.clone();
+                playlists_changed = true;
             }
+        }
+        if playlists_changed {
+            self.touch_playlists();
         }
     }
 
     pub fn clear_history(&mut self) {
         let max_at = self.history.iter().map(|w| w.at).max();
-        self.sync
-            .bump_history_cleared(max_at, youtfast_core::util::now());
-        self.history.clear();
-        self.watched_ids.clear();
+        Arc::make_mut(&mut self.sync).bump_history_cleared(max_at, youtfast_core::util::now());
+        Arc::make_mut(&mut self.history).clear();
+        Arc::make_mut(&mut self.watched_ids).clear();
         self.touch_history();
     }
 
@@ -738,12 +998,20 @@ impl Library {
             .iter()
             .find(|watched| watched.video.id == id)
             .map(|watched| watched.at);
-        let before = self.history.len();
-        self.history.retain(|watched| watched.video.id != id);
-        self.watched_ids.remove(id);
-        if before != self.history.len() {
-            self.sync
-                .mark_history_removed(id, watched_at, youtfast_core::util::now());
+        if watched_at.is_none() {
+            self.touch_history();
+            return false;
+        }
+        let history = Arc::make_mut(&mut self.history);
+        let before = history.len();
+        history.retain(|watched| watched.video.id != id);
+        Arc::make_mut(&mut self.watched_ids).remove(id);
+        if before != history.len() {
+            Arc::make_mut(&mut self.sync).mark_history_removed(
+                id,
+                watched_at,
+                youtfast_core::util::now(),
+            );
             self.touch_history();
             true
         } else {
@@ -783,58 +1051,61 @@ impl Library {
             .map(|channel| channel.id.clone())
             .collect();
         let mut new_subscriptions = 0;
+        let subscriptions = Arc::make_mut(&mut self.subscriptions);
+        let sync = Arc::make_mut(&mut self.sync);
         for channel in import.subscriptions {
             if !channel.id.trim().is_empty() && known_channels.insert(channel.id.clone()) {
-                self.sync.mark_subscribed(&channel.id, now);
-                self.subscriptions.push(channel);
+                sync.mark_subscribed(&channel.id, now);
+                subscriptions.push(channel);
                 new_subscriptions += 1;
             }
         }
-        self.subscriptions
-            .sort_by_cached_key(|channel| channel.name.to_lowercase());
+        subscriptions.sort_by_cached_key(|channel| channel.name.to_lowercase());
+        if new_subscriptions > 0 {
+            self.reindex_subscriptions();
+        }
 
-        let mut known_videos: HashMap<String, usize> = self
-            .history
+        let history = Arc::make_mut(&mut self.history);
+        let sync = Arc::make_mut(&mut self.sync);
+        let mut known_videos: HashMap<String, usize> = history
             .iter()
             .enumerate()
             .map(|(index, watched)| (watched.video.id.clone(), index))
             .collect();
-        let original_len = self.history.len();
+        let original_len = history.len();
         for watched in import.history {
             if watched.video.id.trim().is_empty() {
                 continue;
             }
-            if self
-                .sync
+            if sync
                 .removed_history
                 .get(&watched.video.id)
                 .is_some_and(|&removed| watched.at > removed)
             {
-                self.sync.removed_history.remove(&watched.video.id);
+                sync.removed_history.remove(&watched.video.id);
             }
             let position = watched
                 .position
                 .filter(|position| position.is_finite() && *position >= 0.0);
             match known_videos.entry(watched.video.id.clone()) {
                 std::collections::hash_map::Entry::Occupied(entry) => {
-                    let known = &mut self.history[*entry.get()];
+                    let known = &mut history[*entry.get()];
                     if watched.at > known.at
                         && let Some(position) = position
                     {
                         known.position = position;
-                        self.sync.touch_position(&known.video.id, watched.at, now);
+                        sync.touch_position(&known.video.id, watched.at, now);
                     }
                     known.at = known.at.max(watched.at);
                 }
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(self.history.len());
+                    entry.insert(history.len());
                     if let Some(pos) = position
                         && pos > 0.0
                     {
-                        self.sync
-                            .touch_position(&watched.video.id, watched.at, watched.at);
+                        sync.touch_position(&watched.video.id, watched.at, watched.at);
                     }
-                    self.history.push(Watched {
+                    history.push(Watched {
                         video: watched.video,
                         at: watched.at,
                         position: position.unwrap_or_default(),
@@ -842,32 +1113,34 @@ impl Library {
                 }
             }
         }
-        self.history.sort_by_key(|watched| Reverse(watched.at));
-        self.history.truncate(HISTORY_LIMIT);
-        let new_history = self
-            .history
+        history.sort_by_key(|watched| Reverse(watched.at));
+        history.truncate(HISTORY_LIMIT);
+        let new_history = history
             .iter()
             .filter(|watched| known_videos[&watched.video.id] >= original_len)
             .count();
         self.reindex_watched();
 
-        let mut known_watch_later: HashSet<String> = self
-            .watch_later
-            .iter()
-            .map(|video| video.id.clone())
-            .collect();
+        let watch_later = Arc::make_mut(&mut self.watch_later);
+        let sync = Arc::make_mut(&mut self.sync);
+        let mut known_watch_later: HashSet<String> =
+            watch_later.iter().map(|video| video.id.clone()).collect();
         let mut new_watch_later = 0;
         for video in import.watch_later {
-            if self.watch_later.len() >= crate::backup::WATCH_LATER_LIMIT {
+            if watch_later.len() >= crate::backup::WATCH_LATER_LIMIT {
                 break;
             }
             if !video.id.trim().is_empty() && known_watch_later.insert(video.id.clone()) {
-                self.sync.mark_watch_later_added(&video.id, now);
-                self.watch_later.push(video);
+                sync.mark_watch_later_added(&video.id, now);
+                watch_later.push(video);
                 new_watch_later += 1;
             }
         }
+        if new_watch_later > 0 {
+            self.reindex_watch_later();
+        }
 
+        let mut playlists_changed = false;
         for playlist in import.playlists {
             if !DevicePlaylist::is_local_id(&playlist.id)
                 || playlist.id.len() <= LOCAL_PLAYLIST_PREFIX.len()
@@ -879,23 +1152,21 @@ impl Library {
                 continue;
             }
             if let Some(index) = self.playlist_index(&playlist.id) {
-                let mut known_ids: HashSet<String> = self.playlists[index]
-                    .videos
-                    .iter()
-                    .map(|video| video.id.clone())
-                    .collect();
                 let mut added_any = false;
                 for video in playlist.videos {
                     if self.playlists[index].is_full() {
                         break;
                     }
-                    if !video.id.is_empty() && known_ids.insert(video.id.clone()) {
-                        self.playlist_mut(index).videos.push(video);
+                    if !video.id.is_empty() && !self.playlists[index].contains_video(&video.id) {
+                        let pl = self.playlist_mut(index);
+                        pl.video_ids.insert(video.id.clone());
+                        pl.videos.push(video);
                         added_any = true;
                     }
                 }
                 if added_any {
-                    self.sync.touch_playlist(&playlist.id, now);
+                    Arc::make_mut(&mut self.sync).touch_playlist(&playlist.id, now);
+                    playlists_changed = true;
                 }
             } else if self.playlists.len() < PLAYLISTS_LIMIT {
                 let mut seen = HashSet::new();
@@ -913,13 +1184,17 @@ impl Library {
                 } else {
                     DevicePlaylist::new_id()
                 };
-                self.sync.touch_playlist(&id, now);
-                Arc::make_mut(&mut self.playlists).push(Arc::new(DevicePlaylist {
+                Arc::make_mut(&mut self.sync).touch_playlist(&id, now);
+                Arc::make_mut(&mut self.playlists).push(Arc::new(DevicePlaylist::new(
                     id,
-                    name: name.to_owned(),
+                    name.to_owned(),
                     videos,
-                }));
+                )));
+                playlists_changed = true;
             }
+        }
+        if playlists_changed {
+            self.touch_playlists();
         }
 
         (new_subscriptions, new_history, new_watch_later)
@@ -973,6 +1248,7 @@ impl Library {
                         video
                     })
                     .collect(),
+                video_ids: playlist.video_ids.clone(),
             })
             .collect();
         let blocked_channels = self
@@ -992,9 +1268,9 @@ impl Library {
             history,
             watch_later,
             playlists,
-            hidden_videos: self.hidden_videos.clone(),
+            hidden_videos: (*self.hidden_videos).clone(),
             blocked_channels,
-            sync: self.sync.clone(),
+            sync: (*self.sync).clone(),
         }
         .sanitized()
     }
@@ -1003,112 +1279,124 @@ impl Library {
     pub fn merge_sync(&mut self, incoming: SyncSnapshot) -> SyncOutcome {
         let incoming = incoming.sanitized();
 
-        let old_subs = self.subscriptions.clone();
-        let old_hist = self.history.clone();
-        let old_wl = self.watch_later.clone();
-        let old_hidden = self.hidden_videos.clone();
-        let old_blocked = self.blocked_channels.clone();
+        let old_subs = Arc::clone(&self.subscriptions);
+        let old_hist = Arc::clone(&self.history);
+        let old_wl = Arc::clone(&self.watch_later);
+        let old_hidden = Arc::clone(&self.hidden_videos);
+        let old_blocked = Arc::clone(&self.blocked_channels);
         let old_playlists: Vec<DevicePlaylist> = self.playlists().cloned().collect();
-        let old_sync = self.sync.clone();
+        let old_sync = Arc::clone(&self.sync);
 
         // 1. Subscriptions
         let (new_subs, new_sub_at, new_unsub_at) = merge_channel_set(
-            &self.subscriptions,
-            &self.sync.subscribed_at,
-            &self.sync.unsubscribed_at,
+            &old_subs,
+            &old_sync.subscribed_at,
+            &old_sync.unsubscribed_at,
             &incoming.subscriptions,
             &incoming.sync.subscribed_at,
             &incoming.sync.unsubscribed_at,
             true,
             crate::backup::SUBSCRIPTIONS_LIMIT,
         );
-        self.subscriptions = new_subs;
-        self.sync.subscribed_at = new_sub_at;
-        self.sync.unsubscribed_at = new_unsub_at;
-
         // 2. Watch later
         let (new_wl, new_wl_at, new_wl_rem) = merge_watch_later_set(
-            &self.watch_later,
-            &self.sync.watch_later_at,
-            &self.sync.removed_watch_later,
+            &old_wl,
+            &old_sync.watch_later_at,
+            &old_sync.removed_watch_later,
             &incoming.watch_later,
             &incoming.sync.watch_later_at,
             &incoming.sync.removed_watch_later,
         );
-        self.watch_later = new_wl;
-        self.sync.watch_later_at = new_wl_at;
-        self.sync.removed_watch_later = new_wl_rem;
-
         // 3. History & resume positions
         let merged_history =
-            merge_history_set(&self.history, &self.sync, &incoming.history, &incoming.sync);
-        self.history = merged_history.history;
-        self.sync.position_at = merged_history.position_at;
-        self.sync.removed_history = merged_history.removed;
-        self.sync.history_cleared_at = merged_history.cleared_at;
-
+            merge_history_set(&old_hist, &old_sync, &incoming.history, &incoming.sync);
         // 4. Device-local playlists
         let merged_playlists = merge_playlist_set(
             self.playlists(),
-            &self.sync,
+            &old_sync,
             &incoming.playlists,
             &incoming.sync,
         );
-        self.playlists = Arc::new(
-            merged_playlists
-                .playlists
-                .into_iter()
-                .map(Arc::new)
-                .collect(),
-        );
-        self.sync.playlists_at = merged_playlists.updated_at;
-        self.sync.deleted_playlists = merged_playlists.deleted;
-
         // 5. Hidden videos
         let (new_hidden, new_hidden_at, new_hidden_cleared) = merge_hidden_set(
-            &self.hidden_videos,
-            &self.sync.hidden_at,
-            self.sync.hidden_cleared_at,
+            &old_hidden,
+            &old_sync.hidden_at,
+            old_sync.hidden_cleared_at,
             &incoming.hidden_videos,
             &incoming.sync.hidden_at,
             incoming.sync.hidden_cleared_at,
         );
-        self.hidden_videos = new_hidden;
-        self.sync.hidden_at = new_hidden_at;
-        self.sync.hidden_cleared_at = new_hidden_cleared;
-
         // 6. Blocked channels
         let (new_blocked, new_blocked_at, new_unblocked_at) = merge_channel_set(
-            &self.blocked_channels,
-            &self.sync.blocked_at,
-            &self.sync.unblocked_at,
+            &old_blocked,
+            &old_sync.blocked_at,
+            &old_sync.unblocked_at,
             &incoming.blocked_channels,
             &incoming.sync.blocked_at,
             &incoming.sync.unblocked_at,
             false,
             BLOCKED_CHANNELS_LIMIT,
         );
-        self.blocked_channels = new_blocked;
-        self.sync.blocked_at = new_blocked_at;
-        self.sync.unblocked_at = new_unblocked_at;
 
-        let subscriptions_changed = self.subscriptions != old_subs;
-        let history_changed = self.history != old_hist;
-        let watch_later_changed = self.watch_later != old_wl;
-        let filters_changed =
-            self.hidden_videos != old_hidden || self.blocked_channels != old_blocked;
-        let playlists_changed = self.playlists.len() != old_playlists.len()
-            || self
-                .playlists()
+        let subscriptions_changed = new_subs != *old_subs;
+        let history_changed = merged_history.history != *old_hist;
+        let watch_later_changed = new_wl != *old_wl;
+        let filters_changed = new_hidden != *old_hidden || new_blocked != *old_blocked;
+        let playlists_changed = merged_playlists.playlists.len() != old_playlists.len()
+            || merged_playlists
+                .playlists
+                .iter()
                 .zip(old_playlists.iter())
                 .any(|(a, b)| a != b);
 
+        self.subscriptions = Arc::new(new_subs);
+        self.watch_later = Arc::new(new_wl);
+        self.history = Arc::new(merged_history.history);
+        self.playlists = Arc::new(
+            merged_playlists
+                .playlists
+                .into_iter()
+                .map(|mut pl| {
+                    pl.reindex_videos();
+                    Arc::new(pl)
+                })
+                .collect(),
+        );
+        self.hidden_videos = Arc::new(new_hidden);
+        self.blocked_channels = Arc::new(new_blocked);
+
+        let sync = Arc::make_mut(&mut self.sync);
+        sync.subscribed_at = new_sub_at;
+        sync.unsubscribed_at = new_unsub_at;
+        sync.watch_later_at = new_wl_at;
+        sync.removed_watch_later = new_wl_rem;
+        sync.position_at = merged_history.position_at;
+        sync.removed_history = merged_history.removed;
+        sync.history_cleared_at = merged_history.cleared_at;
+        sync.playlists_at = merged_playlists.updated_at;
+        sync.deleted_playlists = merged_playlists.deleted;
+        sync.hidden_at = new_hidden_at;
+        sync.hidden_cleared_at = new_hidden_cleared;
+        sync.blocked_at = new_blocked_at;
+        sync.unblocked_at = new_unblocked_at;
+
+        if subscriptions_changed {
+            self.reindex_subscriptions();
+        }
+        if watch_later_changed {
+            self.reindex_watch_later();
+        }
         if history_changed {
             self.reindex_watched();
         }
         if filters_changed {
-            self.hidden_ids = self.hidden_videos.iter().cloned().collect();
-            self.blocked_ids = self.blocked_channels.iter().map(|c| c.id.clone()).collect();
+            self.hidden_ids = Arc::new(self.hidden_videos.iter().cloned().collect());
+            self.blocked_ids =
+                Arc::new(self.blocked_channels.iter().map(|c| c.id.clone()).collect());
+            self.touch_filters();
+        }
+        if playlists_changed {
+            self.touch_playlists();
         }
 
         let changed = subscriptions_changed
@@ -1116,7 +1404,7 @@ impl Library {
             || watch_later_changed
             || playlists_changed
             || filters_changed
-            || self.sync != old_sync;
+            || *self.sync != *old_sync;
 
         SyncOutcome {
             changed,
@@ -1692,7 +1980,7 @@ mod tests {
         assert!(library.watched("bbbbbbbbbbb"));
         assert_eq!(library.resume_position("bbbbbbbbbbb"), Some(90.0));
         assert!(!library.remove_history("aaaaaaaaaaa"));
-        assert_eq!(library.history.len(), 1);
+        assert_eq!(library.history().len(), 1);
     }
 
     #[test]
@@ -1727,7 +2015,7 @@ mod tests {
     #[test]
     fn a_large_import_deduplicates_keeps_recent_history_and_preserves_resume_positions() {
         let mut library = Library::default();
-        library.history.push(Watched {
+        library.push_history(Watched {
             video: Video::from_id("00000019999".into()),
             at: 19_999,
             position: 42.0,
@@ -1756,26 +2044,26 @@ mod tests {
             }),
             (1, HISTORY_LIMIT - 1)
         );
-        assert_eq!(library.history.len(), HISTORY_LIMIT);
-        assert_eq!(library.history[0].at, 19_999);
-        assert_eq!(library.history[0].position, 42.0);
-        assert_eq!(library.history.last().unwrap().at, 19_000);
+        assert_eq!(library.history().len(), HISTORY_LIMIT);
+        assert_eq!(library.history()[0].at, 19_999);
+        assert_eq!(library.history()[0].position, 42.0);
+        assert_eq!(library.history().last().unwrap().at, 19_000);
         assert!(library.watched("00000019999"));
         assert!(!library.watched("00000000000"));
     }
 
     #[test]
     fn import_counts_only_new_rows_that_stay_in_a_full_history() {
-        let mut library = Library {
-            history: (0..HISTORY_LIMIT)
+        let mut library = Library::default();
+        library.set_history(
+            (0..HISTORY_LIMIT)
                 .map(|index| Watched {
                     video: video(&format!("{index:011}")),
                     at: index as i64,
                     position: 0.0,
                 })
                 .collect(),
-            ..Default::default()
-        };
+        );
         let old = ImportedWatch {
             video: video("older000001"),
             at: -1,
@@ -1826,11 +2114,13 @@ mod tests {
         assert!(library.toggle_subscription(channel("UC2", "beta")));
         assert!(library.toggle_subscription(channel("UC1", "Alpha")));
         let names: Vec<&str> = library
-            .subscriptions
+            .subscriptions()
             .iter()
             .map(|c| c.name.as_str())
             .collect();
         assert_eq!(names, ["Alpha", "beta"]);
+        assert!(library.is_subscribed("UC1"));
+        assert!(library.is_subscribed("UC2"));
         assert!(!library.toggle_subscription(channel("UC2", "beta")));
         assert!(!library.is_subscribed("UC2"));
     }
@@ -1842,9 +2132,9 @@ mod tests {
         library.set_position("aaaaaaaaaaa", 120.0, 600.0);
         library.record_watch(video("bbbbbbbbbbb"), 2);
         library.record_watch(video("aaaaaaaaaaa"), 3);
-        assert_eq!(library.history.len(), 2);
-        assert_eq!(library.history[0].video.id, "aaaaaaaaaaa");
-        assert_eq!(library.history[0].at, 3);
+        assert_eq!(library.history().len(), 2);
+        assert_eq!(library.history()[0].video.id, "aaaaaaaaaaa");
+        assert_eq!(library.history()[0].at, 3);
         assert_eq!(library.resume_position("aaaaaaaaaaa"), Some(120.0));
     }
 
@@ -1856,7 +2146,7 @@ mod tests {
         assert_eq!(library.resume_position("aaaaaaaaaaa"), None);
         library.set_position("aaaaaaaaaaa", 590.0, 600.0);
         assert_eq!(library.resume_position("aaaaaaaaaaa"), None);
-        assert_eq!(library.history[0].position, 0.0);
+        assert_eq!(library.history()[0].position, 0.0);
         // A live stream has no duration; anything past the start resumes.
         library.set_position("aaaaaaaaaaa", 300.0, 0.0);
         assert_eq!(library.resume_position("aaaaaaaaaaa"), Some(300.0));
@@ -1912,7 +2202,8 @@ mod tests {
         assert!(library.toggle_watch_later(video("aaaaaaaaaaa")));
         assert!(library.in_watch_later("aaaaaaaaaaa"));
         assert!(!library.toggle_watch_later(video("aaaaaaaaaaa")));
-        assert!(library.watch_later.is_empty());
+        assert!(!library.in_watch_later("aaaaaaaaaaa"));
+        assert!(library.watch_later().is_empty());
     }
 
     #[test]
@@ -1938,14 +2229,15 @@ mod tests {
             ..Import::default()
         };
         assert_eq!(library.merge(import), (1, 1));
-        assert_eq!(library.subscriptions.len(), 2);
+        assert_eq!(library.subscriptions().len(), 2);
+        assert!(library.is_subscribed("UC2"));
         let order: Vec<&str> = library
-            .history
+            .history()
             .iter()
             .map(|w| w.video.id.as_str())
             .collect();
         assert_eq!(order, ["bbbbbbbbbbb", "aaaaaaaaaaa"]);
-        assert_eq!(library.history[1].at, 10);
+        assert_eq!(library.history()[1].at, 10);
     }
 
     #[test]
@@ -2043,9 +2335,13 @@ mod tests {
         let (subs, hist, watch_later) = library.merge_with_watch_later(import);
         assert_eq!((subs, hist), (0, 0));
         assert_eq!(watch_later, crate::backup::WATCH_LATER_LIMIT - 1);
-        assert_eq!(library.watch_later.len(), crate::backup::WATCH_LATER_LIMIT);
-        assert_eq!(library.watch_later[0].id, "existing001");
-        assert_eq!(library.watch_later[1].id, "wl000000001");
+        assert_eq!(
+            library.watch_later().len(),
+            crate::backup::WATCH_LATER_LIMIT
+        );
+        assert_eq!(library.watch_later()[0].id, "existing001");
+        assert_eq!(library.watch_later()[1].id, "wl000000001");
+        assert!(library.in_watch_later("wl000000001"));
     }
 
     #[test]
@@ -2292,43 +2588,39 @@ mod tests {
             youtfast_core::util::now()
         ));
         let mut raw_playlists = vec![
-            DevicePlaylist {
-                id: "PL_not_local".into(),
-                name: "Invalid prefix".into(),
-                videos: vec![video("aaaaaaaaaaa")],
-            },
-            DevicePlaylist {
-                id: "local-".into(),
-                name: "Empty suffix".into(),
-                videos: vec![video("aaaaaaaaaaa")],
-            },
-            DevicePlaylist {
-                id: "local-1".into(),
-                name: "   ".into(),
-                videos: vec![video("aaaaaaaaaaa")],
-            },
+            DevicePlaylist::new(
+                "PL_not_local".into(),
+                "Invalid prefix".into(),
+                vec![video("aaaaaaaaaaa")],
+            ),
+            DevicePlaylist::new(
+                "local-".into(),
+                "Empty suffix".into(),
+                vec![video("aaaaaaaaaaa")],
+            ),
+            DevicePlaylist::new("local-1".into(), "   ".into(), vec![video("aaaaaaaaaaa")]),
         ];
         let mut oversized_videos: Vec<Video> = (0..PLAYLIST_VIDEOS_LIMIT + 10)
             .map(|i| video(&format!("v{i:010}")))
             .collect();
         oversized_videos.insert(1, oversized_videos[0].clone()); // duplicate
         oversized_videos.insert(2, Video::from_id(String::new())); // empty id
-        raw_playlists.push(DevicePlaylist {
-            id: "local-1".into(),
-            name: "  Valid Kept  ".into(),
-            videos: oversized_videos,
-        });
-        raw_playlists.push(DevicePlaylist {
-            id: "local-1".into(),
-            name: "Duplicate ID".into(),
-            videos: vec![video("bbbbbbbbbbb")],
-        });
+        raw_playlists.push(DevicePlaylist::new(
+            "local-1".into(),
+            "  Valid Kept  ".into(),
+            oversized_videos,
+        ));
+        raw_playlists.push(DevicePlaylist::new(
+            "local-1".into(),
+            "Duplicate ID".into(),
+            vec![video("bbbbbbbbbbb")],
+        ));
         for i in 2..(PLAYLISTS_LIMIT + 5) {
-            raw_playlists.push(DevicePlaylist {
-                id: format!("local-{i}"),
-                name: format!("List {i}"),
-                videos: Vec::new(),
-            });
+            raw_playlists.push(DevicePlaylist::new(
+                format!("local-{i}"),
+                format!("List {i}"),
+                Vec::new(),
+            ));
         }
         let disk_lib = Library {
             playlists: Arc::new(raw_playlists.into_iter().map(Arc::new).collect()),
@@ -2356,9 +2648,15 @@ mod tests {
         library.record_watch(saved.clone(), 1);
 
         let snapshot = library.clone();
+        assert!(Arc::ptr_eq(&snapshot.subscriptions, &library.subscriptions));
+        assert!(Arc::ptr_eq(&snapshot.history, &library.history));
+        assert!(Arc::ptr_eq(&snapshot.watch_later, &library.watch_later));
+        assert!(Arc::ptr_eq(&snapshot.watched_ids, &library.watched_ids));
+        assert!(Arc::ptr_eq(&snapshot.sync, &library.sync));
         library.set_position(&saved.id, 10.0, 100.0);
         library.update_video(&saved);
         assert!(Arc::ptr_eq(&snapshot.playlists, &library.playlists));
+        assert!(!Arc::ptr_eq(&snapshot.history, &library.history));
 
         saved.title = "Updated title".into();
         library.update_video(&saved);
@@ -2373,6 +2671,8 @@ mod tests {
         ));
         assert_ne!(snapshot.playlist(&first).unwrap().videos[0], saved);
         assert_eq!(library.playlist(&first).unwrap().videos[0], saved);
+        assert!(library.in_any_playlist(&saved.id));
+        assert!(!library.in_any_playlist("missing0000"));
     }
 
     #[test]
@@ -2385,21 +2685,21 @@ mod tests {
             history: Vec::new(),
             watch_later: Vec::new(),
             playlists: vec![
-                DevicePlaylist {
-                    id: id.clone(),
-                    name: "Local".into(),
-                    videos: vec![video("aaaaaaaaaaa"), video("bbbbbbbbbbb")],
-                },
-                DevicePlaylist {
-                    id: "local-2".into(),
-                    name: "Imported".into(),
-                    videos: vec![video("ccccccccccc")],
-                },
-                DevicePlaylist {
-                    id: "PLyoutube".into(),
-                    name: "Ignored".into(),
-                    videos: vec![video("ddddddddddd")],
-                },
+                DevicePlaylist::new(
+                    id.clone(),
+                    "Local".into(),
+                    vec![video("aaaaaaaaaaa"), video("bbbbbbbbbbb")],
+                ),
+                DevicePlaylist::new(
+                    "local-2".into(),
+                    "Imported".into(),
+                    vec![video("ccccccccccc")],
+                ),
+                DevicePlaylist::new(
+                    "PLyoutube".into(),
+                    "Ignored".into(),
+                    vec![video("ddddddddddd")],
+                ),
             ],
         });
         assert_eq!(library.playlists.len(), 2);
@@ -2457,26 +2757,37 @@ mod tests {
         let ch2 = channel("UC_drop", "Drop");
         laptop.toggle_subscription(ch1.clone());
         laptop.toggle_subscription(ch2.clone());
-        laptop.sync.subscribed_at.insert("UC_keep".into(), 10);
-        laptop.sync.subscribed_at.insert("UC_drop".into(), 10);
+        let laptop_sync = Arc::make_mut(&mut laptop.sync);
+        laptop_sync.subscribed_at.insert("UC_keep".into(), 10);
+        laptop_sync.subscribed_at.insert("UC_drop".into(), 10);
 
         // Laptop watches video A and pauses at 120s.
         let mut vid_a = video("aaaaaaaaaaa");
         vid_a.duration = Some(600.0);
         laptop.record_watch(vid_a.clone(), 100);
         laptop.set_position(&vid_a.id, 120.0, 600.0);
-        laptop.sync.position_at.insert(vid_a.id.clone(), 110);
+        Arc::make_mut(&mut laptop.sync)
+            .position_at
+            .insert(vid_a.id.clone(), 110);
 
         // Laptop adds Watch later and a device playlist.
         laptop.toggle_watch_later(video("wl000000001"));
-        laptop.sync.watch_later_at.insert("wl000000001".into(), 10);
+        Arc::make_mut(&mut laptop.sync)
+            .watch_later_at
+            .insert("wl000000001".into(), 10);
         let pl_id = laptop.create_playlist("Sync List").unwrap();
         laptop.add_to_playlist(&pl_id, video("pl000000001"));
-        laptop.sync.playlists_at.insert(pl_id.clone(), 10);
+        Arc::make_mut(&mut laptop.sync)
+            .playlists_at
+            .insert(pl_id.clone(), 10);
         laptop.hide_video("hidden00001".into());
-        laptop.sync.hidden_at.insert("hidden00001".into(), 10);
+        Arc::make_mut(&mut laptop.sync)
+            .hidden_at
+            .insert("hidden00001".into(), 10);
         laptop.block_channel(channel("UC_bad", "Bad"));
-        laptop.sync.blocked_at.insert("UC_bad".into(), 10);
+        Arc::make_mut(&mut laptop.sync)
+            .blocked_at
+            .insert("UC_bad".into(), 10);
 
         // First sync: desktop receives everything from laptop.
         let outcome = desktop.merge_sync(laptop.sync_snapshot(38452));
@@ -2501,18 +2812,25 @@ mod tests {
         // Desktop finishes video A, unsubscribes UC_drop, removes wl000000001,
         // renames playlist, and unblocks UC_bad at newer timestamps.
         desktop.mark_finished(&vid_a.id);
-        desktop.sync.position_at.insert(vid_a.id.clone(), 200);
+        Arc::make_mut(&mut desktop.sync)
+            .position_at
+            .insert(vid_a.id.clone(), 200);
         desktop.toggle_subscription(ch2);
-        desktop.sync.unsubscribed_at.insert("UC_drop".into(), 200);
+        Arc::make_mut(&mut desktop.sync)
+            .unsubscribed_at
+            .insert("UC_drop".into(), 200);
         desktop.toggle_watch_later(video("wl000000001"));
-        desktop
-            .sync
+        Arc::make_mut(&mut desktop.sync)
             .removed_watch_later
             .insert("wl000000001".into(), 200);
         desktop.rename_playlist(&pl_id, "Renamed Sync List");
-        desktop.sync.playlists_at.insert(pl_id.clone(), 200);
+        Arc::make_mut(&mut desktop.sync)
+            .playlists_at
+            .insert(pl_id.clone(), 200);
         desktop.unblock_channel("UC_bad");
-        desktop.sync.unblocked_at.insert("UC_bad".into(), 200);
+        Arc::make_mut(&mut desktop.sync)
+            .unblocked_at
+            .insert("UC_bad".into(), 200);
 
         // Laptop merges desktop's updates.
         let back = laptop.merge_sync(desktop.sync_snapshot(38452));
@@ -2568,7 +2886,9 @@ mod tests {
         assert_eq!(library.sync.position_at.len(), HISTORY_LIMIT);
 
         // Clean old files that already contain orphaned resume metadata.
-        library.sync.position_at.insert(evicted.into(), 100);
+        Arc::make_mut(&mut library.sync)
+            .position_at
+            .insert(evicted.into(), 100);
         let round_trip: Library =
             serde_json::from_str(&serde_json::to_string(&library).unwrap()).unwrap();
         assert!(!round_trip.sync.position_at.contains_key(evicted));
@@ -2584,7 +2904,9 @@ mod tests {
 
         // Remove one video on B at 200.
         b.remove_history("aaaaaaaaaaa");
-        b.sync.removed_history.insert("aaaaaaaaaaa".into(), 200);
+        Arc::make_mut(&mut b.sync)
+            .removed_history
+            .insert("aaaaaaaaaaa".into(), 200);
         a.merge_sync(b.sync_snapshot(38452));
         assert!(!a.watched("aaaaaaaaaaa"));
         assert!(a.watched("bbbbbbbbbbb"));
@@ -2597,7 +2919,7 @@ mod tests {
         // Clearing history on A at 400 clears entries <= 400 on B, while keeping newer watch at 500.
         b.record_watch(video("ccccccccccc"), 500);
         a.clear_history();
-        a.sync.history_cleared_at = Some(400);
+        Arc::make_mut(&mut a.sync).history_cleared_at = Some(400);
         b.merge_sync(a.sync_snapshot(38452));
         assert!(!b.watched("aaaaaaaaaaa"));
         assert!(!b.watched("bbbbbbbbbbb"));
@@ -2605,7 +2927,7 @@ mod tests {
 
         // Commutativity check in reverse order.
         a.merge_sync(b.sync_snapshot(38452));
-        assert_eq!(a.history.len(), 1);
-        assert_eq!(a.history[0].video.id, "ccccccccccc");
+        assert_eq!(a.history().len(), 1);
+        assert_eq!(a.history()[0].video.id, "ccccccccccc");
     }
 }
