@@ -94,17 +94,35 @@ impl CacheIndex {
     }
 
     fn evict_to(&mut self, keep: usize, budget: u64) {
+        self.evict_with(keep, budget, |path| std::fs::remove_file(path));
+    }
+
+    /// Deletes the oldest files until the index fits. A file is forgotten
+    /// only once it is gone from disk: one that could not be deleted keeps
+    /// counting toward the limits and is tried again on the next pass.
+    fn evict_with(
+        &mut self,
+        keep: usize,
+        budget: u64,
+        mut remove: impl FnMut(&Path) -> std::io::Result<()>,
+    ) {
+        let mut undeleted = Vec::new();
         while self.entries.len() > keep || self.total_bytes > budget {
-            let Some((modified, seq, path)) = self.order.pop_first() else {
+            let Some(key) = self.order.pop_first() else {
                 break;
             };
-            if let Some(meta) = self.entries.remove(&path) {
-                self.total_bytes = self.total_bytes.saturating_sub(meta.bytes);
-            } else {
-                let _ = (modified, seq);
+            match remove(&key.2) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    undeleted.push(key);
+                }
+                _ => {
+                    if let Some(meta) = self.entries.remove(&key.2) {
+                        self.total_bytes = self.total_bytes.saturating_sub(meta.bytes);
+                    }
+                }
             }
-            let _ = std::fs::remove_file(&path);
         }
+        self.order.extend(undeleted);
     }
 }
 
@@ -818,5 +836,56 @@ mod tests {
         assert_eq!(index.total_bytes, 60);
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cache_index_keeps_counting_a_file_it_could_not_delete_and_retries_it() {
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let p1 = PathBuf::from("0000000000000001");
+        let p2 = PathBuf::from("0000000000000002");
+        let p3 = PathBuf::from("0000000000000003");
+        let mut index = CacheIndex::default();
+        index.insert(p1.clone(), t0, 60);
+        index.insert(p2.clone(), t0 + Duration::from_secs(1), 60);
+        index.insert(p3.clone(), t0 + Duration::from_secs(2), 60);
+
+        // The oldest file is held open: it stays indexed and the next one
+        // goes instead, so the pass still ends within the limits it can reach.
+        let mut tried = Vec::new();
+        index.evict_with(2, 1_000, |path| {
+            tried.push(path.to_path_buf());
+            if path == p1 {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(tried, [p1.clone(), p2.clone()]);
+        assert!(index.entries.contains_key(&p1) && index.entries.contains_key(&p3));
+        assert!(!index.entries.contains_key(&p2));
+        assert_eq!(index.total_bytes, 120);
+        assert_eq!(index.order.len(), 2);
+
+        // Every deletion fails: the pass stops instead of looping, and the
+        // files are all still counted.
+        index.evict_with(0, 0, |_| Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(index.entries.len(), 2);
+        assert_eq!(index.total_bytes, 120);
+
+        // The lock is released: the next pass deletes the oldest first.
+        let mut tried = Vec::new();
+        index.evict_with(1, 1_000, |path| {
+            tried.push(path.to_path_buf());
+            Ok(())
+        });
+        assert_eq!(tried, std::slice::from_ref(&p1));
+        assert_eq!(index.entries.len(), 1);
+        assert!(index.entries.contains_key(&p3));
+        assert_eq!(index.total_bytes, 60);
+
+        // A file someone else already removed is simply forgotten.
+        index.evict_with(0, 0, |_| Err(std::io::ErrorKind::NotFound.into()));
+        assert!(index.entries.is_empty() && index.order.is_empty());
+        assert_eq!(index.total_bytes, 0);
     }
 }
