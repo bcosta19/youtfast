@@ -3034,7 +3034,7 @@ impl App {
                 let pending_apply_on_exit = match outcome {
                     InstallOutcome::Applied => false,
                     InstallOutcome::StagedForExit(pending) => {
-                        self.pending_update = Some(pending);
+                        self.pending_update = Some(*pending);
                         true
                     }
                 };

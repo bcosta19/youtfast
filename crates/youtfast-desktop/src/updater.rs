@@ -216,7 +216,9 @@ impl ReleaseInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InstallOutcome {
     Applied,
-    StagedForExit(PendingUpdate),
+    /// Boxed: its paths make it the largest of the backend's events
+    /// (`PathBuf` is wider on Windows), and it is rare.
+    StagedForExit(Box<PendingUpdate>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

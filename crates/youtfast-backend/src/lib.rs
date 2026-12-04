@@ -3156,6 +3156,8 @@ mod tests {
 
     #[test]
     fn protocol_enums_stay_compact() {
+        // The same bounds hold on Windows, where `PathBuf` is 8 bytes wider:
+        // box a variant that carries paths rather than raise them.
         let req = std::mem::size_of::<Request>();
         let pay = std::mem::size_of::<Payload>();
         let cmd = std::mem::size_of::<Command>();
