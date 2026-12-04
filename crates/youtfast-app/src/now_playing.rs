@@ -111,9 +111,10 @@ impl MediaControls {
     /// Tells the desktop what is playing now.
     pub fn update(&mut self, state: &State, status: Option<&Status>) {
         // Building the state allocates its strings: while the inputs are
-        // the same, only the position moves (when actively playing), which the
-        // controls take at most twice a second. When idle or paused, nothing
-        // changes on its own, so repeated frames skip updating altogether.
+        // the same, the position and the queue can still change, which the
+        // controls take at most twice a second. With nothing on screen, or
+        // mpv idle, the state is empty whatever else changes, so repeated
+        // frames skip updating altogether.
         let now = Instant::now();
         if let Some((inputs, at)) = &self.sent
             && !should_publish(inputs, *at, now, state, status)
@@ -161,7 +162,8 @@ fn effect(command: &np::Command, state: &State) -> Option<Effect> {
     Some(Effect::action(action))
 }
 
-/// What the controls show, from the video being watched and mpv's status.
+/// Whether the controls need a new state: the inputs changed, or the ones
+/// left out of them (the position, the queue) may have since the last one.
 fn should_publish(
     prev: &Inputs,
     sent_at: Instant,
@@ -172,8 +174,10 @@ fn should_publish(
     if !prev.same(state, status) {
         return true;
     }
-    let stationary = state.watching.is_none() || status.is_none_or(|s| s.idle || s.paused);
-    !stationary && now.duration_since(sent_at) >= REFRESH
+    // `media_state` is empty then, whatever the position or the queue. A
+    // paused video still moves with a seek, and the queue can change under it.
+    let empty = state.watching.is_none() || status.is_none_or(|s| s.idle);
+    !empty && now.duration_since(sent_at) >= REFRESH
 }
 
 /// What the controls show, from the video being watched and mpv's status.
@@ -406,25 +410,54 @@ mod tests {
     }
 
     #[test]
-    fn stationary_idle_or_paused_inputs_skip_periodic_mpris_refresh() {
-        let state = watching();
+    fn only_an_empty_state_skips_the_periodic_mpris_refresh() {
+        let mut state = watching();
+        state.up_next.pop();
         let mut paused = playing();
         paused.paused = true;
         let now = Instant::now();
         let past = now - Duration::from_secs(60);
 
+        // Paused with nothing next, then a video is queued and the paused
+        // video is sought: neither is in the inputs, so they reach the
+        // controls on the next refresh, not before.
         let paused_inputs = Inputs::of(&state, Some(&paused));
+        assert!(!media_state(&state, Some(&paused)).controls.next);
+        state.up_next.push(Video::from_id("bbbbbbbbbbb".into()));
+        paused.position = 30.0;
+        assert!(paused_inputs.same(&state, Some(&paused)));
         assert!(!should_publish(
+            &paused_inputs,
+            now,
+            now,
+            &state,
+            Some(&paused)
+        ));
+        assert!(should_publish(
             &paused_inputs,
             past,
             now,
             &state,
             Some(&paused)
         ));
+        let shown = media_state(&state, Some(&paused));
+        assert!(shown.controls.next);
+        assert_eq!(shown.position, Duration::from_secs(30));
 
-        let idle_inputs = Inputs::of(&State::default(), None);
+        let mut idle = playing();
+        idle.idle = true;
+        let idle_inputs = Inputs::of(&state, Some(&idle));
         assert!(!should_publish(
             &idle_inputs,
+            past,
+            now,
+            &state,
+            Some(&idle)
+        ));
+
+        let nothing_inputs = Inputs::of(&State::default(), None);
+        assert!(!should_publish(
+            &nothing_inputs,
             past,
             now,
             &State::default(),
