@@ -79,7 +79,7 @@ fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" 
 fastframe-emoji = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
 # Reads the bundled faces' character maps and metrics in tests. The parser
 # epaint 0.36 already uses, at its version.
-skrifa = "0.44"
+skrifa = "0.48"
 # How the desktop renders text (hinting, coverage), applied to egui's.
 fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
 # Bundled translations, compiled from gettext catalogs; no runtime files.
