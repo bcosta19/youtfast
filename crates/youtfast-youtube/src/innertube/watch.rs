@@ -37,6 +37,11 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
     let mut fallback_comment_token: Option<String> = None;
 
     collect(page, &mut |value| {
+        // Every key below is read from an object: the page's strings,
+        // numbers and arrays need no lookup at all.
+        if !value.is_object() {
+            return;
+        }
         if primary.is_none()
             && let Some(p) = value.get("videoPrimaryInfoRenderer")
         {
@@ -47,12 +52,14 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
         {
             secondary = Some(s);
         }
-        if fallback_like_count.is_none() {
-            fallback_like_count = value
-                .pointer("/likeCountEntity/likeCountIfIndifferent/content")
-                .or_else(|| {
-                    value.pointer("/likeCountEntity/expandedLikeCountIfIndifferent/content")
-                })
+        // Runs for every object of the page: one lookup for the objects
+        // without the entity rather than two full paths.
+        if fallback_like_count.is_none()
+            && let Some(entity) = value.get("likeCountEntity")
+        {
+            fallback_like_count = entity
+                .pointer("/likeCountIfIndifferent/content")
+                .or_else(|| entity.pointer("/expandedLikeCountIfIndifferent/content"))
                 .and_then(Value::as_str)
                 .and_then(parse_count);
         }
