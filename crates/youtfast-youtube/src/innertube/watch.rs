@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{Value, json};
 
 use super::client::{Client, Error};
-use super::edit::{collect, find, text};
+use super::edit::{Lookup as _, collect, find, text};
 use super::items::{
     at_least_value, collect_videos_and_ctoken, extract_ctoken, members_only_badges, parse_count,
     parse_length, spans_from_value, widest,
@@ -58,8 +58,8 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
             && let Some(entity) = value.get("likeCountEntity")
         {
             fallback_like_count = entity
-                .pointer("/likeCountIfIndifferent/content")
-                .or_else(|| entity.pointer("/expandedLikeCountIfIndifferent/content"))
+                .at("/likeCountIfIndifferent/content")
+                .or_else(|| entity.at("/expandedLikeCountIfIndifferent/content"))
                 .and_then(Value::as_str)
                 .and_then(parse_count);
         }
@@ -76,7 +76,7 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
             && let Some(name) = text(macro_item.get("title"))
         {
             let seconds = macro_item
-                .pointer("/onTap/watchEndpoint/startTimeSeconds")
+                .at("/onTap/watchEndpoint/startTimeSeconds")
                 .and_then(Value::as_u64)
                 .map(|s| s as u32)
                 .or_else(|| {
@@ -116,7 +116,7 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
         }
     });
 
-    let owner = secondary.and_then(|s| s.pointer("/owner/videoOwnerRenderer"));
+    let owner = secondary.and_then(|s| s.at("/owner/videoOwnerRenderer"));
 
     let title = primary
         .and_then(|p| text(p.get("title")))
@@ -124,19 +124,19 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
 
     let channel_id = owner
         .and_then(|o| {
-            o.pointer("/navigationEndpoint/browseEndpoint/browseId")
-                .or_else(|| o.pointer("/title/runs/0/navigationEndpoint/browseEndpoint/browseId"))
+            o.at("/navigationEndpoint/browseEndpoint/browseId")
+                .or_else(|| o.at("/title/runs/0/navigationEndpoint/browseEndpoint/browseId"))
                 .and_then(Value::as_str)
         })
         .unwrap_or_default()
         .to_owned();
     let channel_name = owner.and_then(|o| text(o.get("title"))).unwrap_or_default();
-    let channel_avatar = owner.and_then(|o| widest(o.pointer("/thumbnail/thumbnails")));
+    let channel_avatar = owner.and_then(|o| widest(o.at("/thumbnail/thumbnails")));
     let subscribers = owner
         .and_then(|o| text(o.get("subscriberCountText")))
         .and_then(|s| parse_count(&s));
 
-    let view_renderer = primary.and_then(|p| p.pointer("/viewCount/videoViewCountRenderer"));
+    let view_renderer = primary.and_then(|p| p.at("/viewCount/videoViewCountRenderer"));
     let views = view_renderer
         .and_then(|vr| text(vr.get("viewCount")).or_else(|| text(vr.get("shortViewCount"))))
         .and_then(|v| parse_count(&v))
@@ -167,7 +167,7 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
         .unwrap_or_default();
 
     let related_root = page
-        .pointer("/contents/twoColumnWatchNextResults/secondaryResults/secondaryResults")
+        .at("/contents/twoColumnWatchNextResults/secondaryResults/secondaryResults")
         .unwrap_or(&Value::Null);
     let (mut related, _) = collect_videos_and_ctoken(related_root);
     related.retain(|v| v.id != id);
@@ -176,7 +176,7 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
     let comments_token = panel_token.or(fallback_comment_token);
     let comment_count = panel_count.or(fallback_comment_count);
     let visitor_data = page
-        .pointer("/responseContext/visitorData")
+        .at("/responseContext/visitorData")
         .and_then(Value::as_str)
         .map(str::to_owned);
 
@@ -209,7 +209,7 @@ fn extract_primary_like_count(primary: Option<&Value>) -> Option<u64> {
     find(primary, &|v| {
         let btn = v.get("likeButtonViewModel")?.get("likeButtonViewModel")?;
         let title = btn
-            .pointer(
+            .at(
                 "/toggleButtonViewModel/toggleButtonViewModel/defaultButtonViewModel/buttonViewModel/title",
             )
             .and_then(Value::as_str)?;
@@ -266,8 +266,7 @@ fn extract_panel_comments_entry(page: &Value) -> (Option<String>, Option<u64>) {
             if id.contains("comment") {
                 if count.is_none() {
                     count = text(
-                        renderer
-                            .pointer("/header/engagementPanelTitleHeaderRenderer/contextualInfo"),
+                        renderer.at("/header/engagementPanelTitleHeaderRenderer/contextualInfo"),
                     )
                     .and_then(|s| parse_count(&s));
                 }
@@ -325,8 +324,8 @@ pub fn parse_comments_page(page: &Value, watching_id: &str) -> (Vec<CommentRow>,
     let mut action_lists = Vec::new();
     collect(page, &mut |value| {
         if let Some(items) = value
-            .pointer("/reloadContinuationItemsCommand/continuationItems")
-            .or_else(|| value.pointer("/appendContinuationItemsAction/continuationItems"))
+            .at("/reloadContinuationItemsCommand/continuationItems")
+            .or_else(|| value.at("/appendContinuationItemsAction/continuationItems"))
             .and_then(Value::as_array)
         {
             action_lists.push(items);
@@ -366,29 +365,26 @@ struct CommentEntities<'a> {
 fn collect_comment_entities(page: &Value) -> CommentEntities<'_> {
     let mut out = CommentEntities::default();
     let Some(mutations) = page
-        .pointer("/frameworkUpdates/entityBatchUpdate/mutations")
+        .at("/frameworkUpdates/entityBatchUpdate/mutations")
         .and_then(Value::as_array)
     else {
         return out;
     };
     for m in mutations {
-        if let Some(payload) = m.pointer("/payload/commentEntityPayload") {
-            if let Some(id) = payload
-                .pointer("/properties/commentId")
-                .and_then(Value::as_str)
-            {
+        if let Some(payload) = m.at("/payload/commentEntityPayload") {
+            if let Some(id) = payload.at("/properties/commentId").and_then(Value::as_str) {
                 out.comments.insert(id, payload);
             }
             if let Some(key) = m.get("entityKey").and_then(Value::as_str) {
                 out.comments.insert(key, payload);
             }
         }
-        if let Some(state) = m.pointer("/payload/engagementToolbarStateEntityPayload")
+        if let Some(state) = m.at("/payload/engagementToolbarStateEntityPayload")
             && let Some(key) = m.get("entityKey").and_then(Value::as_str)
         {
             out.toolbar_states.insert(key, state);
         }
-        if let Some(surface) = m.pointer("/payload/commentSurfaceEntityPayload")
+        if let Some(surface) = m.at("/payload/commentSurfaceEntityPayload")
             && let Some(key) = m.get("entityKey").and_then(Value::as_str)
         {
             out.surfaces.insert(key, surface);
@@ -404,12 +400,12 @@ fn parse_comment_thread(
 ) -> Option<CommentRow> {
     let replies_token = thread.get("replies").and_then(|r| find(r, &extract_ctoken));
     let mut row = if let Some(vm) = thread
-        .pointer("/commentViewModel/commentViewModel")
+        .at("/commentViewModel/commentViewModel")
         .or_else(|| thread.get("commentViewModel"))
     {
         parse_modern_comment(vm, replies_token, entities, watching_id)?
     } else {
-        let legacy = thread.pointer("/comment/commentRenderer")?;
+        let legacy = thread.at("/comment/commentRenderer")?;
         parse_legacy_comment(legacy, replies_token, watching_id)?
     };
     row.pinned |= thread.get("renderingPriority").and_then(Value::as_str)
@@ -447,7 +443,7 @@ fn parse_modern_comment(
         .and_then(Value::as_str)
         .map(str::to_owned);
     let author_avatar = author_obj.and_then(|a| {
-        at_least_value(a.pointer("/avatar/image/sources"), COMMENT_AVATAR).or_else(|| {
+        at_least_value(a.at("/avatar/image/sources"), COMMENT_AVATAR).or_else(|| {
             a.get("avatarThumbnailUrl")
                 .and_then(Value::as_str)
                 .map(super::items::absolute)
@@ -462,35 +458,33 @@ fn parse_modern_comment(
         .get("commentSurfaceKey")
         .and_then(Value::as_str)
         .and_then(|key| entities.surfaces.get(key));
-    let mut text_spans = spans_from_value(payload.pointer("/properties/content"), watching_id);
+    let mut text_spans = spans_from_value(payload.at("/properties/content"), watching_id);
     if text_spans.is_empty() {
         text_spans = spans_from_value(
             surface.and_then(|surface| {
-                surface.pointer(
-                    "/voiceReplyContainerViewModel/voiceReplyContainerViewModel/transcriptText",
-                )
+                surface
+                    .at("/voiceReplyContainerViewModel/voiceReplyContainerViewModel/transcriptText")
             }),
             watching_id,
         );
     }
     let published = payload
-        .pointer("/properties/publishedTime")
+        .at("/properties/publishedTime")
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
 
     let image = at_least_value(
         surface.and_then(|surface| {
-            surface
-                .pointer("/imageAttachmentViewModel/commentImageAttachmentViewModel/image/sources")
+            surface.at("/imageAttachmentViewModel/commentImageAttachmentViewModel/image/sources")
         }),
         320,
     )
     .or_else(|| {
         at_least_value(
             payload
-                .pointer("/properties/imageAttachment/image/sources")
-                .or_else(|| vm.pointer("/imageAttachment/image/sources")),
+                .at("/properties/imageAttachment/image/sources")
+                .or_else(|| vm.at("/imageAttachment/image/sources")),
             320,
         )
     });
@@ -515,8 +509,8 @@ fn parse_modern_comment(
         .unwrap_or(0) as u32;
 
     let toolbar_state_key = payload
-        .pointer("/Properties/toolbarStateKey")
-        .or_else(|| payload.pointer("/properties/toolbarStateKey"))
+        .at("/Properties/toolbarStateKey")
+        .or_else(|| payload.at("/properties/toolbarStateKey"))
         .or_else(|| vm.get("toolbarStateKey"))
         .and_then(Value::as_str);
     let hearted = toolbar_state_key
@@ -560,19 +554,19 @@ pub fn parse_legacy_comment(
         .to_owned();
     let author = text(renderer.get("authorText")).or_else(|| {
         renderer
-            .pointer("/author/name")
+            .at("/author/name")
             .and_then(Value::as_str)
             .map(str::to_owned)
     });
     let author_id = renderer
-        .pointer("/authorEndpoint/browseEndpoint/browseId")
-        .or_else(|| renderer.pointer("/author/id"))
+        .at("/authorEndpoint/browseEndpoint/browseId")
+        .or_else(|| renderer.at("/author/id"))
         .and_then(Value::as_str)
         .map(str::to_owned);
     let author_avatar = at_least_value(
         renderer
-            .pointer("/authorThumbnail/thumbnails")
-            .or_else(|| renderer.pointer("/author/avatar")),
+            .at("/authorThumbnail/thumbnails")
+            .or_else(|| renderer.at("/author/avatar")),
         COMMENT_AVATAR,
     );
     let text_spans = if let Some(content) = renderer.get("contentText") {
@@ -586,7 +580,7 @@ pub fn parse_legacy_comment(
     };
     let image = at_least_value(
         renderer
-            .pointer("/backstageAttachment/backstageImageRenderer/image/thumbnails")
+            .at("/backstageAttachment/backstageImageRenderer/image/thumbnails")
             .or_else(|| renderer.get("image")),
         320,
     );
@@ -609,7 +603,7 @@ pub fn parse_legacy_comment(
         .unwrap_or(0) as u32;
     let replies_token = replies_token.or_else(|| {
         renderer
-            .pointer("/replies/ctoken")
+            .at("/replies/ctoken")
             .and_then(Value::as_str)
             .map(str::to_owned)
     });
@@ -624,7 +618,7 @@ pub fn parse_legacy_comment(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let hearted = renderer
-        .pointer("/actionButtons/commentActionButtonsRenderer/creatorHeart")
+        .at("/actionButtons/commentActionButtonsRenderer/creatorHeart")
         .is_some()
         || renderer
             .get("hearted")
@@ -718,8 +712,8 @@ pub async fn player_extras(
 ) -> Result<(Vec<StoryboardSpec>, Vec<CaptionTrack>), Error> {
     let player = rp.post_player_unauthenticated(id).await?;
     let storyboards = player
-        .pointer("/storyboards/playerStoryboardSpecRenderer/spec")
-        .or_else(|| player.pointer("/storyboards/playerLiveStoryboardSpecRenderer/spec"))
+        .at("/storyboards/playerStoryboardSpecRenderer/spec")
+        .or_else(|| player.at("/storyboards/playerLiveStoryboardSpecRenderer/spec"))
         .and_then(Value::as_str)
         .map(parse_storyboard_spec)
         .unwrap_or_default();
@@ -780,7 +774,7 @@ pub fn parse_storyboard_spec(spec: &str) -> Vec<StoryboardSpec> {
 
 fn parse_caption_tracks(player: &Value) -> Vec<CaptionTrack> {
     let Some(tracks) = player
-        .pointer("/captions/playerCaptionsTracklistRenderer/captionTracks")
+        .at("/captions/playerCaptionsTracklistRenderer/captionTracks")
         .and_then(Value::as_array)
     else {
         return Vec::new();

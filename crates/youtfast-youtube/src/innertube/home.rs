@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::More;
 use super::client::{Client, ContinuationEndpoint};
-use super::edit::{collect, post, text};
+use super::edit::{Lookup as _, collect, post, text};
 use super::items::members_only_badges;
 use youtfast_core::model::Video;
 
@@ -20,7 +20,7 @@ pub async fn recommended(rp: &Client) -> Result<(Vec<Video>, Option<More>), Stri
         ctoken,
         endpoint: ContinuationEndpoint::Browse,
         visitor_data: page
-            .pointer("/responseContext/visitorData")
+            .at("/responseContext/visitorData")
             .and_then(Value::as_str)
             .map(str::to_owned),
         authenticated: true,
@@ -43,9 +43,7 @@ fn read(page: &Value) -> (Vec<Video>, Option<String>) {
         } else {
             if ctoken.is_none()
                 && let Some(token) = value
-                    .pointer(
-                        "/continuationItemRenderer/continuationEndpoint/continuationCommand/token",
-                    )
+                    .at("/continuationItemRenderer/continuationEndpoint/continuationCommand/token")
                     .and_then(Value::as_str)
             {
                 ctoken = Some(token.to_owned());
@@ -73,14 +71,14 @@ pub(super) fn from_renderer(renderer: &Value) -> Option<Video> {
         .is_some_and(|badges| {
             badges.iter().any(|badge| {
                 badge
-                    .pointer("/metadataBadgeRenderer/style")
+                    .at("/metadataBadgeRenderer/style")
                     .and_then(Value::as_str)
                     == Some("BADGE_STYLE_TYPE_LIVE_NOW")
             })
         });
     let avatar = renderer
-        .pointer("/channelThumbnailSupportedRenderers/channelThumbnailWithLinkRenderer/thumbnail/thumbnails")
-        .or_else(|| renderer.pointer("/channelThumbnail/thumbnails"));
+        .at("/channelThumbnailSupportedRenderers/channelThumbnailWithLinkRenderer/thumbnail/thumbnails")
+        .or_else(|| renderer.at("/channelThumbnail/thumbnails"));
     Some(Video {
         id,
         title: text(renderer.get("title")).unwrap_or_default(),
@@ -88,7 +86,7 @@ pub(super) fn from_renderer(renderer: &Value) -> Option<Video> {
         channel: text(owner),
         channel_id: owner.and_then(|owner| {
             owner
-                .pointer("/runs/0/navigationEndpoint/browseEndpoint/browseId")
+                .at("/runs/0/navigationEndpoint/browseEndpoint/browseId")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         }),

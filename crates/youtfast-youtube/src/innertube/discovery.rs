@@ -6,6 +6,7 @@ use super::More;
 use super::client::{
     Client, ContinuationEndpoint, base64_urlencoded, proto_bytes, proto_varint, urlencoded,
 };
+use super::edit::Lookup as _;
 use super::items::{
     collect_channels_with_meta_and_ctoken, collect_playlists_and_ctoken, collect_videos_and_ctoken,
 };
@@ -114,7 +115,7 @@ pub async fn search_filtered_with_meta(
         .await
         .map_err(super::text)?;
     let visitor_data = page
-        .pointer("/responseContext/visitorData")
+        .at("/responseContext/visitorData")
         .and_then(Value::as_str)
         .map(str::to_owned);
     let make_more = |ctoken: Option<String>| {

@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use super::client::{Client, ContinuationEndpoint};
-use super::edit::{collect, post_as, text};
+use super::edit::{Lookup as _, collect, post_as, text};
 use super::home::{from_lockup, from_renderer};
 use super::{More, PlaylistDetails};
 use youtfast_core::model::Video;
@@ -38,38 +38,38 @@ pub async fn page_details(
 }
 
 fn metadata(page: &Value) -> PlaylistDetails {
-    let old = page.pointer("/header/playlistHeaderRenderer");
-    let modern = page.pointer("/header/pageHeaderRenderer/content/pageHeaderViewModel");
-    let metadata = page.pointer("/metadata/playlistMetadataRenderer");
+    let old = page.at("/header/playlistHeaderRenderer");
+    let modern = page.at("/header/pageHeaderRenderer/content/pageHeaderViewModel");
+    let metadata = page.at("/metadata/playlistMetadataRenderer");
     let mut details = PlaylistDetails {
         name: old.and_then(|header| text(header.get("title")))
-            .or_else(|| modern.and_then(|header| header.pointer("/title/dynamicTextViewModel/text/content").and_then(Value::as_str).map(str::to_owned)))
+            .or_else(|| modern.and_then(|header| header.at("/title/dynamicTextViewModel/text/content").and_then(Value::as_str).map(str::to_owned)))
             .or_else(|| metadata.and_then(|data| data.get("title")).and_then(Value::as_str).map(str::to_owned))
             .unwrap_or_default(),
         description: old.and_then(|header| text(header.get("descriptionText")))
-            .or_else(|| modern.and_then(|header| header.pointer("/description/descriptionPreviewViewModel/description/content").and_then(Value::as_str).map(str::to_owned)))
+            .or_else(|| modern.and_then(|header| header.at("/description/descriptionPreviewViewModel/description/content").and_then(Value::as_str).map(str::to_owned)))
             .or_else(|| metadata.and_then(|data| data.get("description")).and_then(Value::as_str).map(str::to_owned))
             .unwrap_or_default(),
         channel: old.and_then(|header| text(header.get("ownerText")))
-            .or_else(|| modern.and_then(|header| header.pointer("/metadata/contentMetadataViewModel/metadataRows/0/metadataParts/0/avatarStackViewModel/text/content").and_then(Value::as_str).map(str::to_owned))),
+            .or_else(|| modern.and_then(|header| header.at("/metadata/contentMetadataViewModel/metadataRows/0/metadataParts/0/avatarStackViewModel/text/content").and_then(Value::as_str).map(str::to_owned))),
         videos: old.and_then(|header| text(header.get("numVideosText")))
-            .or_else(|| modern.and_then(|header| header.pointer("/metadata/contentMetadataViewModel/metadataRows/1/metadataParts/1/text/content").and_then(Value::as_str).map(str::to_owned)))
+            .or_else(|| modern.and_then(|header| header.at("/metadata/contentMetadataViewModel/metadataRows/1/metadataParts/1/text/content").and_then(Value::as_str).map(str::to_owned)))
             .and_then(|count| video_count(&count)),
-        thumbnail: modern.and_then(|header| header.pointer("/heroImage/contentPreviewImageViewModel/image"))
-            .or_else(|| old.and_then(|header| header.pointer("/playlistHeaderBanner/heroPlaylistThumbnailRenderer/thumbnail")))
+        thumbnail: modern.and_then(|header| header.at("/heroImage/contentPreviewImageViewModel/image"))
+            .or_else(|| old.and_then(|header| header.at("/playlistHeaderBanner/heroPlaylistThumbnailRenderer/thumbnail")))
             .and_then(thumbnail),
     };
     // Sidebar information belongs to the playlist itself; do not traverse
     // arbitrary recommendations, whose images and text are unrelated.
     if let Some(sidebar) = page
-        .pointer("/sidebar/playlistSidebarRenderer/items")
+        .at("/sidebar/playlistSidebarRenderer/items")
         .and_then(Value::as_array)
     {
         for item in sidebar {
             if let Some(info) = item.get("playlistSidebarPrimaryInfoRenderer") {
                 if details.thumbnail.is_none() {
                     details.thumbnail = info
-                        .pointer("/thumbnailRenderer/playlistVideoThumbnailRenderer/thumbnail")
+                        .at("/thumbnailRenderer/playlistVideoThumbnailRenderer/thumbnail")
                         .and_then(thumbnail);
                 }
                 if details.description.is_empty() {
@@ -148,9 +148,9 @@ fn read(page: &Value) -> (Vec<Video>, Option<String>) {
     let mut ctoken = None;
     collect(page, &mut |value| {
         let items = value
-            .pointer("/itemSectionRenderer/contents")
-            .or_else(|| value.pointer("/appendContinuationItemsAction/continuationItems"))
-            .or_else(|| value.pointer("/playlistVideoListRenderer/contents"))
+            .at("/itemSectionRenderer/contents")
+            .or_else(|| value.at("/appendContinuationItemsAction/continuationItems"))
+            .or_else(|| value.at("/playlistVideoListRenderer/contents"))
             .and_then(Value::as_array);
         for item in items.into_iter().flatten() {
             let video = if let Some(lockup) = item.get("lockupViewModel") {
@@ -160,11 +160,11 @@ fn read(page: &Value) -> (Vec<Video>, Option<String>) {
             } else {
                 if ctoken.is_none() {
                     ctoken = item
-                        .pointer(
+                        .at(
                             "/continuationItemViewModel/continuationCommand/innertubeCommand/continuationCommand/token",
                         )
                         .or_else(|| {
-                            item.pointer(
+                            item.at(
                                 "/continuationItemRenderer/continuationEndpoint/continuationCommand/token",
                             )
                         })
@@ -182,7 +182,7 @@ fn read(page: &Value) -> (Vec<Video>, Option<String>) {
         // The section and its continuation sit side by side in the list.
         if ctoken.is_none()
             && let Some(token) = value
-                .pointer(
+                .at(
                     "/continuationItemViewModel/continuationCommand/innertubeCommand/continuationCommand/token",
                 )
                 .and_then(Value::as_str)

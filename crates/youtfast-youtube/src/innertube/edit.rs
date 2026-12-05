@@ -170,9 +170,69 @@ pub(super) fn collect_listed<'a>(value: &'a Value, visit: &mut impl FnMut(&'a Va
     walk(value, false, visit);
 }
 
+/// [`Value::pointer`] without its allocations: `pointer` copies every token
+/// of the path into two new `String`s to unescape `~0` and `~1`, and the
+/// readers look paths up on every value of a page. Paths here are literals
+/// with no escapes, so their tokens are the keys as written.
+pub(super) trait Lookup {
+    fn at(&self, path: &str) -> Option<&Value>;
+}
+
+impl Lookup for Value {
+    fn at(&self, path: &str) -> Option<&Value> {
+        debug_assert!(!path.contains('~'), "escaped JSON pointer {path:?}");
+        if path.is_empty() {
+            return Some(self);
+        }
+        path.strip_prefix('/')?
+            .split('/')
+            .try_fold(self, |target, token| match target {
+                Value::Object(map) => map.get(token),
+                Value::Array(items) => array_index(token).and_then(|i| items.get(i)),
+                _ => None,
+            })
+    }
+}
+
+/// An array index as a JSON pointer writes it: no sign, no leading zero.
+fn array_index(token: &str) -> Option<usize> {
+    if token.starts_with('+') || (token.starts_with('0') && token.len() != 1) {
+        return None;
+    }
+    token.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paths_resolve_exactly_as_json_pointers_do() {
+        let value = json!({
+            "a": { "b": [ { "c": "first" }, { "c": "second" } ] },
+            "": { "": "empty keys" },
+            "n": 1
+        });
+        for path in [
+            "",
+            "/",
+            "//",
+            "/a",
+            "/a/b/0/c",
+            "/a/b/1/c",
+            "/a/b/2/c",
+            "/a/b/01/c",
+            "/a/b/+1/c",
+            "/a/b/-1/c",
+            "/a/b/c",
+            "/a/x",
+            "/n/0",
+            "/n/x",
+            "a/b",
+        ] {
+            assert_eq!(value.at(path), value.pointer(path), "{path:?}");
+        }
+    }
 
     #[test]
     fn the_rating_is_read_from_the_like_entity() {

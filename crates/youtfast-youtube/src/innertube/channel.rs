@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::More;
 use super::client::{Client, ContinuationEndpoint, base64_urlencoded, proto_bytes, proto_varint};
 use super::discovery::ChannelOrder;
-use super::edit::{collect, find, text};
+use super::edit::{Lookup as _, collect, find, text};
 use super::items::{collect_playlists_and_ctoken, collect_videos_and_ctoken, parse_count, widest};
 use youtfast_core::model::{ChannelAbout, ChannelHeader, ChannelTab, PlaylistSummary, Video};
 
@@ -122,7 +122,7 @@ pub fn channel_header_counts(metadata: &Value) -> (Option<u64>, Option<u64>) {
             if let Some(parts) = row.get("metadataParts").and_then(Value::as_array) {
                 for part in parts {
                     let Some(content) = part
-                        .pointer("/text/content")
+                        .at("/text/content")
                         .or_else(|| part.get("simpleText"))
                         .and_then(Value::as_str)
                     else {
@@ -147,9 +147,9 @@ pub fn channel_header_counts(metadata: &Value) -> (Option<u64>, Option<u64>) {
 
 /// Extracts `ChannelHeader` from a channel `browse` response.
 pub fn parse_channel_header(page: &Value, fallback_id: &str) -> ChannelHeader {
-    let modern = page.pointer("/header/pageHeaderRenderer/content/pageHeaderViewModel");
-    let c4 = page.pointer("/header/c4TabbedHeaderRenderer");
-    let meta = page.pointer("/metadata/channelMetadataRenderer");
+    let modern = page.at("/header/pageHeaderRenderer/content/pageHeaderViewModel");
+    let c4 = page.at("/header/c4TabbedHeaderRenderer");
+    let meta = page.at("/metadata/channelMetadataRenderer");
 
     let id = meta
         .and_then(|m| m.get("externalId"))
@@ -160,12 +160,12 @@ pub fn parse_channel_header(page: &Value, fallback_id: &str) -> ChannelHeader {
 
     let name = modern
         .and_then(|m| {
-            m.pointer("/title/dynamicTextViewModel/text/content")
+            m.at("/title/dynamicTextViewModel/text/content")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         })
         .or_else(|| {
-            page.pointer("/header/pageHeaderRenderer/pageTitle")
+            page.at("/header/pageHeaderRenderer/pageTitle")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         })
@@ -181,7 +181,7 @@ pub fn parse_channel_header(page: &Value, fallback_id: &str) -> ChannelHeader {
         })
         .unwrap_or_default();
 
-    let metadata_vm = modern.and_then(|m| m.pointer("/metadata/contentMetadataViewModel"));
+    let metadata_vm = modern.and_then(|m| m.at("/metadata/contentMetadataViewModel"));
     let (mut subscribers, mut videos) = metadata_vm
         .map(channel_header_counts)
         .unwrap_or((None, None));
@@ -198,7 +198,7 @@ pub fn parse_channel_header(page: &Value, fallback_id: &str) -> ChannelHeader {
 
     let handle = metadata_vm
         .and_then(|m| {
-            m.pointer("/metadataRows/0/metadataParts/0/text/content")
+            m.at("/metadataRows/0/metadataParts/0/text/content")
                 .and_then(Value::as_str)
                 .filter(|s| s.starts_with('@'))
                 .map(str::to_owned)
@@ -218,17 +218,17 @@ pub fn parse_channel_header(page: &Value, fallback_id: &str) -> ChannelHeader {
     let avatar = widest(
         modern
             .and_then(|m| {
-                m.pointer("/image/decoratedAvatarViewModel/avatar/avatarViewModel/image/sources")
-                    .or_else(|| m.pointer("/image/contentPreviewImageViewModel/image/sources"))
+                m.at("/image/decoratedAvatarViewModel/avatar/avatarViewModel/image/sources")
+                    .or_else(|| m.at("/image/contentPreviewImageViewModel/image/sources"))
             })
-            .or_else(|| c4.and_then(|c| c.pointer("/avatar/thumbnails")))
-            .or_else(|| meta.and_then(|m| m.pointer("/avatar/thumbnails"))),
+            .or_else(|| c4.and_then(|c| c.at("/avatar/thumbnails")))
+            .or_else(|| meta.and_then(|m| m.at("/avatar/thumbnails"))),
     );
 
     let banner = widest(
         modern
-            .and_then(|m| m.pointer("/banner/imageBannerViewModel/image/sources"))
-            .or_else(|| c4.and_then(|c| c.pointer("/banner/thumbnails"))),
+            .and_then(|m| m.at("/banner/imageBannerViewModel/image/sources"))
+            .or_else(|| c4.and_then(|c| c.at("/banner/thumbnails"))),
     );
 
     let (has_shorts, has_live) = detect_channel_tabs(page);
@@ -250,7 +250,7 @@ fn detect_channel_tabs(page: &Value) -> (bool, bool) {
     let mut has_shorts = false;
     let mut has_live = false;
     if let Some(tabs) = page
-        .pointer("/contents/twoColumnBrowseResultsRenderer/tabs")
+        .at("/contents/twoColumnBrowseResultsRenderer/tabs")
         .and_then(Value::as_array)
     {
         for tab in tabs {
@@ -266,7 +266,7 @@ fn detect_channel_tabs(page: &Value) -> (bool, bool) {
                 .unwrap_or_default()
                 .to_ascii_lowercase();
             let params = renderer
-                .pointer("/endpoint/browseEndpoint/params")
+                .at("/endpoint/browseEndpoint/params")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             if title == "shorts" || params == TAB_SHORTS_PARAMS {
@@ -295,7 +295,7 @@ pub async fn resolve_channel_id<'a>(rp: &Client, id: &'a str) -> Result<Cow<'a, 
         .await
         .map_err(super::text)?;
     let resolved = resp
-        .pointer("/endpoint/browseEndpoint/browseId")
+        .at("/endpoint/browseEndpoint/browseId")
         .and_then(Value::as_str)
         .filter(|b| b.starts_with("UC"))
         .ok_or_else(|| "Could not complete the YouTube request. Retry.".to_owned())?;
@@ -342,7 +342,7 @@ pub async fn channel_tab(
         .map_err(super::text)?;
     let header = parse_channel_header(&page, id);
     let visitor_data = page
-        .pointer("/responseContext/visitorData")
+        .at("/responseContext/visitorData")
         .and_then(Value::as_str)
         .map(str::to_owned);
 
@@ -393,9 +393,9 @@ fn find_sort_chip_token(page: &Value, order: ChannelOrder) -> Option<String> {
     let mut chips = Vec::new();
     collect(page, &mut |value| {
         if let Some(token) = value
-            .pointer("/chipViewModel/tapCommand/innertubeCommand/continuationCommand/token")
+            .at("/chipViewModel/tapCommand/innertubeCommand/continuationCommand/token")
             .or_else(|| {
-                value.pointer("/chipCloudChipRenderer/navigationEndpoint/continuationCommand/token")
+                value.at("/chipCloudChipRenderer/navigationEndpoint/continuationCommand/token")
             })
             .and_then(Value::as_str)
         {
@@ -433,7 +433,7 @@ pub async fn channel_playlists_page(
         .map_err(super::text)?;
     let header = parse_channel_header(&page, id);
     let visitor_data = page
-        .pointer("/responseContext/visitorData")
+        .at("/responseContext/visitorData")
         .and_then(Value::as_str)
         .map(str::to_owned);
     let (playlists, ctoken) = collect_playlists_and_ctoken(&page);
@@ -472,18 +472,18 @@ pub async fn channel_about(
 
 fn parse_channel_about(page: &Value, header: &ChannelHeader) -> ChannelAbout {
     let vm = find(page, &|v| v.get("aboutChannelViewModel"));
-    let meta = page.pointer("/metadata/channelMetadataRenderer");
+    let meta = page.at("/metadata/channelMetadataRenderer");
 
     let description = vm
-        .and_then(|v| v.pointer("/description/content").and_then(Value::as_str))
+        .and_then(|v| v.at("/description/content").and_then(Value::as_str))
         .or_else(|| meta.and_then(|m| m.get("description").and_then(Value::as_str)))
         .unwrap_or_default()
         .to_owned();
 
     let url = vm
         .and_then(|v| {
-            v.pointer("/displayCanonicalChannelUrl/content")
-                .or_else(|| v.pointer("/canonicalChannelUrl/content"))
+            v.at("/displayCanonicalChannelUrl/content")
+                .or_else(|| v.at("/canonicalChannelUrl/content"))
                 .and_then(Value::as_str)
         })
         .or_else(|| meta.and_then(|m| m.get("channelUrl").and_then(Value::as_str)))
@@ -497,30 +497,27 @@ fn parse_channel_about(page: &Value, header: &ChannelHeader) -> ChannelAbout {
         .unwrap_or_default();
 
     let views = vm
-        .and_then(|v| v.pointer("/viewCountText/content").and_then(Value::as_str))
+        .and_then(|v| v.at("/viewCountText/content").and_then(Value::as_str))
         .and_then(parse_count);
 
     let subscribers = vm
-        .and_then(|v| {
-            v.pointer("/subscriberCountText/content")
-                .and_then(Value::as_str)
-        })
+        .and_then(|v| v.at("/subscriberCountText/content").and_then(Value::as_str))
         .and_then(parse_count)
         .or(header.subscribers);
 
     let videos = vm
-        .and_then(|v| v.pointer("/videoCountText/content").and_then(Value::as_str))
+        .and_then(|v| v.at("/videoCountText/content").and_then(Value::as_str))
         .and_then(parse_count)
         .or(header.videos);
 
     let country = vm
-        .and_then(|v| v.pointer("/country/content").and_then(Value::as_str))
+        .and_then(|v| v.at("/country/content").and_then(Value::as_str))
         .map(str::to_owned);
 
     let created = vm
         .and_then(|v| {
             text(v.get("joinedDateText")).or_else(|| {
-                v.pointer("/joinedDateText/content")
+                v.at("/joinedDateText/content")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             })
@@ -532,13 +529,13 @@ fn parse_channel_about(page: &Value, header: &ChannelHeader) -> ChannelAbout {
         for item in link_items {
             let link_vm = item.get("channelExternalLinkViewModel").unwrap_or(item);
             let title = link_vm
-                .pointer("/title/content")
+                .at("/title/content")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
             let raw_url = link_vm
-                .pointer("/link/commandRuns/0/onTap/innertubeCommand/urlEndpoint/url")
-                .or_else(|| link_vm.pointer("/link/content"))
+                .at("/link/commandRuns/0/onTap/innertubeCommand/urlEndpoint/url")
+                .or_else(|| link_vm.at("/link/content"))
                 .and_then(Value::as_str);
             if let Some(raw_url) = raw_url {
                 let clean = unwrap_about_url(raw_url);

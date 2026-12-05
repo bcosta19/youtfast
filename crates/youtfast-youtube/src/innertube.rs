@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+use edit::Lookup as _;
 use youtfast_core::model::{
     Channel, ChannelHeader, ChannelMeta, ChannelTab, HistoryRow, PlaylistSummary, Video,
 };
@@ -167,7 +168,7 @@ where
         {
             Ok(page) => {
                 let visitor_data = page
-                    .pointer("/responseContext/visitorData")
+                    .at("/responseContext/visitorData")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
                 let (sub_videos, ctoken) = items::collect_videos_and_ctoken(&page);
@@ -407,7 +408,7 @@ fn next_more(more: &More, ctoken: Option<String>, page: &Value) -> Option<More> 
         ctoken,
         endpoint: more.endpoint,
         visitor_data: page
-            .pointer("/responseContext/visitorData")
+            .at("/responseContext/visitorData")
             .and_then(Value::as_str)
             .map(str::to_owned)
             .or_else(|| more.visitor_data.clone()),
@@ -490,7 +491,7 @@ pub async fn subscriptions_with_meta(
         .post_raw("browse", &json!({ "browseId": "FEchannels" }), true, None)
         .await?;
     let visitor_data = page
-        .pointer("/responseContext/visitorData")
+        .at("/responseContext/visitorData")
         .and_then(Value::as_str)
         .map(str::to_owned);
     let (mut channels, metas, ctoken) = items::collect_channels_with_meta_and_ctoken(&page);
@@ -519,7 +520,7 @@ pub async fn history(rp: &Client) -> Result<(Vec<HistoryRow>, Option<More>), Err
         .post_raw("browse", &json!({ "browseId": "FEhistory" }), true, None)
         .await?;
     let visitor_data = page
-        .pointer("/responseContext/visitorData")
+        .at("/responseContext/visitorData")
         .and_then(Value::as_str)
         .map(str::to_owned);
     let (rows, ctoken) = items::collect_history_and_ctoken(&page);
@@ -556,7 +557,7 @@ pub async fn playlists(rp: &Client) -> Result<(Vec<PlaylistSummary>, Option<More
         )
         .await?;
     let visitor_data = page
-        .pointer("/responseContext/visitorData")
+        .at("/responseContext/visitorData")
         .and_then(Value::as_str)
         .map(str::to_owned);
     let (mut list, mut ctoken) = items::collect_playlists_and_ctoken(&page);

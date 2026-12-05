@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::client::Client;
+use super::edit::Lookup as _;
 
 const CPN_ALPHABET: &[u8; 64] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
 
@@ -18,7 +19,7 @@ fn cpn() -> String {
 
 fn tracking_url(player: &Value, cpn: &str) -> Option<Url> {
     let base = player
-        .pointer("/playbackTracking/videostatsPlaybackUrl/baseUrl")?
+        .at("/playbackTracking/videostatsPlaybackUrl/baseUrl")?
         .as_str()?;
     if !Client::history_tracking_url_allowed(base)
         || cpn.len() != 16
