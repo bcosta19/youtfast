@@ -820,6 +820,82 @@ fn a_watch_page_distinguishes_confirmed_public_from_missing_primary() {
 }
 
 #[test]
+fn a_watch_page_reads_likes_chapters_and_comments_wherever_they_are() {
+    // No like button, no comments panel: the like entity, the chapter list
+    // and the comments section of the page answer instead.
+    let page = serde_json::json!({
+        "contents": { "twoColumnWatchNextResults": { "results": { "results": { "contents": [
+            { "videoPrimaryInfoRenderer": { "title": { "simpleText": "A video" } } },
+            { "commentsEntryPointHeaderRenderer": { "commentCount": { "simpleText": "321" } } },
+            { "itemSectionRenderer": {
+                "sectionIdentifier": "comment-item-section",
+                "contents": [ { "continuationItemRenderer": { "continuationEndpoint": {
+                    "continuationCommand": { "token": "section-token" }
+                } } } ]
+            } }
+        ] } } } },
+        "engagementPanels": [ { "engagementPanelSectionListRenderer": {
+            "panelIdentifier": "engagement-panel-macro-markers-description-chapters",
+            "content": { "macroMarkersListRenderer": { "contents": [
+                { "macroMarkersListItemRenderer": {
+                    "title": { "simpleText": "Intro" },
+                    "onTap": { "watchEndpoint": { "startTimeSeconds": 0 } }
+                } },
+                { "macroMarkersListItemRenderer": {
+                    "title": { "simpleText": "Intro, again" },
+                    "timeDescription": { "simpleText": "0:00" }
+                } },
+                { "macroMarkersListItemRenderer": {
+                    "title": { "simpleText": "Body" },
+                    "timeDescription": { "simpleText": "1:05" }
+                } }
+            ] } }
+        } } ],
+        "frameworkUpdates": { "entityBatchUpdate": { "mutations": [
+            { "payload": { "likeCountEntity": { "likeCountIfIndifferent": { "content": "1,234" } } } }
+        ] } }
+    });
+    let details = innertube::watch::parse_details(&page, "ddddddddddd");
+    assert_eq!(details.likes, Some(1_234));
+    let chapters: Vec<(&str, u32)> = details
+        .chapters
+        .iter()
+        .map(|chapter| (chapter.name.as_str(), chapter.seconds))
+        .collect();
+    assert_eq!(chapters, [("Intro", 0), ("Body", 65)]);
+    assert_eq!(details.comments_token.as_deref(), Some("section-token"));
+    assert_eq!(details.comment_count, Some(321));
+
+    // The like button and the comments panel take precedence.
+    let mut page = page;
+    page["contents"]["twoColumnWatchNextResults"]["results"]["results"]["contents"][0]["videoPrimaryInfoRenderer"]
+        ["videoActions"] = serde_json::json!({ "menuRenderer": {
+        "topLevelButtons": [ { "segmentedLikeDislikeButtonViewModel": {
+            "likeButtonViewModel": { "likeButtonViewModel": { "toggleButtonViewModel": {
+                "toggleButtonViewModel": { "defaultButtonViewModel": {
+                    "buttonViewModel": { "title": "42" }
+                } }
+            } } }
+        } } ]
+    } });
+    page["engagementPanels"].as_array_mut().unwrap().push(
+        serde_json::json!({ "engagementPanelSectionListRenderer": {
+            "panelIdentifier": "engagement-panel-comments-section",
+            "header": { "engagementPanelTitleHeaderRenderer": {
+                "contextualInfo": { "simpleText": "1,000" }
+            } },
+            "content": { "continuationItemRenderer": { "continuationEndpoint": {
+                "continuationCommand": { "token": "panel-token" }
+            } } }
+        } }),
+    );
+    let details = innertube::watch::parse_details(&page, "ddddddddddd");
+    assert_eq!(details.likes, Some(42));
+    assert_eq!(details.comments_token.as_deref(), Some("panel-token"));
+    assert_eq!(details.comment_count, Some(1_000));
+}
+
+#[test]
 fn comment_button_continuations_keep_replies_and_next_page() {
     let page = serde_json::json!({
         "onResponseReceivedEndpoints": [{
