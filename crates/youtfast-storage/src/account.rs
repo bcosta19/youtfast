@@ -641,23 +641,28 @@ pub async fn save_session(id: u32, cookie: String) -> Result<(), String> {
                         .to_owned(),
                 );
             }
-            let entry = entry(&session_key(id))?;
-            let previous = match entry.get_secret() {
-                Ok(secret) => Some(secret),
-                Err(keyring_core::Error::NoEntry) => None,
-                Err(error) => return Err(store_error(error)),
-            };
-            if let Err(error) = entry.set_secret(cookie.as_bytes()) {
-                if restore_secret(&entry, previous.as_deref()).is_err() {
-                    log::warn!("could not restore a failed keyring write");
-                }
-                return Err(store_error(error));
-            }
-            Ok(previous)
+            write_secret(&entry(&session_key(id))?, cookie.as_bytes())
         },
         move |previous| restore_secret(&entry(&session_key(id))?, previous.as_deref()),
     )
     .await
+}
+
+/// Writes `secret` into `entry` and returns what it held before, so the
+/// caller can roll the write back. A failed write restores that value.
+fn write_secret(entry: &keyring_core::Entry, secret: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let previous = match entry.get_secret() {
+        Ok(secret) => Some(secret),
+        Err(keyring_core::Error::NoEntry) => None,
+        Err(error) => return Err(store_error(error)),
+    };
+    if let Err(error) = entry.set_secret(secret) {
+        if restore_secret(entry, previous.as_deref()).is_err() {
+            log::warn!("could not restore a failed keyring write");
+        }
+        return Err(store_error(error));
+    }
+    Ok(previous)
 }
 
 fn restore_secret(entry: &keyring_core::Entry, previous: Option<&[u8]>) -> Result<(), String> {
@@ -771,6 +776,81 @@ mod tests {
         );
         assert_eq!(entry.get_secret().unwrap(), b"synthetic target");
         assert_eq!(delete_from_store(store.as_ref(), &key), Ok(()));
+    }
+
+    fn mock_entry(id: u32) -> (Arc<keyring_core::mock::Store>, keyring_core::Entry) {
+        use keyring_core::api::CredentialStoreApi;
+
+        let store = keyring_core::mock::Store::new().unwrap();
+        let entry = store.build(SERVICE, &session_key(id), None).unwrap();
+        (store, entry)
+    }
+
+    fn lock(entry: &keyring_core::Entry) {
+        entry
+            .as_any()
+            .downcast_ref::<keyring_core::mock::Cred>()
+            .unwrap()
+            .set_error(keyring_core::Error::NoStorageAccess(Box::new(
+                std::io::Error::other("private platform detail"),
+            )));
+    }
+
+    #[test]
+    fn writing_a_first_session_returns_nothing_to_roll_back_to() {
+        let (_store, entry) = mock_entry(7);
+        assert_eq!(write_secret(&entry, b"synthetic new"), Ok(None));
+        assert_eq!(entry.get_secret().unwrap(), b"synthetic new");
+    }
+
+    #[test]
+    fn replacing_a_session_returns_the_previous_one_and_rolling_back_restores_it() {
+        let (_store, entry) = mock_entry(7);
+        entry.set_secret(b"synthetic old").unwrap();
+        let previous = write_secret(&entry, b"synthetic new").unwrap();
+        assert_eq!(previous.as_deref(), Some(&b"synthetic old"[..]));
+        assert_eq!(entry.get_secret().unwrap(), b"synthetic new");
+
+        assert_eq!(restore_secret(&entry, previous.as_deref()), Ok(()));
+        assert_eq!(entry.get_secret().unwrap(), b"synthetic old");
+    }
+
+    #[test]
+    fn rolling_back_a_first_session_deletes_it_and_a_missing_one_is_fine() {
+        let (_store, entry) = mock_entry(7);
+        write_secret(&entry, b"synthetic new").unwrap();
+        assert_eq!(restore_secret(&entry, None), Ok(()));
+        assert!(matches!(
+            entry.get_secret(),
+            Err(keyring_core::Error::NoEntry)
+        ));
+        assert_eq!(restore_secret(&entry, None), Ok(()), "already gone");
+    }
+
+    #[test]
+    fn a_locked_keyring_is_not_overwritten_and_reports_only_the_fixed_message() {
+        let (_store, entry) = mock_entry(7);
+        entry.set_secret(b"synthetic old").unwrap();
+        lock(&entry);
+        let error = write_secret(&entry, b"synthetic new").unwrap_err();
+        assert_eq!(
+            error,
+            "The system keyring is locked. Unlock it to stay signed in."
+        );
+        assert!(!error.contains("private platform detail"));
+        assert_eq!(entry.get_secret().unwrap(), b"synthetic old");
+    }
+
+    #[test]
+    fn a_failed_rollback_reports_the_fixed_message() {
+        let (_store, entry) = mock_entry(7);
+        entry.set_secret(b"synthetic new").unwrap();
+        lock(&entry);
+        assert_eq!(
+            restore_secret(&entry, Some(b"synthetic old")),
+            Err("The system keyring is locked. Unlock it to stay signed in.".into())
+        );
+        assert_eq!(entry.get_secret().unwrap(), b"synthetic new");
     }
 
     #[tokio::test]
