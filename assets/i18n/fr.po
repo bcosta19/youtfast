@@ -2528,6 +2528,15 @@ msgstr[1] "Supprimer les fichiers de {count} téléchargements terminés ?"
 msgid "Deleting…"
 msgstr "Suppression des fichiers…"
 
+msgid "Removing…"
+msgstr "Suppression du compte…"
+
+msgid "No more account IDs are available."
+msgstr "Il ne reste plus d’identifiants de compte disponibles."
+
+msgid "Could not reserve an account ID."
+msgstr "Impossible de réserver un identifiant de compte."
+
 msgid "See all downloads"
 msgstr "Voir tous les téléchargements"
 

@@ -21,6 +21,45 @@ fn unique_name(library: &Library, name: &str) -> String {
 }
 
 impl State {
+    fn request_account_removal(&mut self, id: u32) -> Option<bool> {
+        self.removing = None;
+        if self.library.account(id).is_none() || !self.removing_accounts.insert(id) {
+            return None;
+        }
+        if self
+            .renaming
+            .as_ref()
+            .is_some_and(|(renaming, _)| *renaming == id)
+        {
+            self.renaming = None;
+        }
+        Some(self.library.active_account == Some(id) || self.switching_account == Some(id))
+    }
+
+    pub(super) fn account_removed(&mut self, id: u32) -> bool {
+        if !self.removing_accounts.remove(&id) {
+            return false;
+        }
+        self.library.accounts.retain(|account| account.id != id);
+        true
+    }
+
+    pub(super) fn account_removal_failed(&mut self, id: u32, message: String) {
+        if self.removing_accounts.remove(&id) {
+            self.notice = Some(message);
+        }
+    }
+
+    fn account_to_switch(&self, id: u32) -> Option<Account> {
+        if self.removing_accounts.contains(&id)
+            || (self.library.active_account == Some(id)
+                && self.account == AccountState::SignedIn(id))
+        {
+            return None;
+        }
+        self.library.account(id).cloned()
+    }
+
     fn forget_account_data(&mut self, ctx: &egui::Context) {
         egui::Popup::close_all(ctx);
         ctx.request_repaint();
@@ -140,6 +179,7 @@ impl App {
         self.more_comments_token = None;
         self.shelf_asked = false;
         self.state.account = AccountState::SigningIn;
+        self.state.switching_account = None;
     }
 
     pub(super) fn sign_out(&mut self) {
@@ -148,9 +188,9 @@ impl App {
     }
 
     /// The account the add form describes, named as typed or, left
-    /// blank, after `suggested` (made unique with a number); its id is the
-    /// first free one. A typed name already used makes none.
-    fn new_account(&self, source: AccountSource, suggested: &str) -> Option<Account> {
+    /// blank, after `suggested` (made unique with a number). Its id is
+    /// reserved on disk before opening a sign-in flow.
+    fn new_account(&mut self, source: AccountSource, suggested: &str) -> Option<Account> {
         let typed = self.state.account_name.trim();
         let name = if typed.is_empty() {
             unique_name(&self.state.library, suggested)
@@ -159,15 +199,19 @@ impl App {
         } else {
             typed.to_owned()
         };
-        let id = self
-            .state
-            .library
-            .accounts
-            .iter()
-            .map(|account| account.id)
-            .max()
-            .unwrap_or(0)
-            + 1;
+        let Some(id) = self.state.library.reserve_account_id() else {
+            self.state.notice = Some("No more account IDs are available.".to_owned());
+            return None;
+        };
+        self.library_revision.set(self.library_revision.get() + 1);
+        if self
+            .backend
+            .save_account_reservation(&self.state.library, &self.dirs)
+            .is_err()
+        {
+            self.state.notice = Some("Could not reserve an account ID.".to_owned());
+            return None;
+        }
         Some(Account { id, name, source })
     }
 
@@ -229,11 +273,9 @@ impl App {
 
     /// Signs in as another kept account.
     pub(super) fn switch_account(&mut self, id: u32) {
-        if (self.state.library.active_account != Some(id)
-            || self.state.account != AccountState::SignedIn(id))
-            && let Some(account) = self.state.library.account(id).cloned()
-        {
+        if let Some(account) = self.state.account_to_switch(id) {
             self.begin_account_change();
+            self.state.switching_account = Some(id);
             self.backend.send(Command::Switch(account));
         }
     }
@@ -254,16 +296,16 @@ impl App {
     /// Forgets an account and its session, signing out first when it is
     /// the active one.
     pub(super) fn remove_account(&mut self, id: u32) {
-        if self.state.library.active_account == Some(id) {
+        let Some(sign_out) = self.state.request_account_removal(id) else {
+            return;
+        };
+        if sign_out {
             self.sign_out();
+            // A later switch can supersede SignedOut before the app sees it.
+            self.state.library.active_account = None;
+            self.save_library();
         }
-        self.state
-            .library
-            .accounts
-            .retain(|account| account.id != id);
-        self.save_library();
         self.backend.send(Command::RemoveAccount(id));
-        self.state.removing = None;
     }
 
     /// Makes a signed-in account the source of the account pages and
@@ -325,6 +367,76 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_account(id: u32) -> Account {
+        Account {
+            id,
+            name: format!("Account {id}"),
+            source: AccountSource::File,
+        }
+    }
+
+    #[test]
+    fn only_removal_of_the_active_account_requests_sign_out() {
+        let mut state = State::default();
+        state.library.accounts = vec![test_account(1), test_account(2)];
+        state.library.active_account = Some(1);
+        state.removing = Some(2);
+        assert_eq!(state.request_account_removal(2), Some(false));
+        assert!(state.removing.is_none());
+        assert_eq!(state.library.active_account, Some(1));
+        assert!(state.account_to_switch(2).is_none());
+        assert_eq!(state.request_account_removal(2), None);
+        assert_eq!(state.request_account_removal(1), Some(true));
+        assert!(state.library.account(1).is_some());
+        assert!(state.library.account(2).is_some());
+    }
+
+    #[test]
+    fn account_removal_results_only_affect_the_pending_row_after_switching() {
+        let mut state = State::default();
+        state.library.accounts = vec![test_account(1), test_account(2)];
+        state.library.active_account = Some(1);
+        assert_eq!(state.request_account_removal(1), Some(true));
+        state.library.active_account = None;
+        state.account = AccountState::SignedOut;
+        let message = "The system keyring is locked. Unlock it to stay signed in.".to_owned();
+        state.account_removal_failed(1, message.clone());
+        assert_eq!(state.notice, Some(message.clone()));
+        assert_eq!(state.account, AccountState::SignedOut);
+        assert!(state.library.account(1).is_some());
+        assert_eq!(state.request_account_removal(1), Some(false));
+
+        assert_eq!(state.account_to_switch(2), Some(test_account(2)));
+        state.library.active_account = Some(2);
+        state.account = AccountState::SignedIn(2);
+        state.account_removal_failed(1, message);
+        assert_eq!(state.library.active_account, Some(2));
+        assert_eq!(state.account, AccountState::SignedIn(2));
+        assert_eq!(state.request_account_removal(1), Some(false));
+        assert!(!state.account_removed(2));
+        assert!(state.account_removed(1));
+        assert!(state.library.account(1).is_none());
+        assert_eq!(state.library.account(2), Some(&test_account(2)));
+        assert_eq!(state.library.active_account, Some(2));
+    }
+
+    #[test]
+    fn a_restarted_removal_keeps_the_account_and_allows_another_attempt() {
+        let mut state = State::default();
+        state.library.accounts.push(test_account(1));
+        assert_eq!(state.request_account_removal(1), Some(false));
+        let fixture = crate::test_support::Fixture::new();
+        let path = fixture.path("library.json");
+        state.library.save(&path).unwrap();
+        let mut restarted = State {
+            library: Library::load(&path).unwrap(),
+            ..Default::default()
+        };
+        assert!(restarted.removing_accounts.is_empty());
+        assert_eq!(restarted.request_account_removal(1), Some(false));
+        assert!(restarted.account_removed(1));
+    }
 
     #[test]
     fn account_changes_forget_private_lists_without_touching_the_device() {

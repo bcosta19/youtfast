@@ -120,6 +120,8 @@ pub struct Library {
     /// The YouTube accounts signed in here, named. The sessions
     /// themselves are in the credential store, one entry per id.
     pub accounts: Vec<Account>,
+    /// Highest account id ever reserved by this device, including failed sign-ins.
+    last_account_id: u32,
     /// The account the app is signed in as, if any.
     pub active_account: Option<u32>,
     /// Unix seconds when the user last opened Notifications; uploads
@@ -185,6 +187,7 @@ struct RawLibrary {
     history: Vec<Watched>,
     watch_later: Vec<Video>,
     accounts: Vec<Account>,
+    last_account_id: u32,
     active_account: Option<u32>,
     alerts_seen_at: Option<i64>,
     alerts_notified_at: Option<i64>,
@@ -202,6 +205,13 @@ impl From<RawLibrary> for Library {
             history: Arc::new(raw.history),
             watch_later: Arc::new(raw.watch_later),
             playlists: Arc::new(raw.playlists.into_iter().map(Arc::new).collect()),
+            last_account_id: raw.last_account_id.max(
+                raw.accounts
+                    .iter()
+                    .map(|account| account.id)
+                    .max()
+                    .unwrap_or(0),
+            ),
             accounts: raw.accounts,
             active_account: raw.active_account,
             alerts_seen_at: raw.alerts_seen_at,
@@ -274,6 +284,19 @@ pub struct Import {
 }
 
 impl Library {
+    /// Reserves a new local keyring identity. The caller must save before using it.
+    pub fn reserve_account_id(&mut self) -> Option<u32> {
+        let largest_existing = self
+            .accounts
+            .iter()
+            .map(|account| account.id)
+            .max()
+            .unwrap_or(0);
+        let id = self.last_account_id.max(largest_existing).checked_add(1)?;
+        self.last_account_id = id;
+        Some(id)
+    }
+
     /// Reads the library. A missing file is an empty library; an unreadable
     /// one is moved aside rather than overwritten by the next save.
     pub fn load(path: &Path) -> std::io::Result<Self> {
@@ -288,6 +311,7 @@ impl Library {
                 source,
             });
             library.active_account = Some(1);
+            library.last_account_id = library.last_account_id.max(1);
         }
         if library.migrated_playlist_ids {
             // Persist the assigned identities before a peer can see them;
@@ -2707,6 +2731,37 @@ mod tests {
         let imported = library.playlists().find(|p| p.name == "Imported").unwrap();
         assert!(DevicePlaylist::is_sync_id(&imported.id));
         assert_eq!(imported.videos.len(), 1);
+    }
+
+    #[test]
+    fn account_id_reservations_survive_account_removal_failed_sign_in_and_reload() {
+        let old = r#"{"accounts":[{"id":7,"name":"Fixture","source":"File"}]}"#;
+        let mut library: Library = serde_json::from_str(old).unwrap();
+        library.accounts.clear();
+        assert_eq!(library.reserve_account_id(), Some(8));
+        // The reservation exists on its own even when no credential was saved.
+        let mut reloaded: Library =
+            serde_json::from_value(serde_json::to_value(library).unwrap()).unwrap();
+        assert!(reloaded.accounts.is_empty());
+        assert_eq!(reloaded.reserve_account_id(), Some(9));
+        let mut exhausted: Library =
+            serde_json::from_value(serde_json::json!({"last_account_id": u32::MAX})).unwrap();
+        assert_eq!(exhausted.reserve_account_id(), None);
+    }
+
+    #[test]
+    fn device_sync_does_not_share_or_replace_account_id_reservations() {
+        let mut peer = Library::default();
+        assert_eq!(peer.reserve_account_id(), Some(1));
+        assert_eq!(peer.reserve_account_id(), Some(2));
+        let snapshot = peer.sync_snapshot(38452);
+        let json = serde_json::to_value(&snapshot).unwrap();
+        assert!(json.get("last_account_id").is_none());
+
+        let mut local = Library::default();
+        assert_eq!(local.reserve_account_id(), Some(1));
+        local.merge_sync(snapshot);
+        assert_eq!(local.reserve_account_id(), Some(2));
     }
 
     #[test]

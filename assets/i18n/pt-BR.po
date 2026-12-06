@@ -2566,6 +2566,15 @@ msgstr[1] "Excluir os arquivos de {count} downloads concluídos?"
 msgid "Deleting…"
 msgstr "Excluindo…"
 
+msgid "Removing…"
+msgstr "Removendo…"
+
+msgid "No more account IDs are available."
+msgstr "Não há mais IDs de conta disponíveis."
+
+msgid "Could not reserve an account ID."
+msgstr "Não foi possível reservar um ID de conta."
+
 msgid "See all downloads"
 msgstr "Ver todos os downloads"
 

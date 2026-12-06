@@ -125,6 +125,7 @@ fn account_row(ui: &mut Ui, state: &State, account: &Account, actions: &mut Vec<
     let palette = &state.palette;
     let raised = widgets::on_card(palette);
     let active = state.account == AccountState::SignedIn(account.id);
+    let pending = state.removing_accounts.contains(&account.id);
     let removing = state.removing == Some(account.id);
     // The identity and the actions both answer with actions: the identity's
     // go through here so the two closures do not share `actions`.
@@ -195,7 +196,9 @@ fn account_row(ui: &mut Ui, state: &State, account: &Account, actions: &mut Vec<
                         )
                         .wrap(),
                     );
-                    if removing {
+                    if pending {
+                        ui.label(tr(locale, "Removing…").as_ref());
+                    } else if removing {
                         ui.add(
                             egui::Label::new(
                                 RichText::new(trf(
@@ -214,6 +217,9 @@ fn account_row(ui: &mut Ui, state: &State, account: &Account, actions: &mut Vec<
         },
         |ui| {
             // Added right to left: they read Rename, Remove, Sign out.
+            if pending {
+                return;
+            }
             if removing {
                 if widgets::button(
                     ui,

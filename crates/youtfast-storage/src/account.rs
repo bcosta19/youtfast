@@ -692,11 +692,21 @@ async fn read_secret(key: String) -> Result<Option<String>, String> {
 
 /// Deletes the entry under `key`; one already gone counts as deleted.
 async fn delete_secret(key: String) -> Result<(), String> {
-    with_store(move || match entry(&key)?.delete_credential() {
-        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
-        Err(error) => Err(store_error(error)),
+    with_store(move || {
+        let store = credential_store().map_err(store_error)?;
+        delete_from_store(store.as_ref(), &key)
     })
     .await
+}
+
+fn delete_from_store(store: &keyring_core::api::CredentialStore, key: &str) -> Result<(), String> {
+    match store
+        .build(SERVICE, key, None)
+        .and_then(|entry| entry.delete_credential())
+    {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+        Err(error) => Err(store_error(error)),
+    }
 }
 
 /// The single account of older versions was `youtube-session`: move it
@@ -720,6 +730,48 @@ pub async fn migrate_legacy_session() -> Result<Option<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_a_session_leaves_other_mock_entries_and_accepts_a_missing_entry() {
+        use keyring_core::api::CredentialStoreApi;
+
+        let store = keyring_core::mock::Store::new().unwrap();
+        let target = store.build(SERVICE, &session_key(4), None).unwrap();
+        let other = store.build(SERVICE, &session_key(5), None).unwrap();
+        target.set_secret(b"synthetic target").unwrap();
+        other.set_secret(b"synthetic other").unwrap();
+
+        assert_eq!(delete_from_store(store.as_ref(), &session_key(4)), Ok(()));
+        assert!(matches!(
+            target.get_secret(),
+            Err(keyring_core::Error::NoEntry)
+        ));
+        assert_eq!(other.get_secret().unwrap(), b"synthetic other");
+        assert_eq!(delete_from_store(store.as_ref(), &session_key(4)), Ok(()));
+    }
+
+    #[test]
+    fn deletion_reports_a_fixed_message_when_the_mock_keyring_is_locked() {
+        use keyring_core::api::CredentialStoreApi;
+
+        let store = keyring_core::mock::Store::new().unwrap();
+        let key = session_key(4);
+        let entry = store.build(SERVICE, &key, None).unwrap();
+        entry.set_secret(b"synthetic target").unwrap();
+        let credential = entry
+            .as_any()
+            .downcast_ref::<keyring_core::mock::Cred>()
+            .unwrap();
+        credential.set_error(keyring_core::Error::NoStorageAccess(Box::new(
+            std::io::Error::other("private platform detail"),
+        )));
+        assert_eq!(
+            delete_from_store(store.as_ref(), &key),
+            Err("The system keyring is locked. Unlock it to stay signed in.".into())
+        );
+        assert_eq!(entry.get_secret().unwrap(), b"synthetic target");
+        assert_eq!(delete_from_store(store.as_ref(), &key), Ok(()));
+    }
 
     #[tokio::test]
     async fn timed_out_write_restores_previous_value_before_next_store_call() {

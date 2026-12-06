@@ -529,6 +529,9 @@ pub struct State {
     pub renaming: Option<(u32, String)>,
     /// The account row asking `remove?`.
     pub removing: Option<u32>,
+    /// Accounts awaiting confirmation from the local credential store.
+    pub removing_accounts: HashSet<u32>,
+    pub switching_account: Option<u32>,
     /// Unseen uploads from the last check.
     pub alerts: Vec<Video>,
     /// The rows the Notifications view shows during this visit.
@@ -2143,6 +2146,14 @@ impl App {
             Event::AccountAdded(account) => {
                 self.state.library.accounts.push(account);
                 self.save_library();
+            }
+            Event::AccountRemoved(id) => {
+                if self.state.account_removed(id) {
+                    self.save_library();
+                }
+            }
+            Event::AccountRemovalFailed(id, message) => {
+                self.state.account_removal_failed(id, message);
             }
             Event::SignedIn(id) => self.on_signed_in(id),
             Event::SignInFailed(error) => {

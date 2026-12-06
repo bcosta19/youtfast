@@ -2528,6 +2528,15 @@ msgstr[1] "Dateien von {count} abgeschlossenen Downloads löschen?"
 msgid "Deleting…"
 msgstr "Dateien werden gelöscht…"
 
+msgid "Removing…"
+msgstr "Konto wird entfernt…"
+
+msgid "No more account IDs are available."
+msgstr "Es sind keine weiteren Konto-IDs verfügbar."
+
+msgid "Could not reserve an account ID."
+msgstr "Eine Konto-ID konnte nicht reserviert werden."
+
 msgid "See all downloads"
 msgstr "Alle Downloads anzeigen"
 

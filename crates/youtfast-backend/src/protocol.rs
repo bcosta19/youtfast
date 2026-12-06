@@ -574,6 +574,10 @@ pub enum Event {
     },
     /// A new account's session was checked and stored; the app keeps it.
     AccountAdded(Account),
+    /// The local keyring confirmed deletion of this account's session.
+    AccountRemoved(u32),
+    /// The local keyring did not confirm deletion. The account can be retried.
+    AccountRemovalFailed(u32, String),
     SignInFailed(String),
     /// The kept session no longer works, and could not be renewed.
     SessionExpired(String),
@@ -748,6 +752,8 @@ impl Event {
                     | Self::Imported { .. }
                     | Self::ImportMerged { .. }
                     | Self::Notice(_)
+                    | Self::AccountRemoved(_)
+                    | Self::AccountRemovalFailed(..)
                     | Self::CheckAlerts
                     | Self::CheckUpdates
                     | Self::Thumbnail { .. }

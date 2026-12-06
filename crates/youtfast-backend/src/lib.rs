@@ -2,7 +2,8 @@
 //!
 //! As in Spotifast and ZapFast, the two sides talk only through [`Command`]
 //! (interface to runtime) and [`Event`] (runtime to interface), and every
-//! event wakes the window. Nothing here blocks the interface thread.
+//! event wakes the window. Normal saves run in the background. Account ID
+//! reservations and final saves complete before the interface continues.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -48,15 +49,18 @@ pub const DOWNLOAD_DELETE_ERROR: &str = "Could not delete the downloaded file.";
 struct SaveGate(std::sync::Mutex<bool>);
 
 impl SaveGate {
+    fn lock(&self) -> std::sync::MutexGuard<'_, bool> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn write(
         &self,
         final_save: bool,
         save: impl FnOnce() -> std::io::Result<()>,
     ) -> std::io::Result<()> {
-        let mut closed = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut closed = self.lock();
         if *closed {
             return Ok(());
         }
@@ -363,6 +367,24 @@ impl Backend {
         }
     }
 
+    /// Persists the library's new account id before any credential can use it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a write error if the reservation cannot be saved or the library is closed.
+    pub fn save_account_reservation(&self, library: &Library, dirs: &Dirs) -> std::io::Result<()> {
+        let closed = self.library_gate.lock();
+        if *closed {
+            return Err(std::io::Error::other("library is closed"));
+        }
+        library.save(&dirs.library())?;
+        self.library_saves.send_modify(|slot| {
+            slot.save_seq = slot.save_seq.wrapping_add(1);
+            slot.value = Some(library.clone());
+        });
+        Ok(())
+    }
+
     pub fn save_downloads_final(&self, downloads: &Downloads, dirs: &Dirs) {
         if let Err(error) = self
             .downloads_gate
@@ -560,6 +582,17 @@ async fn dearrow_request<T: Send + 'static>(
     tokio::task::spawn_blocking(move || consent.is_current().then(request))
         .await
         .transpose()
+}
+
+async fn remove_account(
+    context: &Context,
+    id: u32,
+    delete_session: impl AsyncFnOnce(u32) -> Result<(), String>,
+) {
+    match delete_session(id).await {
+        Ok(()) => context.send(Event::AccountRemoved(id)),
+        Err(message) => context.send(Event::AccountRemovalFailed(id, message)),
+    }
 }
 
 async fn handle(command: Command, context: Context) {
@@ -924,11 +957,7 @@ async fn handle(command: Command, context: Context) {
             innertube::sign_out(&context.rp).await;
         }
         Command::RemoveAccount(id) => {
-            if let Err(error) = account::delete_session(id).await {
-                context.send(Event::Notice(format!(
-                    "The account was removed, but its session could not be deleted from the keyring: {error}"
-                )));
-            }
+            remove_account(&context, id, account::delete_session).await;
         }
         Command::SetAlertsEvery(minutes) => {
             // Replace the timer: an abort is safe for a task that only
@@ -1275,7 +1304,18 @@ async fn writer<T: Clone + Send + Sync + 'static>(
         };
         let path = path.clone();
         let gate = gate.clone();
-        match tokio::task::spawn_blocking(move || gate.write(false, || save(&value, &path))).await {
+        let latest = snapshots.clone();
+        match tokio::task::spawn_blocking(move || {
+            gate.write(false, || {
+                // A synchronous account reservation may already have saved a newer snapshot.
+                if latest.borrow().save_seq == seq {
+                    save(&value, &path)?;
+                }
+                Ok(())
+            })
+        })
+        .await
+        {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
                 log::error!("could not save the {what}: {error}");
@@ -2451,6 +2491,60 @@ mod tests {
             sign_in_failure(Error::HttpStatus(403, "rate limited".into()), "expired"),
             RestoreFailure::Unavailable(_)
         ));
+    }
+
+    #[test]
+    fn a_reserved_id_is_on_disk_before_sign_in_and_rejected_if_the_library_cannot_be_saved() {
+        let (backend, _, mut incoming) = scoped_backend(0);
+        let fixture = test_support::Fixture::new("account-reservation");
+        let dirs = fixture.dirs();
+        let mut library = Library::default();
+        assert_eq!(library.reserve_account_id(), Some(1));
+        std::fs::create_dir_all(dirs.library()).unwrap();
+        assert!(backend.save_account_reservation(&library, &dirs).is_err());
+        assert!(backend.library_saves.borrow().value.is_none());
+        assert!(incoming.try_recv().is_err());
+        std::fs::remove_dir(dirs.library()).unwrap();
+        assert_eq!(library.reserve_account_id(), Some(2));
+        backend.save_account_reservation(&library, &dirs).unwrap();
+        assert_eq!(
+            Library::load(&dirs.library()).unwrap().reserve_account_id(),
+            Some(3)
+        );
+
+        backend.save_final(&library, &Settings::default(), &dirs);
+        assert_eq!(library.reserve_account_id(), Some(3));
+        assert!(backend.save_account_reservation(&library, &dirs).is_err());
+        assert_eq!(
+            Library::load(&dirs.library()).unwrap().reserve_account_id(),
+            Some(3)
+        );
+    }
+
+    #[tokio::test]
+    async fn removal_results_cross_session_epochs_and_keep_their_account_id() {
+        let (mut context, events, _fixture) = test_support::test_context(Library::default());
+        context.epoch = 2;
+        let message = "The system keyring is locked. Unlock it to stay signed in.";
+        remove_account(&context, 4, async |id| {
+            assert_eq!(id, 4);
+            Err(message.into())
+        })
+        .await;
+        remove_account(&context, 4, async |id| {
+            assert_eq!(id, 4);
+            Ok(())
+        })
+        .await;
+
+        let (epoch, failed) = events.try_recv().unwrap();
+        assert!(failed.current(epoch, 3));
+        assert!(matches!(failed, Event::AccountRemovalFailed(4, text) if text == message));
+        let (epoch, removed) = events.try_recv().unwrap();
+        assert!(removed.current(epoch, 3));
+        assert!(matches!(removed, Event::AccountRemoved(4)));
+        assert!(!Event::SignedIn(4).current(epoch, 3));
+        assert!(Command::RemoveAccount(4).ordered());
     }
 
     #[test]
