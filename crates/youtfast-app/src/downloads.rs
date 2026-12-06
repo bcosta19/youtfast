@@ -63,8 +63,20 @@ impl State {
         }
     }
 
-    /// Deduplicates `videos`, drops items already downloaded or queued/paused,
-    /// and bounds the batch to [`MAX_BATCH_DOWNLOAD`].
+    /// Whether a batch (Download all, the selection bar) may queue `video`:
+    /// a real video id, not a live or upcoming stream, and not already queued
+    /// or saved (a failed download can be retried).
+    pub fn batch_download_eligible(&self, video: &Video) -> bool {
+        is_video_id(&video.id)
+            && !video.live
+            && self
+                .downloads
+                .get(&video.id)
+                .is_none_or(|existing| matches!(existing.state, DownloadState::Failed { .. }))
+    }
+
+    /// Deduplicates `videos`, drops the ones [`Self::batch_download_eligible`]
+    /// rejects, and bounds the batch to [`MAX_BATCH_DOWNLOAD`].
     pub fn prepare_download_batch(
         &self,
         videos: Vec<Video>,
@@ -77,12 +89,7 @@ impl State {
             if filtered.len() >= MAX_BATCH_DOWNLOAD {
                 break;
             }
-            if !is_video_id(&video.id) || !seen.insert(video.id.clone()) {
-                continue;
-            }
-            if let Some(existing) = self.downloads.get(&video.id)
-                && !matches!(existing.state, DownloadState::Failed { .. })
-            {
+            if !self.batch_download_eligible(&video) || !seen.insert(video.id.clone()) {
                 continue;
             }
             filtered.push(video);
@@ -796,6 +803,16 @@ mod tests {
         assert!(!batch.videos.iter().any(|v| v.id == "00000000000"));
         assert!(!batch.videos.iter().any(|v| v.id == "00000000001"));
         assert!(!batch.videos.iter().any(|v| v.id == "00000000002"));
+    }
+
+    #[test]
+    fn batches_skip_live_and_upcoming_streams() {
+        let state = State::default();
+        let mut live = video(1);
+        live.live = true;
+        let batch = state.prepare_download_batch(vec![video(0), live, video(2)], None);
+        let ids: Vec<&str> = batch.videos.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(ids, ["00000000000", "00000000002"]);
     }
 
     #[test]

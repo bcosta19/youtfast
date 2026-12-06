@@ -14,7 +14,6 @@ use youtfast_app::{Action, DownloadStatus, MAX_BATCH_DOWNLOAD, State};
 use youtfast_appearance::icons::Icon;
 use youtfast_appearance::theme::{self, Palette};
 use youtfast_core::download::DownloadProgress;
-use youtfast_core::links::is_video_id;
 use youtfast_core::model::Video;
 use youtfast_i18n::{Locale, format as trf, gettext as tr};
 use youtfast_storage::downloads::{DownloadRecord, DownloadState};
@@ -1036,12 +1035,7 @@ pub(crate) fn eligible_batch_count<V: std::borrow::Borrow<Video>>(
             break;
         }
         let video = video.borrow();
-        if !is_video_id(&video.id) || !seen.insert(video.id.as_str()) {
-            continue;
-        }
-        if let Some(existing) = state.downloads.get(&video.id)
-            && !matches!(existing.state, DownloadState::Failed { .. })
-        {
+        if !state.batch_download_eligible(video) || !seen.insert(video.id.as_str()) {
             continue;
         }
         count += 1;
