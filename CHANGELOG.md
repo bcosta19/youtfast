@@ -8,6 +8,8 @@ are the distribution record.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-06
+
 ### Added
 
 - **Video downloads** (off by default under **Settings → Downloads**, gated by a one-time notice): signed-out `yt-dlp` downloads (`--ignore-config`, never using account cookies) from the watch page (**Download** quality menu), video card context menu, command palette, and **Download all (N)** on playlists, **Watch later**, and channel **Videos** tabs (deduplicated, skipping live and upcoming streams, capped at 200 per batch with confirmation). Includes a backend queue (1–3 simultaneous downloads, 2–6 s start spacing, shared YouTube request-pause circuit, pause/resume/cancel/retry, restart resume, off-thread completion notifications), queue reordering (**Move up**, **Move down**, **Move to top**, and drag-and-drop on queued items), optional **Speed limit** (1/2/5/10 MB/s divided across simultaneous downloads), `ffmpeg` detection (falling back to **360p (single file)** and **Audio only** when missing), embedded chapters with `ffmpeg`, optional **Save subtitles** (embedded with `ffmpeg` or saved as sidecar `.vtt` files loaded during offline playback and deleted with **Delete file**), top-bar progress ring and popover, virtualized **Downloads** page, and offline local playback via `libmpv` with saved metadata and thumbnail fallback.
@@ -576,7 +578,8 @@ macOS Apple Silicon. Interactive Windows/macOS qualification is still pending.
 These exclusions are scope decisions, not completed features promised for a
 specific next version. See [ROADMAP.md](ROADMAP.md) for follow-up gates.
 
-[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/bcosta19/youtfast/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/bcosta19/youtfast/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/bcosta19/youtfast/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/bcosta19/youtfast/compare/v0.9.1...v0.10.0
