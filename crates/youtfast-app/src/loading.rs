@@ -291,6 +291,160 @@ impl State {
         slot != Slot::Page
             || !matches!(&self.page, Some(Page::Playlist { id, .. }) if DevicePlaylist::is_local_id(id))
     }
+
+    /// Marks a slot's list as loading its first page: a fresh first page
+    /// drops the list's continuation too.
+    fn begin_listing(&mut self, slot: Slot) {
+        let state = self;
+        if state.slot_replaces_selection(slot) {
+            state.selection.clear();
+        }
+        // A fresh first page drops the list's continuation too.
+        match slot {
+            Slot::Search => {
+                state.start_search();
+            }
+            Slot::Feed => state.feed = Listing::Loading,
+            Slot::Subscriptions => {
+                state.account_subscriptions = Listing::Loading;
+                state.subscriptions_more = None;
+                state.subscriptions_more_state = Fetch::Idle;
+            }
+            Slot::History => {
+                state.account_history = Listing::Loading;
+                state.account_history_generation += 1;
+                state.history_more = None;
+                state.history_more_state = Fetch::Idle;
+            }
+            Slot::WatchLater => {
+                state.account_watch_later = Listing::Loading;
+                state.watch_later_more = None;
+                state.watch_later_more_state = Fetch::Idle;
+            }
+            Slot::Liked => {
+                state.liked = Listing::Loading;
+                state.liked_more = None;
+                state.liked_more_state = Fetch::Idle;
+            }
+            Slot::Playlists => {
+                state.playlists = Listing::Loading;
+                state.playlists_more = None;
+                state.playlists_more_state = Fetch::Idle;
+            }
+            Slot::Page => {
+                state.page_videos = Listing::Loading;
+                state.page_more = None;
+                state.page_more_state = Fetch::Idle;
+            }
+            Slot::Shorts => state.shorts = Listing::Loading,
+            Slot::Alerts => {}
+            Slot::ForYou => {
+                state.for_you = Listing::Loading;
+                state.for_you_more = None;
+                state.for_you_more_state = Fetch::Idle;
+            }
+        }
+    }
+
+    /// The continuation of the list the page on screen shows: the slot
+    /// its next page fills, and the request that asks for it. `None`
+    /// when the page's list is not paged or its next page is already on
+    /// its way.
+    fn continuation(&self) -> Option<(Slot, Request)> {
+        let in_flight = |fetch: &Fetch<()>| !matches!(fetch, Fetch::Loading);
+        let state = self;
+        // The channel page's tabs and a playlist's page all continue
+        // through the page slot: the playlists tab asks for playlists,
+        // every other list videos.
+        let page = match state.view {
+            View::Channel => Some(matches!(state.channel_tab, ChannelTab::Playlists)),
+            View::Playlist => Some(false),
+            _ => None,
+        };
+        if let Some(playlists) = page {
+            return state
+                .page_more
+                .clone()
+                .filter(|_| in_flight(&state.page_more_state))
+                .map(|more| (Slot::Page, Request::More { more, playlists }));
+        }
+        match state.view {
+            View::Results => state.search_continuation(),
+            View::Subscriptions => state
+                .subscriptions_more
+                .clone()
+                .filter(|_| in_flight(&state.subscriptions_more_state))
+                .map(|more| (Slot::Subscriptions, Request::MoreSubscriptions(more))),
+            View::History if state.history_source() != Some(Source::Device) => state
+                .history_more
+                .clone()
+                .filter(|_| in_flight(&state.history_more_state))
+                .map(|more| (Slot::History, Request::MoreHistory(more))),
+            View::WatchLater if state.source() == Source::Account => state
+                .watch_later_more
+                .clone()
+                .filter(|_| in_flight(&state.watch_later_more_state))
+                .map(|more| (Slot::WatchLater, Request::MoreVideos(more))),
+            View::Liked => state
+                .liked_more
+                .clone()
+                .filter(|_| in_flight(&state.liked_more_state))
+                .map(|more| (Slot::Liked, Request::MoreVideos(more))),
+            View::Playlists => state
+                .playlists_more
+                .clone()
+                .filter(|_| in_flight(&state.playlists_more_state))
+                .map(|more| (Slot::Playlists, Request::MorePlaylists(more))),
+            _ => None,
+        }
+    }
+
+    /// What [`App::load_more`] asks for: the next page of Home's feed or of
+    /// the page's list, marked on its way so that a double click cannot
+    /// send it twice. Draws more of Home's rows first when they are here.
+    /// `can_request` is whether YouTube may be asked now.
+    fn next_page(&mut self, can_request: bool) -> Option<(Slot, Request)> {
+        if self.view == View::Home && self.feed_filter == FeedFilter::ForYou {
+            if can_request
+                && !matches!(self.for_you_more_state, Fetch::Loading)
+                && let Some(more) = self.for_you_more.clone()
+            {
+                self.for_you_more_state = Fetch::Loading;
+                return Some((Slot::ForYou, Request::MoreVideos(more)));
+            }
+            return None;
+        }
+        if self.view == View::Home {
+            let len = self.feed.items().len();
+            if self.feed_shown < len {
+                // More rows are already here; draw them.
+                self.feed_shown += 40;
+            } else if can_request
+                && !matches!(self.feed_more_state, Fetch::Loading)
+                && let Some(more) = self.feed_more.clone()
+            {
+                self.feed_more_state = Fetch::Loading;
+                return Some((Slot::Feed, Request::MoreFeed(more)));
+            }
+            return None;
+        }
+        if !can_request {
+            return None;
+        }
+        let (slot, request) = self.continuation()?;
+        let state = match slot {
+            Slot::Search => &mut self.results_more_state,
+            Slot::Subscriptions => &mut self.subscriptions_more_state,
+            Slot::History => &mut self.history_more_state,
+            Slot::WatchLater => &mut self.watch_later_more_state,
+            Slot::Liked => &mut self.liked_more_state,
+            Slot::Playlists => &mut self.playlists_more_state,
+            Slot::Page => &mut self.page_more_state,
+            _ => return None,
+        };
+        *state = Fetch::Loading;
+        Some((slot, request))
+    }
 }
 
 #[derive(Default)]
@@ -650,57 +804,9 @@ impl App {
     }
 
     fn request_with_intent(&mut self, allow_probe: bool, slot: Slot, request: Request) {
-        let state = &mut self.state;
-        if state.slot_replaces_selection(slot) {
-            state.selection.clear();
-        }
-        // A fresh first page drops the list's continuation too.
-        match slot {
-            Slot::Search => {
-                state.start_search();
-            }
-            Slot::Feed => {
-                state.feed = Listing::Loading;
-                self.shelf_asked = false;
-            }
-            Slot::Subscriptions => {
-                state.account_subscriptions = Listing::Loading;
-                state.subscriptions_more = None;
-                state.subscriptions_more_state = Fetch::Idle;
-            }
-            Slot::History => {
-                state.account_history = Listing::Loading;
-                state.account_history_generation += 1;
-                state.history_more = None;
-                state.history_more_state = Fetch::Idle;
-            }
-            Slot::WatchLater => {
-                state.account_watch_later = Listing::Loading;
-                state.watch_later_more = None;
-                state.watch_later_more_state = Fetch::Idle;
-            }
-            Slot::Liked => {
-                state.liked = Listing::Loading;
-                state.liked_more = None;
-                state.liked_more_state = Fetch::Idle;
-            }
-            Slot::Playlists => {
-                state.playlists = Listing::Loading;
-                state.playlists_more = None;
-                state.playlists_more_state = Fetch::Idle;
-            }
-            Slot::Page => {
-                state.page_videos = Listing::Loading;
-                state.page_more = None;
-                state.page_more_state = Fetch::Idle;
-            }
-            Slot::Shorts => state.shorts = Listing::Loading,
-            Slot::Alerts => {}
-            Slot::ForYou => {
-                state.for_you = Listing::Loading;
-                state.for_you_more = None;
-                state.for_you_more_state = Fetch::Idle;
-            }
+        self.state.begin_listing(slot);
+        if matches!(slot, Slot::Feed) {
+            self.shelf_asked = false;
         }
         self.send_request_with_intent(allow_probe, slot, request);
     }
@@ -743,102 +849,8 @@ impl App {
                 youtfast_youtube::backoff::RequestIntent::Background,
                 Instant::now(),
             );
-        if self.state.view == View::Home && self.state.feed_filter == FeedFilter::ForYou {
-            if can_request
-                && !matches!(self.state.for_you_more_state, Fetch::Loading)
-                && let Some(more) = self.state.for_you_more.clone()
-            {
-                self.state.for_you_more_state = Fetch::Loading;
-                self.send_continuation(Slot::ForYou, Request::MoreVideos(more), allow_probe);
-            }
-            return;
-        }
-        if self.state.view == View::Home {
-            let len = self.state.feed.items().len();
-            if self.state.feed_shown < len {
-                // More rows are already here; draw them.
-                self.state.feed_shown += 40;
-            } else if can_request
-                && !matches!(self.state.feed_more_state, Fetch::Loading)
-                && let Some(more) = self.state.feed_more.clone()
-            {
-                self.state.feed_more_state = Fetch::Loading;
-                self.send_continuation(Slot::Feed, Request::MoreFeed(more), allow_probe);
-            }
-            return;
-        }
-        if !can_request {
-            return;
-        }
-        let Some((slot, request)) = self.continuation() else {
-            return;
-        };
-        // Mark the continuation on its way, so a double click on its
-        // button cannot send the same page twice.
-        let state = match slot {
-            Slot::Search => &mut self.state.results_more_state,
-            Slot::Subscriptions => &mut self.state.subscriptions_more_state,
-            Slot::History => &mut self.state.history_more_state,
-            Slot::WatchLater => &mut self.state.watch_later_more_state,
-            Slot::Liked => &mut self.state.liked_more_state,
-            Slot::Playlists => &mut self.state.playlists_more_state,
-            Slot::Page => &mut self.state.page_more_state,
-            _ => return,
-        };
-        *state = Fetch::Loading;
-        self.send_continuation(slot, request, allow_probe);
-    }
-
-    /// The continuation of the list the page on screen shows: the slot
-    /// its next page fills, and the request that asks for it. `None`
-    /// when the page's list is not paged or its next page is already on
-    /// its way.
-    fn continuation(&self) -> Option<(Slot, Request)> {
-        let in_flight = |fetch: &Fetch<()>| !matches!(fetch, Fetch::Loading);
-        let state = &self.state;
-        // The channel page's tabs and a playlist's page all continue
-        // through the page slot: the playlists tab asks for playlists,
-        // every other list videos.
-        let page = match state.view {
-            View::Channel => Some(matches!(state.channel_tab, ChannelTab::Playlists)),
-            View::Playlist => Some(false),
-            _ => None,
-        };
-        if let Some(playlists) = page {
-            return state
-                .page_more
-                .clone()
-                .filter(|_| in_flight(&state.page_more_state))
-                .map(|more| (Slot::Page, Request::More { more, playlists }));
-        }
-        match state.view {
-            View::Results => state.search_continuation(),
-            View::Subscriptions => state
-                .subscriptions_more
-                .clone()
-                .filter(|_| in_flight(&state.subscriptions_more_state))
-                .map(|more| (Slot::Subscriptions, Request::MoreSubscriptions(more))),
-            View::History if state.history_source() != Some(Source::Device) => state
-                .history_more
-                .clone()
-                .filter(|_| in_flight(&state.history_more_state))
-                .map(|more| (Slot::History, Request::MoreHistory(more))),
-            View::WatchLater if state.source() == Source::Account => state
-                .watch_later_more
-                .clone()
-                .filter(|_| in_flight(&state.watch_later_more_state))
-                .map(|more| (Slot::WatchLater, Request::MoreVideos(more))),
-            View::Liked => state
-                .liked_more
-                .clone()
-                .filter(|_| in_flight(&state.liked_more_state))
-                .map(|more| (Slot::Liked, Request::MoreVideos(more))),
-            View::Playlists => state
-                .playlists_more
-                .clone()
-                .filter(|_| in_flight(&state.playlists_more_state))
-                .map(|more| (Slot::Playlists, Request::MorePlaylists(more))),
-            _ => None,
+        if let Some((slot, request)) = self.state.next_page(can_request) {
+            self.send_continuation(slot, request, allow_probe);
         }
     }
 
@@ -1560,6 +1572,215 @@ mod tests {
             ours: false,
             owner: None,
         }
+    }
+
+    fn signed_in() -> State {
+        State {
+            account: AccountState::SignedIn(1),
+            source: Source::Account,
+            ..State::default()
+        }
+    }
+
+    fn token(request: &Request) -> &str {
+        match request {
+            Request::More { more, .. }
+            | Request::MoreFeed(more)
+            | Request::MoreSubscriptions(more)
+            | Request::MoreHistory(more)
+            | Request::MoreVideos(more)
+            | Request::MorePlaylists(more) => &more.ctoken,
+            _ => panic!("not a continuation"),
+        }
+    }
+
+    #[test]
+    fn the_next_page_of_each_paged_list_is_asked_once_until_it_answers() {
+        type Setup = fn(&mut State);
+        type Expected = fn(&Request) -> bool;
+        let cases: [(View, Setup, Slot, Expected); 8] = [
+            (
+                View::Subscriptions,
+                |state| state.subscriptions_more = Some(more("next")),
+                Slot::Subscriptions,
+                |request| matches!(request, Request::MoreSubscriptions(_)),
+            ),
+            (
+                View::History,
+                |state| state.history_more = Some(more("next")),
+                Slot::History,
+                |request| matches!(request, Request::MoreHistory(_)),
+            ),
+            (
+                View::WatchLater,
+                |state| state.watch_later_more = Some(more("next")),
+                Slot::WatchLater,
+                |request| matches!(request, Request::MoreVideos(_)),
+            ),
+            (
+                View::Liked,
+                |state| state.liked_more = Some(more("next")),
+                Slot::Liked,
+                |request| matches!(request, Request::MoreVideos(_)),
+            ),
+            (
+                View::Playlists,
+                |state| state.playlists_more = Some(more("next")),
+                Slot::Playlists,
+                |request| matches!(request, Request::MorePlaylists(_)),
+            ),
+            (
+                View::Playlist,
+                |state| state.page_more = Some(more("next")),
+                Slot::Page,
+                |request| {
+                    matches!(
+                        request,
+                        Request::More {
+                            playlists: false,
+                            ..
+                        }
+                    )
+                },
+            ),
+            (
+                View::Channel,
+                |state| state.page_more = Some(more("next")),
+                Slot::Page,
+                |request| {
+                    matches!(
+                        request,
+                        Request::More {
+                            playlists: false,
+                            ..
+                        }
+                    )
+                },
+            ),
+            (
+                View::Channel,
+                |state| {
+                    state.channel_tab = ChannelTab::Playlists;
+                    state.page_more = Some(more("next"));
+                },
+                Slot::Page,
+                |request| {
+                    matches!(
+                        request,
+                        Request::More {
+                            playlists: true,
+                            ..
+                        }
+                    )
+                },
+            ),
+        ];
+        for (view, setup, slot, expected) in cases {
+            let mut state = State {
+                view,
+                ..signed_in()
+            };
+            setup(&mut state);
+            let (asked, request) = state.next_page(true).expect("a next page");
+            assert_eq!(asked, slot, "{view:?}");
+            assert!(expected(&request), "{view:?}");
+            assert_eq!(token(&request), "next");
+            // A second click while the page is on its way sends nothing.
+            assert!(state.next_page(true).is_none(), "{view:?}");
+        }
+    }
+
+    #[test]
+    fn device_history_and_watch_later_never_ask_youtube_for_a_next_page() {
+        for view in [View::History, View::WatchLater] {
+            let mut state = State {
+                view,
+                history_more: Some(more("account-only")),
+                watch_later_more: Some(more("account-only")),
+                ..State::default()
+            };
+            assert!(state.next_page(true).is_none(), "{view:?}");
+            assert!(matches!(state.history_more_state, Fetch::Idle));
+            assert!(matches!(state.watch_later_more_state, Fetch::Idle));
+        }
+    }
+
+    #[test]
+    fn a_paused_youtube_gets_no_page_request_but_home_still_draws_the_rows_it_has() {
+        let mut state = State {
+            view: View::Subscriptions,
+            subscriptions_more: Some(more("next")),
+            ..signed_in()
+        };
+        assert!(state.next_page(false).is_none());
+        assert!(matches!(state.subscriptions_more_state, Fetch::Idle));
+
+        let rows = (0..100)
+            .map(|n| Video::from_id(format!("video-{n:03}")))
+            .collect();
+        let mut state = State {
+            view: View::Home,
+            feed_filter: FeedFilter::All,
+            feed: Listing::Ready(rows),
+            feed_shown: 40,
+            feed_more: Some(more("feed")),
+            ..State::default()
+        };
+        assert!(state.next_page(false).is_none());
+        assert_eq!(state.feed_shown, 80);
+        assert!(state.next_page(false).is_none());
+        assert_eq!(state.feed_shown, 120);
+        // Every row is drawn; only now does Home ask for the next page.
+        assert!(state.next_page(false).is_none());
+        assert!(matches!(state.feed_more_state, Fetch::Idle));
+        let (slot, request) = state.next_page(true).expect("the feed's next page");
+        assert_eq!(slot, Slot::Feed);
+        assert_eq!(token(&request), "feed");
+        assert!(matches!(state.feed_more_state, Fetch::Loading));
+        assert!(state.next_page(true).is_none());
+    }
+
+    #[test]
+    fn for_you_continues_through_its_own_slot() {
+        let mut state = State {
+            view: View::Home,
+            feed_filter: FeedFilter::ForYou,
+            for_you_more: Some(more("for-you")),
+            feed_more: Some(more("feed")),
+            ..State::default()
+        };
+        assert!(state.next_page(false).is_none());
+        let (slot, request) = state.next_page(true).expect("For you's next page");
+        assert_eq!(slot, Slot::ForYou);
+        assert!(matches!(&request, Request::MoreVideos(more) if more.ctoken == "for-you"));
+        assert!(state.next_page(true).is_none());
+        assert!(matches!(state.feed_more_state, Fetch::Idle));
+    }
+
+    #[test]
+    fn a_first_page_request_drops_the_lists_continuation() {
+        let mut state = State {
+            subscriptions_more: Some(more("stale")),
+            subscriptions_more_state: Fetch::Failed("offline".into()),
+            history_more: Some(more("stale")),
+            history_more_state: Fetch::Loading,
+            page_more: Some(more("stale")),
+            ..signed_in()
+        };
+        let generation = state.account_history_generation;
+        state.begin_listing(Slot::Subscriptions);
+        assert!(matches!(state.account_subscriptions, Listing::Loading));
+        assert!(state.subscriptions_more.is_none());
+        assert!(matches!(state.subscriptions_more_state, Fetch::Idle));
+        state.begin_listing(Slot::History);
+        assert!(matches!(state.account_history, Listing::Loading));
+        assert!(state.history_more.is_none());
+        assert!(matches!(state.history_more_state, Fetch::Idle));
+        assert_eq!(state.account_history_generation, generation + 1);
+        // Other lists keep their continuation.
+        assert!(state.page_more.is_some());
+        state.begin_listing(Slot::Feed);
+        assert!(matches!(state.feed, Listing::Loading));
     }
 
     fn search_items(kind: innertube::SearchKind, id: &str) -> PageItems {
