@@ -679,30 +679,13 @@ impl App {
     }
 
     pub(super) fn set_sponsorblock(&mut self, on: bool) {
-        self.state.settings.sponsorblock = on;
-        self.state.cast.sponsor_policy_changed();
+        let (unmute, load) = self.state.set_sponsorblock(on);
         self.save_settings();
-        if on
-            && let Some(session) = &self.state.cast.session
-            && !session.video.live
-        {
-            self.backend
-                .send(Command::LoadSegments(session.video.id.clone()));
+        if unmute {
+            self.with_player(|player| player.set_muted(false));
         }
-        if !on {
-            self.clear_sponsor_mute();
-            self.state.segments.clear();
-            self.state.segments_loaded = false;
-            self.state.skipped.clear();
-            for snapshot in self.state.video_tabs.contexts_mut() {
-                snapshot.watch.segments.clear();
-                snapshot.watch.skipped.clear();
-                snapshot.watch.segments_loaded = false;
-            }
-        } else if let Some(video) = &self.state.watching
-            && !video.live
-        {
-            self.backend.send(Command::LoadSegments(video.id.clone()));
+        for id in load {
+            self.backend.send(Command::LoadSegments(id));
         }
     }
 
@@ -711,29 +694,10 @@ impl App {
         category: SponsorCategory,
         behavior: SponsorBehavior,
     ) {
-        if self
-            .state
-            .settings
-            .sponsorblock_categories
-            .behavior_for(category.as_str())
-            != behavior
-        {
-            self.state.cast.sponsor_policy_changed();
-        }
-        self.state
-            .settings
-            .sponsorblock_categories
-            .set(category, behavior);
+        let unmute = self.state.set_sponsor_category(category, behavior);
         self.save_settings();
-        if behavior != SponsorBehavior::AutoSkip
-            && let Some(index) = self.state.sponsor_muted
-            && self
-                .state
-                .segments
-                .get(index)
-                .is_some_and(|segment| segment.category == category.as_str())
-        {
-            self.clear_sponsor_mute();
+        if unmute {
+            self.with_player(|player| player.set_muted(false));
         }
     }
 
@@ -742,18 +706,9 @@ impl App {
         let Some(position) = self.player.as_ref().map(|player| player.status().position) else {
             return;
         };
-        if let Some(index) = self.state.current_skippable_segment(position) {
-            let end = self.state.segments[index].end;
-            self.state.skipped.insert(index);
-            if let Some(muted_index) = self.state.sponsor_muted
-                && (muted_index == index
-                    || self
-                        .state
-                        .segments
-                        .get(muted_index)
-                        .is_none_or(|segment| !within_mute_segment(segment, end)))
-            {
-                self.clear_sponsor_mute();
+        if let Some((end, unmute)) = self.state.skip_segment_at(position) {
+            if unmute {
+                self.with_player(|player| player.set_muted(false));
             }
             self.apply_seek(end);
         }
@@ -1079,6 +1034,82 @@ impl State {
     }
 
     /// First active segment that can be skipped via the skip button (`AutoSkip` or `ManualSkip`).
+    /// Turns SponsorBlock on or off. Returns whether the player must be
+    /// unmuted, and the videos whose segments to load, in order: the one
+    /// on the TV, then the one playing here. Live streams have none.
+    pub(super) fn set_sponsorblock(&mut self, on: bool) -> (bool, Vec<String>) {
+        self.settings.sponsorblock = on;
+        self.cast.sponsor_policy_changed();
+        let mut load = Vec::new();
+        if on
+            && let Some(session) = &self.cast.session
+            && !session.video.live
+        {
+            load.push(session.video.id.clone());
+        }
+        let mut unmute = false;
+        if !on {
+            unmute = self.sponsor_muted.take().is_some();
+            self.segments.clear();
+            self.segments_loaded = false;
+            self.skipped.clear();
+            for snapshot in self.video_tabs.contexts_mut() {
+                snapshot.watch.segments.clear();
+                snapshot.watch.skipped.clear();
+                snapshot.watch.segments_loaded = false;
+            }
+        } else if let Some(video) = &self.watching
+            && !video.live
+        {
+            load.push(video.id.clone());
+        }
+        (unmute, load)
+    }
+
+    /// Sets what a category's segments do. Returns whether the player must
+    /// be unmuted: the segment muting it now stops being auto-skipped.
+    pub(super) fn set_sponsor_category(
+        &mut self,
+        category: SponsorCategory,
+        behavior: SponsorBehavior,
+    ) -> bool {
+        if self
+            .settings
+            .sponsorblock_categories
+            .behavior_for(category.as_str())
+            != behavior
+        {
+            self.cast.sponsor_policy_changed();
+        }
+        self.settings
+            .sponsorblock_categories
+            .set(category, behavior);
+        behavior != SponsorBehavior::AutoSkip
+            && self.sponsor_muted.is_some_and(|index| {
+                self.segments
+                    .get(index)
+                    .is_some_and(|segment| segment.category == category.as_str())
+            })
+            && self.sponsor_muted.take().is_some()
+    }
+
+    /// The skip button at `position`: marks the segment playing skipped.
+    /// Returns where to seek, and whether the player must be unmuted
+    /// because the mute it holds does not reach past the skip.
+    pub(super) fn skip_segment_at(&mut self, position: f64) -> Option<(f64, bool)> {
+        let index = self.current_skippable_segment(position)?;
+        let end = self.segments[index].end;
+        self.skipped.insert(index);
+        let unmute = self.sponsor_muted.is_some_and(|muted_index| {
+            muted_index == index
+                || self
+                    .segments
+                    .get(muted_index)
+                    .is_none_or(|segment| !within_mute_segment(segment, end))
+        }) && self.sponsor_muted.take().is_some();
+        Some((end, unmute))
+    }
+
     pub(super) fn current_skippable_segment(&self, position: f64) -> Option<usize> {
         self.segments.iter().position(|segment| {
             matches!(
@@ -1370,6 +1401,101 @@ mod tests {
         assert!(!state.accept_segments("current", vec![earlier, mute]));
         assert_eq!(state.sponsor_muted, Some(1));
         assert!(state.accept_segments("current", vec![]));
+    }
+
+    fn sponsor_segment(category: &str, start: f64, end: f64, action: SegmentAction) -> Segment {
+        Segment {
+            category: category.to_owned(),
+            start,
+            end,
+            action,
+        }
+    }
+
+    #[test]
+    fn turning_sponsorblock_off_forgets_its_segments_and_unmutes_the_player() {
+        let mut state = State::default();
+        state.settings.sponsorblock = true;
+        state.watching = Some(Video::from_id("abcdefghijk".into()));
+        state.segments = vec![sponsor_segment("sponsor", 10.0, 20.0, SegmentAction::Mute)];
+        state.segments_loaded = true;
+        state.skipped.insert(0);
+        state.sponsor_muted = Some(0);
+        assert_eq!(state.set_sponsorblock(false), (true, Vec::new()));
+        assert!(!state.settings.sponsorblock);
+        assert!(state.segments.is_empty());
+        assert!(!state.segments_loaded);
+        assert!(state.skipped.is_empty());
+        assert_eq!(state.sponsor_muted, None);
+        // Nothing was muted: nothing to unmute.
+        assert_eq!(state.set_sponsorblock(false), (false, Vec::new()));
+    }
+
+    #[test]
+    fn turning_sponsorblock_on_loads_the_segments_of_the_video_playing_unless_it_is_live() {
+        let mut state = State::default();
+        assert_eq!(state.set_sponsorblock(true), (false, Vec::new()));
+        state.watching = Some(Video::from_id("abcdefghijk".into()));
+        assert_eq!(
+            state.set_sponsorblock(true),
+            (false, vec!["abcdefghijk".to_owned()])
+        );
+        assert!(state.settings.sponsorblock);
+        state.watching.as_mut().unwrap().live = true;
+        assert_eq!(state.set_sponsorblock(true), (false, Vec::new()));
+    }
+
+    #[test]
+    fn a_category_that_stops_auto_skipping_releases_only_its_own_mute() {
+        let mut state = State::default();
+        state.settings.sponsorblock = true;
+        state.segments = vec![sponsor_segment("sponsor", 10.0, 20.0, SegmentAction::Mute)];
+        state.sponsor_muted = Some(0);
+        // Another category, or the muting one kept on auto-skip: still muted.
+        assert!(!state.set_sponsor_category(SponsorCategory::Intro, SponsorBehavior::Ignore));
+        assert!(!state.set_sponsor_category(SponsorCategory::Sponsor, SponsorBehavior::AutoSkip));
+        assert_eq!(state.sponsor_muted, Some(0));
+        assert!(state.set_sponsor_category(SponsorCategory::Sponsor, SponsorBehavior::SeekBarOnly));
+        assert_eq!(state.sponsor_muted, None);
+        assert_eq!(
+            state
+                .settings
+                .sponsorblock_categories
+                .behavior_for("sponsor"),
+            SponsorBehavior::SeekBarOnly
+        );
+    }
+
+    #[test]
+    fn the_skip_button_seeks_past_the_segment_and_keeps_a_mute_that_reaches_past_it() {
+        let mut state = State::default();
+        state.settings.sponsorblock = true;
+        state.segments = vec![
+            sponsor_segment("sponsor", 10.0, 20.0, SegmentAction::Skip),
+            sponsor_segment("intro", 30.0, 40.0, SegmentAction::Skip),
+            sponsor_segment("selfpromo", 5.0, 60.0, SegmentAction::Mute),
+        ];
+        // The long segment only holds the mute here; the button skips the others.
+        state
+            .settings
+            .sponsorblock_categories
+            .set(SponsorCategory::Selfpromo, SponsorBehavior::SeekBarOnly);
+        // Outside any skippable segment, or in its last 0.3 s: nothing to skip.
+        assert_eq!(state.skip_segment_at(25.0), None);
+        assert_eq!(state.skip_segment_at(19.8), None);
+        // A mute covering the skip target stays.
+        state.sponsor_muted = Some(2);
+        assert_eq!(state.skip_segment_at(12.0), Some((20.0, false)));
+        assert!(state.skipped.contains(&0));
+        assert_eq!(state.sponsor_muted, Some(2));
+        // A mute that ends before the skip target is released.
+        state.segments[2].end = 35.0;
+        assert_eq!(state.skip_segment_at(31.0), Some((40.0, true)));
+        assert!(state.skipped.contains(&1));
+        assert_eq!(state.sponsor_muted, None);
+        // Skipping the segment that mutes releases it.
+        state.sponsor_muted = Some(0);
+        assert_eq!(state.skip_segment_at(11.0), Some((20.0, true)));
     }
 
     #[test]
