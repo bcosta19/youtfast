@@ -329,4 +329,372 @@ where
             },
         }
     }
+
+    async fn handle_outcome(&mut self, outcome: JobOutcome) {
+        let id = match &outcome {
+            JobOutcome::Finished { id, .. }
+            | JobOutcome::RateLimited { id }
+            | JobOutcome::Failed { id, .. } => id.clone(),
+        };
+        let Some(active) = self.active.remove(&id) else {
+            return;
+        };
+        match (outcome, active.cancel_kind, active.requeue) {
+            (_, Some(CancelKind::Cancel), Some(requeued)) => {
+                self.runner
+                    .remove_partial(self.config.dirs.downloads_partial(&id))
+                    .await;
+                self.queue.push_back(requeued);
+            }
+            (_, Some(CancelKind::Pause), Some(requeued)) => {
+                self.queue.push_back(requeued);
+            }
+            (_, Some(CancelKind::Pause), None) => {
+                (self.emit)(Event::Download(DownloadEvent::Paused { id }));
+            }
+            (_, Some(CancelKind::Cancel), None) => {
+                self.runner
+                    .remove_partial(self.config.dirs.downloads_partial(&id))
+                    .await;
+                (self.emit)(Event::Download(DownloadEvent::Cancelled { id }));
+            }
+            (
+                JobOutcome::Finished {
+                    id,
+                    path,
+                    bytes,
+                    thumbnail,
+                    subtitles,
+                },
+                None,
+                _,
+            ) => {
+                self.runner
+                    .remove_partial(self.config.dirs.downloads_partial(&id))
+                    .await;
+                let title = active.job.video.title.clone();
+                let notify = active.job.notify;
+                let language = active.job.language;
+                (self.emit)(Event::Download(DownloadEvent::Finished {
+                    id,
+                    path,
+                    bytes,
+                    thumbnail,
+                    subtitles,
+                }));
+                if notify {
+                    self.runner.notify_finished(title, language);
+                }
+            }
+            (JobOutcome::RateLimited { id }, None, _) => {
+                self.queue.push_front(active.job);
+                self.waiting_emitted.insert(id.clone());
+                (self.emit)(Event::Download(DownloadEvent::Waiting { id }));
+            }
+            (JobOutcome::Failed { id, error }, None, _) => {
+                (self.emit)(Event::Download(DownloadEvent::Failed { id, error }));
+            }
+        }
+        self.maybe_start_jobs().await;
+    }
+
+    async fn maybe_start_jobs(&mut self) {
+        while self.active.len() < self.parallel && !self.queue.is_empty() {
+            if let Some(deadline) = self.next_start_at
+                && Instant::now() < deadline
+            {
+                break;
+            }
+            self.next_start_at = None;
+
+            if self.tools.is_none() {
+                let detected = self.runner.tools().await;
+                self.tools = Some(detected);
+                (self.emit)(Event::DownloadTools(detected));
+            }
+            let tools = self.tools.unwrap_or_default();
+
+            // Fail tool-missing jobs immediately without consuming a circuit permit.
+            if let Some(front) = self.queue.front() {
+                if !tools.ytdlp {
+                    let job = self.queue.pop_front().expect("checked non-empty");
+                    self.waiting_emitted.remove(&job.id);
+                    (self.emit)(Event::Download(DownloadEvent::Failed {
+                        id: job.id,
+                        error: DownloadError::YtdlpMissing,
+                    }));
+                    continue;
+                }
+                if front.quality.needs_ffmpeg() && !tools.ffmpeg {
+                    let job = self.queue.pop_front().expect("checked non-empty");
+                    self.waiting_emitted.remove(&job.id);
+                    (self.emit)(Event::Download(DownloadEvent::Failed {
+                        id: job.id,
+                        error: DownloadError::FfmpegMissing,
+                    }));
+                    continue;
+                }
+            }
+
+            let intent = if std::mem::take(&mut self.retry_probe_pending) {
+                RequestIntent::UserInitiated
+            } else {
+                RequestIntent::Background
+            };
+            let permit = match self.config.gate.begin(intent) {
+                Ok(permit) => permit,
+                Err(_) => {
+                    for queued in &self.queue {
+                        if self.waiting_emitted.insert(queued.id.clone()) {
+                            (self.emit)(Event::Download(DownloadEvent::Waiting {
+                                id: queued.id.clone(),
+                            }));
+                        }
+                    }
+                    break;
+                }
+            };
+
+            let job = self.queue.pop_front().expect("checked non-empty");
+            self.waiting_emitted.remove(&job.id);
+            self.spawn_job(job, tools.ffmpeg, permit);
+
+            let spacing = (self.config.spacing)();
+            if !spacing.is_zero() {
+                self.next_start_at = Some(Instant::now() + spacing);
+            }
+        }
+        // Never carry a manual RetryNow probe flag over to future background enqueues.
+        self.retry_probe_pending = false;
+    }
+
+    fn spawn_job(&mut self, job: DownloadJob, ffmpeg: bool, permit: RequestPermit) {
+        let id = job.id.clone();
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let temp = self.config.dirs.downloads_partial(&id);
+        let thumbnails = self.config.dirs.download_thumbnails();
+        let args = DownloadArgs {
+            id: id.clone(),
+            quality: job.quality,
+            ffmpeg,
+            home: job.folder.clone(),
+            temp,
+            thumbnails: thumbnails.clone(),
+            subtitles: job.subtitles,
+            subtitle_languages: job.subtitle_languages.clone(),
+            rate_limit_bytes_per_sec: self.speed_limit.per_job_bytes_per_sec(self.parallel as u8),
+        };
+
+        self.active.insert(
+            id.clone(),
+            ActiveJob {
+                job,
+                cancel: cancel_tx,
+                cancel_kind: None,
+                requeue: None,
+            },
+        );
+        (self.emit)(Event::Download(DownloadEvent::Started { id: id.clone() }));
+
+        let runner = self.runner.clone();
+        let emit = self.emit.clone();
+        let progress_interval = self.config.progress_interval;
+
+        self.tasks.spawn(async move {
+            let permit = Arc::new(Mutex::new(Some(permit)));
+            let permit_for_lines = permit.clone();
+            let runner_for_lines = runner.clone();
+            let emit_for_lines = emit.clone();
+            let id_for_lines = id.clone();
+            let thumbs_for_lines = thumbnails.clone();
+            let mut tracker = ProgressTracker::default();
+            let mut last_progress: Option<Instant> = None;
+            let mut marked_success = false;
+
+            let on_line: Box<dyn FnMut(Line) + Send> = Box::new(move |line| match line {
+                Line::Meta(raw) => {
+                    tracker.set_expected_total(raw.filesize_approx);
+                    let meta = Box::new(raw.to_offline_meta());
+                    let thumbnail =
+                        runner_for_lines.find_thumbnail(&thumbs_for_lines, &id_for_lines);
+                    emit_for_lines(Event::Download(DownloadEvent::Meta {
+                        id: id_for_lines.clone(),
+                        meta,
+                        title: raw.title,
+                        channel: raw.channel,
+                        duration: raw.duration,
+                        thumbnail,
+                    }));
+                }
+                Line::Progress {
+                    status,
+                    downloaded,
+                    total,
+                    estimate,
+                    speed,
+                    eta,
+                } => {
+                    if !marked_success && status == "downloading" {
+                        marked_success = true;
+                        if let Some(guard) = permit_for_lines.lock().unwrap().as_mut() {
+                            guard.mark_success();
+                        }
+                    }
+                    let progress = tracker.update(&status, downloaded, total, estimate, speed, eta);
+                    let now = Instant::now();
+                    let due = status == "finished"
+                        || last_progress.is_none_or(|prev| {
+                            now.saturating_duration_since(prev) >= progress_interval
+                        });
+                    if due {
+                        last_progress = Some(now);
+                        emit_for_lines(Event::Download(DownloadEvent::Progress {
+                            id: id_for_lines.clone(),
+                            progress,
+                        }));
+                    }
+                }
+                Line::Merging => {
+                    emit_for_lines(Event::Download(DownloadEvent::Merging {
+                        id: id_for_lines.clone(),
+                    }));
+                }
+                Line::Done(_) | Line::Subtitles(_) | Line::Error(_) => {}
+            });
+
+            let result = runner.run(args, on_line, cancel_rx).await;
+            let held_permit = permit.lock().unwrap().take();
+
+            match result {
+                Ok(output) => {
+                    let runner_for_meta = runner.clone();
+                    let path_for_meta = output.path.clone();
+                    let thumbs_for_meta = thumbnails;
+                    let id_for_meta = id.clone();
+                    let (bytes, thumbnail) = tokio::task::spawn_blocking(move || {
+                        (
+                            runner_for_meta.file_size(&path_for_meta),
+                            runner_for_meta.find_thumbnail(&thumbs_for_meta, &id_for_meta),
+                        )
+                    })
+                    .await
+                    .unwrap_or((0, None));
+                    JobOutcome::Finished {
+                        id,
+                        path: output.path,
+                        bytes,
+                        thumbnail,
+                        subtitles: output.subtitles,
+                    }
+                }
+                Err(DownloadError::BotCheck | DownloadError::RateLimited) => {
+                    if let Some(permit) = held_permit {
+                        permit.limited(None);
+                    }
+                    JobOutcome::RateLimited { id }
+                }
+                Err(error) => JobOutcome::Failed { id, error },
+            }
+        });
+    }
+}
+
+/// Extracts the YouTube video ID from a standard `i.ytimg.com` thumbnail URL.
+pub(crate) fn thumbnail_video_id(url: &str) -> Option<&str> {
+    let rest = url
+        .strip_prefix("https://i.ytimg.com/vi/")
+        .or_else(|| url.strip_prefix("https://i.ytimg.com/vi_webp/"))?;
+    let id = rest.split('/').next()?;
+    youtfast_core::links::is_video_id(id).then_some(id)
+}
+
+/// Reads a saved offline thumbnail for `url` if one exists and passes validation.
+pub(crate) fn lookup_saved_thumbnail(
+    dir: &Path,
+    url: &str,
+) -> youtfast_youtube::thumbs::CacheLookup {
+    let Some(id) = thumbnail_video_id(url) else {
+        return youtfast_youtube::thumbs::CacheLookup::Miss;
+    };
+    let Some(path) = youtfast_youtube::download::find_thumbnail(dir, id) else {
+        return youtfast_youtube::thumbs::CacheLookup::Miss;
+    };
+    youtfast_youtube::thumbs::lookup_cached(&path)
+}
+
+/// Deletes one or more downloaded files (media and any sidecar subtitles) off
+/// the runtime thread, ignoring files that are already missing.
+pub(crate) async fn delete_files(paths: Vec<PathBuf>) -> Result<(), &'static str> {
+    const ERR: &str = "Could not delete the downloaded file.";
+    tokio::task::spawn_blocking(move || {
+        let mut failed = false;
+        for path in paths {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => failed = true,
+            }
+        }
+        if failed { Err(ERR) } else { Ok(()) }
+    })
+    .await
+    .unwrap_or(Err(ERR))
+}
+
+/// Reveals a downloaded file or opens its folder in the desktop file manager.
+pub(crate) fn open_in_folder(path: &Path) -> Result<(), &'static str> {
+    const ERR: &str = "Could not open the download folder.";
+    #[cfg(target_os = "linux")]
+    {
+        let dir = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| ERR)?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = std::process::Command::new("open");
+        if path.is_file() {
+            cmd.arg("-R").arg(path);
+        } else {
+            cmd.arg(path);
+        }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| ERR)?;
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = std::process::Command::new("explorer");
+        if path.is_file() {
+            let mut arg = std::ffi::OsString::from("/select,");
+            arg.push(path.as_os_str());
+            cmd.arg(arg);
+        } else {
+            cmd.arg(path);
+        }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| ERR)?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        let _ = path;
+        Err(ERR)
+    }
 }
