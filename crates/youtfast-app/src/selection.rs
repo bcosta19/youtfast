@@ -316,3 +316,191 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::navigation::Location;
+    use youtfast_core::model::Listing;
+
+    fn sample_videos(n: usize) -> Vec<Video> {
+        (0..n)
+            .map(|i| {
+                let mut v = Video::from_id(format!("vid{i:08}"));
+                v.title = format!("Video {i}");
+                v
+            })
+            .collect()
+    }
+
+    #[test]
+    fn toggle_selects_and_deselects_preserving_order_and_set_invariant() {
+        let mut sel = Selection::default();
+        assert!(!sel.is_active());
+        sel.toggle(View::Results, "a", 0);
+        sel.toggle(View::Results, "c", 2);
+        sel.toggle(View::Results, "b", 1);
+        assert!(sel.is_active_for(View::Results));
+        assert_eq!(sel.ids(), ["a", "c", "b"]);
+        assert!(sel.contains("a") && sel.contains("b") && sel.contains("c"));
+        assert_eq!(sel.anchor, Some(1));
+
+        sel.toggle(View::Results, "c", 2);
+        assert_eq!(sel.ids(), ["a", "b"]);
+        assert!(!sel.contains("c"));
+        assert_eq!(sel.len(), 2);
+        assert_eq!(sel.anchor, Some(2));
+    }
+
+    #[test]
+    fn shift_range_selects_forward_and_backward_from_anchor() {
+        let ids = ["v0", "v1", "v2", "v3", "v4", "v5"];
+        let mut sel = Selection::default();
+
+        // Forward range: 1..=4
+        sel.toggle(View::Playlist, "v1", 1);
+        sel.select_range(View::Playlist, ids, 4);
+        assert_eq!(sel.ids(), ["v1", "v2", "v3", "v4"]);
+        assert_eq!(sel.anchor, Some(4));
+
+        // Backward range from new anchor (4) to 0 adds v0 without duplicating 1..=4
+        sel.select_range(View::Playlist, ids, 0);
+        assert_eq!(sel.ids(), ["v1", "v2", "v3", "v4", "v0"]);
+        assert_eq!(sel.len(), 5);
+        assert_eq!(sel.anchor, Some(0));
+    }
+
+    #[test]
+    fn shift_range_without_valid_anchor_falls_back_to_single_toggle() {
+        let ids = ["v0", "v1", "v2"];
+        let mut sel = Selection::default();
+        sel.select_range(View::Results, ids, 2);
+        assert_eq!(sel.ids(), ["v2"]);
+        assert_eq!(sel.anchor, Some(2));
+
+        // Stale anchor past the shortened list end falls back to single toggle
+        sel.anchor = Some(10);
+        sel.select_range(View::Results, ids, 0);
+        assert_eq!(sel.ids(), ["v2", "v0"]);
+        assert_eq!(sel.anchor, Some(0));
+    }
+
+    #[test]
+    fn select_all_selects_every_loaded_row_without_duplicates() {
+        let mut state = State {
+            view: View::Results,
+            results: Listing::Ready(vec![
+                Video::from_id("aaa00000001".into()),
+                Video::from_id("bbb00000002".into()),
+                Video::from_id("aaa00000001".into()),
+                Video::from_id("ccc00000003".into()),
+            ]),
+            ..State::default()
+        };
+        state.select_all_videos();
+        assert!(state.is_selecting());
+        assert_eq!(
+            state.selection.ids(),
+            ["aaa00000001", "bbb00000002", "ccc00000003"]
+        );
+        assert_eq!(state.selected_videos().len(), 3);
+    }
+
+    #[test]
+    fn clear_items_keeps_mode_and_clear_exits_mode() {
+        let mut sel = Selection::default();
+        sel.toggle(View::WatchLater, "v1", 0);
+        sel.clear_items();
+        assert!(sel.is_active_for(View::WatchLater));
+        assert!(sel.is_empty());
+        assert_eq!(sel.anchor, None);
+
+        sel.toggle(View::WatchLater, "v2", 1);
+        sel.clear();
+        assert!(!sel.is_active());
+        assert!(sel.is_empty());
+        assert_eq!(sel.anchor, None);
+    }
+
+    #[test]
+    fn selection_clears_on_view_switch_and_location_restore() {
+        let mut state = State {
+            view: View::Results,
+            results: Listing::Ready(sample_videos(3)),
+            ..State::default()
+        };
+        state.select_video("vid00000000", 0, false);
+        assert!(state.is_selecting());
+
+        let loc = Location::capture(&state);
+        state.view = View::Home;
+        assert!(!state.is_selecting(), "view change deactivates selection");
+
+        // Restoring the previous Location must not bring selection back.
+        state.view = View::Results;
+        assert!(state.is_selecting());
+        loc.restore(&mut state);
+        assert!(!state.selection.is_active());
+        assert!(state.selection.is_empty());
+    }
+
+    #[test]
+    fn enqueue_and_watch_later_bulk_actions_preserve_order_and_deduplicate() {
+        let videos = sample_videos(4);
+        let mut state = State {
+            view: View::Playlist,
+            page_videos: Listing::Ready(videos.clone()),
+            ..State::default()
+        };
+        // Pre-populate queue and Watch later with vid1 so deduplication is exercised.
+        state.queue.push(videos[1].clone());
+        state.library.toggle_watch_later(videos[1].clone());
+
+        state.select_video(&videos[2].id, 2, false);
+        state.select_video(&videos[1].id, 1, false);
+        state.select_video(&videos[0].id, 0, false);
+        assert_eq!(state.enqueue_selected(), 3);
+        let queue_ids: Vec<&str> = state.queue.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(queue_ids, ["vid00000002", "vid00000001", "vid00000000"]);
+        assert!(!state.selection.is_active());
+
+        state.select_video(&videos[0].id, 0, false);
+        state.select_video(&videos[1].id, 1, false);
+        state.select_video(&videos[3].id, 3, false);
+        assert!(state.add_selected_to_watch_later());
+        assert!(!state.selection.is_active());
+        // vid1 was already in Watch later and must remain (not be toggled off).
+        assert!(state.library.in_watch_later(&videos[0].id));
+        assert!(state.library.in_watch_later(&videos[1].id));
+        assert!(state.library.in_watch_later(&videos[3].id));
+        let wl_ids: Vec<&str> = state
+            .library
+            .watch_later()
+            .iter()
+            .map(|v| v.id.as_str())
+            .collect();
+        assert_eq!(wl_ids, ["vid00000000", "vid00000003", "vid00000001"]);
+    }
+
+    #[test]
+    fn slot_replaces_selection_only_for_matching_view() {
+        let mut state = State {
+            view: View::WatchLater,
+            ..State::default()
+        };
+        state.selection.enter(View::WatchLater);
+        assert!(state.slot_replaces_selection(Slot::WatchLater));
+        assert!(!state.slot_replaces_selection(Slot::Alerts));
+        assert!(!state.slot_replaces_selection(Slot::Feed));
+
+        state.view = View::Home;
+        state.feed_filter = FeedFilter::ForYou;
+        state.selection.enter(View::Home);
+        assert!(state.slot_replaces_selection(Slot::ForYou));
+        assert!(!state.slot_replaces_selection(Slot::Feed));
+
+        state.feed_filter = FeedFilter::All;
+        assert!(state.slot_replaces_selection(Slot::Feed));
+        assert!(!state.slot_replaces_selection(Slot::ForYou));
+    }
+}
