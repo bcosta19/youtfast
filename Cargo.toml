@@ -67,7 +67,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "proce
 # merge it started and a one-file build's real downloader stop with it.
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 # Native discovery of YouTube DIAL TVs, including Samsung AirPlay adverts.
-mdns-sd = { version = "0.21.6", default-features = false, features = ["async"] }
+mdns-sd = { version = "0.22.0", default-features = false, features = ["async"] }
 # Already in the tree through mdns-sd: per-interface SSDP searches.
 if-addrs = "0.15"
 socket2 = "0.6"
