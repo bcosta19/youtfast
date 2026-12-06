@@ -23,6 +23,8 @@ const CONFIRM_WAIT: Duration = Duration::from_secs(60);
 use youtfast_youtube::backoff::RequestGate;
 
 mod dial;
+#[cfg(test)]
+mod fake_http;
 pub mod lounge;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
