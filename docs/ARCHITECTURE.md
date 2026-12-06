@@ -49,15 +49,15 @@ All paths below are relative to [`crates/`](../crates/).
 | Crate | Entry points and responsibility |
 |---|---|
 | `youtfast` | `src/main.rs`: CLI/startup; `src/demo.rs`: offline harness behind `demo`; `build.rs`: Windows icon embedding |
-| `youtfast-ui` | `frame`: views; `palette`: command palette modal; `player`, `watch`, `widgets`, `settings`, `account`: presentation; `bench`: frame-cost harness |
-| `youtfast-app` | `App`, `State`, `Action`; `loading`, `watch`, `accounts`, `notifications`, `player`, `images`, `dearrow`, `device_sync`, `now_playing` |
-| `youtfast-backend` | `src/lib.rs`: runtime, request scheduling and persistence writers; `protocol`: `Command`, `Event`, `Slot`; `sync`: direct peer-to-peer device library listener and client |
+| `youtfast-ui` | `frame`: views; `palette`: command palette modal; `player`, `watch`, `downloads`, `widgets`, `settings`, `account`: presentation; `bench`: frame-cost harness |
+| `youtfast-app` | `App`, `State`, `Action`; `loading`, `watch`, `downloads`, `selection`, `accounts`, `notifications`, `player`, `images`, `dearrow`, `device_sync`, `now_playing` |
+| `youtfast-backend` | `src/lib.rs`: runtime, request scheduling and persistence writers; `protocol`: `Command`, `Event`, `Slot`; `downloads`: signed-out download queue manager; `sync`: direct peer-to-peer device library listener and client |
 | `youtfast-cast` | `src/lib.rs`: Google Cast adapter; `dial`: discovery/app lifecycle; `lounge`: YouTube on TV transport |
-| `youtfast-youtube` | `backoff`: shared request circuit; `innertube`: data/account API; `ytdlp`: extraction JSON; `extras`: captions/storyboards; `thumbs`: bounded image cache; `sponsorblock`: segments; `dearrow`: community titles/thumbnails |
+| `youtfast-youtube` | `backoff`: shared request circuit; `innertube`: data/account API; `ytdlp`: extraction JSON; `download`: signed-out yt-dlp runner, line parser and progress tracker; `extras`: captions/storyboards; `thumbs`: bounded image cache; `sponsorblock`: segments; `dearrow`: community titles/thumbnails |
 | `youtfast-logic` | `alerts`, `history`, `recommend`, `video_tabs`, `warm_pool`: pure decisions over application data |
-| `youtfast-storage` | `library`, `settings`, `account`, `takeout`, `backup`, `sync`, `paths`: persistence, credentials, imports, exports and device sync |
+| `youtfast-storage` | `library`, `settings`, `downloads`, `account`, `takeout`, `backup`, `sync`, `paths`: persistence, credentials, imports, exports and device sync |
 | `youtfast-desktop` | `instance`: single instance; `diagnostics`: redacted logs; `updater`: verified release installation |
-| `youtfast-core` | `model`, `util`, `links`, `privacy`: shared types, formatting, URL parsing and controlled errors; no IO or drawing |
+| `youtfast-core` | `model`, `download`, `util`, `links`, `privacy`: shared types, formatting, URL parsing and controlled errors; no IO or drawing |
 | `youtfast-i18n` | Build script compiles catalogs from `assets/i18n` |
 | `youtfast-mpv` | `ffi`: client API 2.x; `Mpv`: player ownership/status; `render`: OpenGL video surface; `memory`: Linux/glibc allocator tuning and heap trimming |
 | `youtfast-appearance` | `theme`, `icons`, `desktop_font`, `coverage`: palette, transitions, installed fonts, the bundled emoji and fallback faces, colour emoji, and desktop integration |
@@ -350,6 +350,7 @@ sequenceDiagram
 | Feed filter persistence | Rebuild indexes on deserialization, keeping the newest 5,000 unique hidden video IDs and 1,000 unique blocked channels. |
 | Device sync | Optional peer-to-peer sync over Tailscale, NetBird, or private LAN addresses. Local addresses shown in Settings (`sync::local_sync_endpoints`) exclude container/VM bridges, classify VPN interfaces (Tailscale, NetBird, WireGuard, ZeroTier, generic VPN, or local network), and are refined off the UI thread from `tailscale`/`netbird status --json` (`DeviceSyncAddresses`) so macOS `utunN` and renamed adapters show the right VPN icon. `youtfast-backend::sync::transport` completes a Noise `NNpsk0` handshake with a generated 256-bit pairing key before either endpoint sends an encrypted library snapshot. Without a peer address a round finds devices three ways: `sync::discovery` reads `tailscale status --json` and `netbird status --json` (parsed in `youtfast-storage::sync`, output never logged); `sync::lan` broadcasts a 43-byte query on the listen port, answered on its own task by the listener's UDP socket (at most 16 answers a second, never waiting on the socket), with an HMAC-SHA-256 tag under the key over a random nonce, and replies bound to the query's nonce, so datagrams prove the key without revealing or linking it and replays answer nothing; and each snapshot's `peers` field shares the devices the sender completed exchanges with (private addresses only, at most 32; this tells other key holders your devices' private addresses), which the round contacts once more and an inbound exchange queues for the next round. Shared devices that don't answer are not retried for 10 minutes; with an address set, a device neither shares nor follows shared devices. Rounds try every candidate, eight exchanges at a time; the devices reached plus those that connected in during the round are remembered (up to 32), searches are reused for 10 minutes, and `DeviceSyncCompleted` carries one snapshot per device reached. Snapshots are capped at 64 MiB and tombstone maps at 2,000 entries each. Accounts, sessions, alert timestamps, and settings stay local. Reconfiguration cancels active exchanges and the app discards stale device-sync events using a generation independent of the YouTube session. |
 | Settings | `paths::Dirs::settings`: playback, appearance and other preferences; new persisted fields need `#[serde(default)]` |
+| Downloads | `paths::Dirs::downloads`: device-local restartable download queue and history (bounded to 500 records, evicting oldest Finished/Failed first and never active work), persisted through its own `SaveGate` and `App::on_exit` final save; partial files live in `<cache>/downloads/partial/<id>/` and saved thumbnails in `<data>/downloads/thumbnails/` |
 | Invalid input | Preserve invalid JSON/UTF-8 before defaults become writable; read failures or failed backups stop startup |
 | Atomic writes | Durable state rejects non-regular targets and synchronizes the file and parent directory on Unix (`write_atomic`); disposable thumbnail cache entries use atomic `0o600` temp-file rename without `fsync` (`write_atomic_cache`) |
 | Takeout | Parse/merge off the UI thread; subscriptions CSV uses column positions because headings are localized; history comes from `watch-history.json` |
@@ -394,6 +395,58 @@ Cookies stay **only in the credential store and client memory**. They never
 enter library/settings files, caches, logs or error messages. Authentication
 failure invalidates private events from the **entire pending batch**, including
 ones preceding the failure; device imports and thumbnails remain independent.
+
+## Downloads
+
+Device-local video downloads are opt-in (`Settings::downloads.enabled`, gated by
+a one-time notice) and completely independent of signed-in accounts:
+
+- **Signed-out extraction & privacy**: `youtfast-youtube::download` invokes
+  `yt-dlp` directly without a shell, always signed out and with
+  `--ignore-config`, placing the validated watch URL after `--`. Raw tool
+  output, titles, video IDs, and local paths are never logged; errors are
+  classified into fixed `DownloadError` variants. Merging separate streams
+  (480p/720p/1080p) requires `ffmpeg` on `PATH`; without `ffmpeg` (including in
+  Flatpak), only single-file 360p and audio-only formats are offered. When
+  `ffmpeg` is present, `--embed-chapters` is passed automatically; with
+  **Save subtitles** enabled, caption languages from `player::caption_languages`
+  plus the original track are fetched (`--write-subs --write-auto-subs
+  --sub-format vtt/best`), embedded with `--embed-subs` when `ffmpeg` is
+  present, or captured as sidecar `.vtt` paths on `DownloadRecord::subtitles`
+  otherwise.
+- **Queue & shared request circuit**: `youtfast-backend::downloads` runs a
+  dedicated manager task owning the FIFO queue (reorderable via
+  `DownloadControl::Reorder` without affecting active jobs), active cancel
+  handles, a configurable concurrency limit (1–3, default 1), an optional
+  per-job bandwidth cap (`DownloadControl::SetSpeedLimit`, dividing total
+  **Speed limit** across simultaneous downloads via `-r` for newly started
+  jobs), and a random 2–6 s delay between job starts. Jobs acquire
+  `RequestIntent::Background` permits from the process-wide `RequestGate` (only
+  an explicit `RetryNow` may probe with `RequestIntent::UserInitiated`), mark
+  success on the first downloading progress line, and re-queue at the front
+  while pausing the circuit on `BotCheck` or `RateLimited`. Pausing leaves
+  `.part` files in `downloads_partial(id)` for resumption; cancelling deletes
+  them. Progress events are throttled to at most four per second per job.
+  `Event::Download`, `Event::DownloadTools`, and `Event::DownloadFolderPicked`
+  are on `Event::current`'s account-independent allowlist.
+- **Persistence & offline playback**: `downloads.json` uses `load_json`,
+  `write_atomic`, and a dedicated `SaveGate` sealed by `Backend::save_downloads_final`
+  during `App::on_exit`; `Dirs::export_path` rejects `downloads.json` as an
+  export target. Opening a video whose finished file exists on disk loads it
+  directly via `Mpv::load_direct` (`ytdl=no`, no `begin_playback` permit, no
+  quality menu, attaching any recorded sidecar `DirectLoad::sub_files` via
+  per-file `sub-files-append`), seeds watch-page details from saved
+  `OfflineMeta` when uncached and keeps them with an offline note if
+  `LoadDetails` fails, and `Command::CacheThumbnails` falls back to validated
+  saved thumbnails in `Dirs::download_thumbnails()`. Deleting a download file
+  also removes its recorded sidecar subtitle files via
+  `Command::DeleteDownloadFiles`.
+- **In-memory multi-select**: `youtfast-app::selection` holds ephemeral
+  view-scoped selection state (`State::selection`, never persisted, cleared on
+  navigation, refresh, account switch, or in-place listing mutation) supporting
+  toggle, Shift+click range, select-all, and bulk **Download** (routed through
+  the 200-cap `DownloadAll` confirmation), **Add to queue**, and **Watch later**
+  actions across video listings.
 
 ## Casting
 
