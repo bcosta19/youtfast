@@ -189,10 +189,14 @@ fn has_channel_id(state: &State) -> bool {
 
 /// How many rows the open page of the menu has.
 fn menu_rows(state: &State, status: &Status, live: bool) -> usize {
+    let captions = !status.subtitles.is_empty()
+        || (status.direct_stream && !status.idle && !state.playing_local);
     match state.player_menu {
         PlayerMenu::Closed => 0,
         PlayerMenu::Main => {
-            4 + usize::from(!at_live_edge(live, status)) + usize::from(status.captions_available())
+            3 + usize::from(!state.playing_local)
+                + usize::from(!at_live_edge(live, status))
+                + usize::from(captions)
         }
         PlayerMenu::Speed => 1 + usize::from(!live && has_channel_id(state)) + SPEEDS.len(),
         PlayerMenu::Quality => 2 + offered(state).len(),
@@ -290,32 +294,34 @@ fn main_menu(
             state.player_menu = PlayerMenu::Speed;
         }
     }
-    let playing = (status.video_width > 0 && status.video_height > 0).then(|| {
-        Resolution::from_size(
-            status.video_width as u32,
-            status.video_height as u32,
-            status.fps.round() as u32,
-        )
-    });
-    let quality = if state.audio_only {
-        tr(locale, "Audio only").into_owned()
-    } else {
-        match (state.settings.quality, playing) {
-            (Quality::Auto, Some(playing)) => trf(
-                locale,
-                "Auto · {resolution}",
-                &[("resolution", &playing.label())],
-            ),
-            (Quality::Auto, None) => tr(locale, "Auto").into_owned(),
-            (_, Some(playing)) => playing.label(),
-            (Quality::Max(lines), None) => format!("{lines}p"),
+    if !state.playing_local {
+        let playing = (status.video_width > 0 && status.video_height > 0).then(|| {
+            Resolution::from_size(
+                status.video_width as u32,
+                status.video_height as u32,
+                status.fps.round() as u32,
+            )
+        });
+        let quality = if state.audio_only {
+            tr(locale, "Audio only").into_owned()
+        } else {
+            match (state.settings.quality, playing) {
+                (Quality::Auto, Some(playing)) => trf(
+                    locale,
+                    "Auto · {resolution}",
+                    &[("resolution", &playing.label())],
+                ),
+                (Quality::Auto, None) => tr(locale, "Auto").into_owned(),
+                (_, Some(playing)) => playing.label(),
+                (Quality::Max(lines), None) => format!("{lines}p"),
+            }
+        };
+        if value_row(ui, &tr(locale, "Quality"), &quality)
+            .on_hover_text(playback_details(status, locale))
+            .clicked()
+        {
+            state.player_menu = PlayerMenu::Quality;
         }
-    };
-    if value_row(ui, &tr(locale, "Quality"), &quality)
-        .on_hover_text(playback_details(status, locale))
-        .clicked()
-    {
-        state.player_menu = PlayerMenu::Quality;
     }
 }
 

@@ -18,6 +18,7 @@ const WARM_BUFFER_BACK: &str = "8MiB";
 pub(super) struct WarmSlot {
     player: Mpv,
     surface: Option<VideoSurface>,
+    playing_local: bool,
 }
 
 impl WarmSlot {
@@ -282,6 +283,8 @@ impl State {
         self.resolutions.clear();
         self.player_error = None;
         self.seek_preview = None;
+        self.playing_local = false;
+        self.offline_details = false;
     }
 
     fn renew_comment_image(&mut self, comment: &str, manual: bool) -> bool {
@@ -516,6 +519,15 @@ impl App {
                         .playback_request
                         .take_if(|request| request.load == load)
                     else {
+                        if self.state.playing_local
+                            && self
+                                .player
+                                .as_ref()
+                                .is_some_and(|player| player.load_id() == load)
+                        {
+                            self.playback_report.cancel();
+                            self.state.player_error = Some(failure_message(failure).into());
+                        }
                         continue;
                     };
                     if let Some(fallback) = self
@@ -744,9 +756,12 @@ impl App {
     }
 
     fn open_video(&mut self, mut video: Video, allow_probe: bool, origin: OpenOrigin) {
+        let local_file = (!video.live)
+            .then(|| self.state.local_download_file(&video.id))
+            .flatten();
         let warm_hit =
             !video.live && self.player.is_some() && self.warm_pool.contains_warm(&video.id);
-        let admission = if warm_hit {
+        let admission = if warm_hit || local_file.is_some() {
             None
         } else {
             self.player
@@ -786,6 +801,7 @@ impl App {
         let can_demote = outgoing_id.is_some() && outgoing_loaded && !outgoing_live;
         let now_secs = self.warm_clock_secs();
         let mut promoted_warm = false;
+        let mut promoted_local = false;
         if warm_hit {
             if can_demote
                 && let Some(playing) = outgoing_id
@@ -796,6 +812,7 @@ impl App {
                 let outgoing = WarmSlot {
                     player: outgoing_player,
                     surface: outgoing_surface,
+                    playing_local: self.state.playing_local,
                 };
                 match self
                     .warm_pool
@@ -805,6 +822,7 @@ impl App {
                         self.player = Some(target.player);
                         self.surface = target.surface;
                         promoted_warm = true;
+                        promoted_local = target.playing_local;
                     }
                     Err(outgoing) => {
                         self.player = Some(outgoing.player);
@@ -816,6 +834,7 @@ impl App {
                     let mut old = WarmSlot {
                         player: old_player,
                         surface: self.surface.take(),
+                        playing_local: self.state.playing_local,
                     };
                     old.stop();
                     let _ = self.warm_pool.park_idle(old);
@@ -823,6 +842,7 @@ impl App {
                 self.player = Some(target.player);
                 self.surface = target.surface;
                 promoted_warm = true;
+                promoted_local = target.playing_local;
             }
         } else if can_demote
             && let Some(playing) = outgoing_id
@@ -833,6 +853,7 @@ impl App {
             let outgoing = WarmSlot {
                 player: outgoing_player,
                 surface: outgoing_surface,
+                playing_local: self.state.playing_local,
             };
             match self
                 .warm_pool
@@ -1025,10 +1046,30 @@ impl App {
                 self.playback_request = None;
                 self.state.player_error = None;
                 self.active_streams = cached_streams;
+                self.state.playing_local = promoted_local;
                 if let Err(error) = player.set_paused(restore_paused) {
                     log::warn!("mpv: {error}");
                 }
+            } else if let Some(local_path) = local_file {
+                let path = local_path.to_string_lossy();
+                let sub_files = self.state.local_download_subtitles(&video.id);
+                self.state.player_error = player
+                    .load_direct(&mpv::DirectLoad {
+                        primary_url: &path,
+                        audio_url: None,
+                        user_agent: None,
+                        sub_files: &sub_files,
+                        start,
+                        paused: restore_paused,
+                    })
+                    .err()
+                    .map(|error| error.to_string());
+                self.playback_request = None;
+                self.active_streams = None;
+                self.direct_fallback = None;
+                self.state.playing_local = self.state.player_error.is_none();
             } else {
+                self.state.playing_local = false;
                 match admission.expect("playback admission requires a player") {
                     Ok(request) => {
                         let signed_in = take_bot_check_retry(
@@ -1130,11 +1171,16 @@ impl App {
         } else {
             match self.details_cache.get(&id, util::now(), DETAILS_FRESH) {
                 Some(details) => self.show_details(details.clone()),
-                None => self.backend.send(Command::LoadDetails {
-                    generation: self.details_generation,
-                    id,
-                    allow_probe: false,
-                }),
+                None => {
+                    if let Some(offline) = self.state.offline_details_for(&id) {
+                        self.state.details = Fetch::Ready(offline);
+                    }
+                    self.backend.send(Command::LoadDetails {
+                        generation: self.details_generation,
+                        id,
+                        allow_probe: false,
+                    });
+                }
             }
         }
     }
@@ -1165,11 +1211,27 @@ impl App {
         }
         match result {
             Ok(details) => {
+                self.state.offline_details = false;
                 self.details_cache
                     .put(details.id.clone(), util::now(), details.clone());
                 self.show_details(details);
             }
-            Err(error) => self.state.details = Fetch::Failed(error),
+            Err(error) => {
+                if let Some(offline) = self
+                    .state
+                    .watching
+                    .as_ref()
+                    .and_then(|video| self.state.offline_details_for(&video.id))
+                {
+                    if self.state.details.ready().is_none() {
+                        self.state.details = Fetch::Ready(offline);
+                    }
+                    self.state.offline_details = true;
+                } else {
+                    self.state.offline_details = false;
+                    self.state.details = Fetch::Failed(error);
+                }
+            }
         }
     }
 
@@ -1461,7 +1523,9 @@ impl App {
             log::warn!("mpv: {error}");
             return;
         }
-        self.reload_playback(false);
+        if !self.state.playing_local {
+            self.reload_playback(false);
+        }
     }
 
     /// Bounds the streams from now on, and reloads the video being watched
@@ -1496,7 +1560,9 @@ impl App {
             log::warn!("mpv: {error}");
             return;
         }
-        self.reload_playback(false);
+        if !self.state.playing_local {
+            self.reload_playback(false);
+        }
     }
 
     /// Back to the watch page of the video playing, from the mini player
@@ -1672,6 +1738,18 @@ fn visible_videos(state: &State, opening: &Video) -> Vec<Video> {
             .history_rows()
             .iter()
             .map(|row| row.video.clone())
+            .collect(),
+        View::Downloads => state
+            .downloads
+            .items
+            .iter()
+            .filter(|record| {
+                matches!(
+                    record.state,
+                    youtfast_storage::downloads::DownloadState::Finished { .. }
+                )
+            })
+            .map(|record| record.video.clone())
             .collect(),
         _ => Vec::new(),
     }

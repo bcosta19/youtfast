@@ -369,9 +369,41 @@ impl App {
         let Some(video) = &self.state.watching else {
             return;
         };
+        let local_file = (!video.live)
+            .then(|| self.state.local_download_file(&video.id))
+            .flatten();
         let Some(player) = &mut self.player else {
             return;
         };
+        if let Some(local_path) = local_file {
+            if let Some(surface) = &self.surface {
+                surface.forget();
+            }
+            let start = if self.playback_deferred {
+                self.playback_deferred = false;
+                self.state.library.resume_position(&video.id)
+            } else {
+                Some(player.status().position.max(0.0))
+            };
+            let path = local_path.to_string_lossy();
+            let sub_files = self.state.local_download_subtitles(&video.id);
+            self.state.player_error = player
+                .load_direct(&mpv::DirectLoad {
+                    primary_url: &path,
+                    audio_url: None,
+                    user_agent: None,
+                    sub_files: &sub_files,
+                    start,
+                    paused: false,
+                })
+                .err()
+                .map(|error| error.to_string());
+            self.playback_request = None;
+            self.active_streams = None;
+            self.direct_fallback = None;
+            self.state.playing_local = self.state.player_error.is_none();
+            return;
+        }
         let request = match self.backend.begin_playback(true) {
             Ok(request) => request,
             Err(message) => {
@@ -551,7 +583,7 @@ impl App {
         let Some(status) = self.player.as_ref().map(Mpv::status) else {
             return;
         };
-        if status.direct_stream {
+        if status.direct_stream && !self.state.playing_local {
             self.reload_playback(true);
         } else if status.subtitles.iter().any(|subtitle| subtitle.selected) {
             self.set_subtitle(None);
