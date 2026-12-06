@@ -724,3 +724,235 @@ impl App {
         self.apply(ctx, Action::Navigate(View::Downloads));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use youtfast_core::download::{DownloadError, DownloadTools};
+    use youtfast_core::model::Chapter;
+    use youtfast_storage::downloads::OfflineMeta;
+
+    fn video(n: usize) -> Video {
+        let id = format!("{n:011}");
+        let mut v = Video::from_id(id);
+        v.title = format!("Video {n}");
+        v.channel = Some("Channel".into());
+        v
+    }
+
+    fn record(n: usize, state: DownloadState) -> DownloadRecord {
+        let v = video(n);
+        DownloadRecord {
+            id: v.id.clone(),
+            video: v,
+            quality: DownloadQuality::Audio,
+            added_at: n as i64,
+            state,
+            meta: None,
+            thumbnail: None,
+            subtitles: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn download_all_dedupes_skips_existing_and_caps_at_200() {
+        let mut state = State::default();
+        state.downloads.insert(record(
+            0,
+            DownloadState::Finished {
+                path: PathBuf::from("done.m4a"),
+                bytes: 100,
+                finished_at: 1,
+            },
+        ));
+        state.downloads.insert(record(1, DownloadState::Queued));
+        state.downloads.insert(record(2, DownloadState::Paused));
+        state.downloads.insert(record(
+            3,
+            DownloadState::Failed {
+                error: DownloadError::Network,
+            },
+        ));
+
+        let mut input = vec![video(0), video(1), video(2), video(3), video(3)];
+        for n in 4..260 {
+            input.push(video(n));
+        }
+
+        let batch = state.prepare_download_batch(input, Some(DownloadQuality::Video(720)));
+        assert_eq!(batch.quality, DownloadQuality::Video(720));
+        assert_eq!(batch.videos.len(), MAX_BATCH_DOWNLOAD);
+        assert_eq!(batch.videos[0].id, "00000000003");
+        assert!(!batch.videos.iter().any(|v| v.id == "00000000000"));
+        assert!(!batch.videos.iter().any(|v| v.id == "00000000001"));
+        assert!(!batch.videos.iter().any(|v| v.id == "00000000002"));
+    }
+
+    #[test]
+    fn startup_requeues_only_queued_records_when_enabled() {
+        let mut state = State::default();
+        state.downloads.insert(record(1, DownloadState::Queued));
+        state.downloads.insert(record(2, DownloadState::Paused));
+        state.downloads.insert(record(
+            3,
+            DownloadState::Finished {
+                path: PathBuf::from("ok.mp4"),
+                bytes: 500,
+                finished_at: 5,
+            },
+        ));
+        state.downloads.insert(record(
+            4,
+            DownloadState::Failed {
+                error: DownloadError::Other,
+            },
+        ));
+
+        // Disabled by default -> nothing starts.
+        assert!(state.queued_downloads_to_start().is_empty());
+
+        state.settings.downloads.notice_accepted = true;
+        state.settings.downloads.enabled = true;
+        let jobs = state.queued_downloads_to_start();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, "00000000001");
+    }
+
+    #[test]
+    fn offline_details_and_local_file_resolution_work_without_network() {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(format!(
+                "app-offline-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.mp4");
+        std::fs::write(&file, b"mp4").unwrap();
+
+        let mut rec = record(
+            7,
+            DownloadState::Finished {
+                path: file.clone(),
+                bytes: 3,
+                finished_at: 99,
+            },
+        );
+        rec.meta = Some(OfflineMeta {
+            description: "Saved offline text".into(),
+            chapters: vec![Chapter {
+                name: "Start".into(),
+                seconds: 0,
+            }],
+            upload_date: Some("2025-01-10".into()),
+            views: Some(4200),
+            channel_id: Some("UCtest123".into()),
+        });
+
+        let mut state = State::default();
+        state.downloads.insert(rec);
+        assert_eq!(state.local_download_file("00000000007"), Some(file.clone()));
+
+        let details = state.offline_details_for("00000000007").unwrap();
+        assert_eq!(details.title, "Video 7");
+        assert_eq!(details.views, 4200);
+        assert_eq!(details.published_date.as_deref(), Some("2025-01-10"));
+        assert_eq!(details.channel.id, "UCtest123");
+        assert_eq!(details.chapters.len(), 1);
+        assert_eq!(
+            details.description,
+            vec![Span::Text("Saved offline text".into())]
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(state.local_download_file("00000000007"), None);
+    }
+
+    #[test]
+    fn effective_quality_falls_back_to_single_without_ffmpeg() {
+        let mut state = State::default();
+        state.settings.downloads.quality = DownloadQuality::Video(1080);
+        state.download_tools = Some(DownloadTools {
+            ytdlp: true,
+            ffmpeg: false,
+        });
+        assert_eq!(
+            state.effective_download_quality(None),
+            DownloadQuality::Single
+        );
+        assert_eq!(
+            state.effective_download_quality(Some(DownloadQuality::Audio)),
+            DownloadQuality::Audio
+        );
+    }
+
+    #[test]
+    fn move_download_reorders_pending_queue_without_touching_active_jobs() {
+        let mut state = State::default();
+        for n in 1..=4 {
+            state.downloads.insert(record(n, DownloadState::Queued));
+        }
+        // Mark job 1 as active (Downloading).
+        state.download_status.insert(
+            "00000000001".into(),
+            DownloadStatus::Downloading(DownloadProgress::default()),
+        );
+
+        // Moving an active job is a no-op.
+        assert_eq!(state.move_download("00000000001", 2), None);
+
+        // Move job 4 (queued index 2) to top of pending queue (index 0).
+        let order = state.move_download("00000000004", 0).unwrap();
+        assert_eq!(order, ["00000000004", "00000000002", "00000000003"]);
+        assert_eq!(state.downloads.items[0].id, "00000000001");
+
+        // Move job 4 down to index 1.
+        let order = state.move_download("00000000004", 1).unwrap();
+        assert_eq!(order, ["00000000002", "00000000004", "00000000003"]);
+
+        // Move job 3 up to index 1.
+        let order = state.move_download("00000000003", 1).unwrap();
+        assert_eq!(order, ["00000000002", "00000000003", "00000000004"]);
+    }
+
+    #[test]
+    fn make_download_job_carries_subtitle_preferences_and_local_subtitles_filter_existing_files() {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(format!(
+                "app-subs-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let existing = dir.join("clip.en.vtt");
+        let missing = dir.join("clip.fr.vtt");
+        std::fs::write(&existing, b"WEBVTT\n").unwrap();
+
+        let mut state = State::default();
+        state.settings.captions = Some("pt-BR".into());
+        let mut rec = record(9, DownloadState::Queued);
+        rec.subtitles = vec![existing.clone(), missing];
+        state.downloads.insert(rec.clone());
+
+        let off_job = state.make_download_job(&rec);
+        assert!(!off_job.subtitles);
+        assert!(off_job.subtitle_languages.is_empty());
+
+        state.settings.downloads.save_subtitles = true;
+        let on_job = state.make_download_job(&rec);
+        assert!(on_job.subtitles);
+        assert!(on_job.subtitle_languages.contains(&"pt".to_owned()));
+        assert!(on_job.subtitle_languages.contains(&"en".to_owned()));
+
+        assert_eq!(
+            state.local_download_subtitles("00000000009"),
+            vec![existing.to_string_lossy().into_owned()]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
