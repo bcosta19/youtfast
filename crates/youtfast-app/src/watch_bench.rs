@@ -364,6 +364,7 @@ fn run_rss_child(scenario: &str, url: &str) {
             primary_url: url,
             audio_url: None,
             user_agent: None,
+            sub_files: &[],
             start: None,
             paused: true,
         })
@@ -557,6 +558,7 @@ fn tab_switch_phase_benchmarks() {
             primary_url: &http_url,
             audio_url: None,
             user_agent: None,
+            sub_files: &[],
             start: Some(3.0),
             paused: false,
         })
@@ -567,6 +569,7 @@ fn tab_switch_phase_benchmarks() {
             primary_url: &http_url,
             audio_url: None,
             user_agent: None,
+            sub_files: &[],
             start: Some(6.0),
             paused: true,
         })
@@ -583,6 +586,7 @@ fn tab_switch_phase_benchmarks() {
                 primary_url: &http_url,
                 audio_url: None,
                 user_agent: None,
+                sub_files: &[],
                 start: Some(2.0 + (i % 5) as f64),
                 paused: false,
             })

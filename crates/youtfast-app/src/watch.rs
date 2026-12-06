@@ -1056,6 +1056,7 @@ impl App {
                                     primary_url: &cached.streams.primary_url,
                                     audio_url: cached.streams.audio_url.as_deref(),
                                     user_agent: cached.streams.user_agent.as_deref(),
+                                    sub_files: &[],
                                     start,
                                     paused: restore_paused,
                                 })

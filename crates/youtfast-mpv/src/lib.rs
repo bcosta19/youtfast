@@ -219,12 +219,13 @@ impl Tracks {
     }
 }
 
-/// Pre-extracted direct media stream URLs passed to [`Mpv::load_direct`]
-/// without invoking `ytdl_hook`.
+/// Pre-extracted direct media stream URLs or local files passed to
+/// [`Mpv::load_direct`] without invoking `ytdl_hook`.
 pub struct DirectLoad<'a> {
     pub primary_url: &'a str,
     pub audio_url: Option<&'a str>,
     pub user_agent: Option<&'a str>,
+    pub sub_files: &'a [String],
     pub start: Option<f64>,
     pub paused: bool,
 }
@@ -1267,6 +1268,11 @@ fn direct_load_options(spec: &DirectLoad<'_>) -> String {
     if let Some(ua) = spec.user_agent {
         parts.push(format!("user-agent=%{}%{ua}", ua.len()));
     }
+    for sub in spec.sub_files {
+        if !sub.is_empty() {
+            parts.push(format!("sub-files-append=%{}%{sub}", sub.len()));
+        }
+    }
     parts.join(",")
 }
 
@@ -2091,10 +2097,15 @@ mod tests {
 
     #[test]
     fn direct_load_options_length_quote_urls_and_headers() {
+        let subs = vec![
+            "/downloads/My Video, Part 1 [dQw4w9WgXcQ].en.vtt".to_owned(),
+            "/downloads/My Video, Part 1 [dQw4w9WgXcQ].pt-orig.vtt".to_owned(),
+        ];
         let options = direct_load_options(&DirectLoad {
             primary_url: "https://video.example.invalid/stream?a=1,2",
             audio_url: Some("https://audio.example.invalid/a?x=1,2"),
             user_agent: Some("Mozilla/5.0 (X11; Linux, x86_64)"),
+            sub_files: &subs,
             start: Some(42.5),
             paused: true,
         });
@@ -2103,11 +2114,14 @@ mod tests {
         assert!(options.contains("start=42.500"));
         assert!(options.contains("audio-file=%37%https://audio.example.invalid/a?x=1,2"));
         assert!(options.contains("user-agent=%32%Mozilla/5.0 (X11; Linux, x86_64)"));
+        assert!(options.contains(&format!("sub-files-append=%{}%{}", subs[0].len(), subs[0])));
+        assert!(options.contains(&format!("sub-files-append=%{}%{}", subs[1].len(), subs[1])));
 
         let minimal = direct_load_options(&DirectLoad {
             primary_url: "https://video.example.invalid/s",
             audio_url: None,
             user_agent: None,
+            sub_files: &[],
             start: Some(0.0),
             paused: false,
         });
