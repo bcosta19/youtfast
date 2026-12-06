@@ -185,7 +185,7 @@ pub(crate) async fn run_manager<R, E>(
                 }
                 let status = *gate_status.borrow_and_update();
                 if status == Status::Ready {
-                    state.waiting_emitted.clear();
+                    state.release_waiting();
                     state.maybe_start_jobs().await;
                 }
             }
@@ -232,6 +232,22 @@ where
         }
         let deadline = self.next_start_at?;
         (deadline > Instant::now()).then_some(deadline)
+    }
+
+    /// Tells the app that jobs shown as waiting for YouTube are plain queued
+    /// again, in queue order, once the request circuit reopens.
+    fn release_waiting(&mut self) {
+        if self.waiting_emitted.is_empty() {
+            return;
+        }
+        for queued in &self.queue {
+            if self.waiting_emitted.contains(&queued.id) {
+                (self.emit)(Event::Download(DownloadEvent::Queued {
+                    id: queued.id.clone(),
+                }));
+            }
+        }
+        self.waiting_emitted.clear();
     }
 
     async fn handle_command(&mut self, command: ManagerCommand) {
@@ -995,6 +1011,21 @@ mod tests {
             .expect("probe after deadline");
         probe.success();
         assert_eq!(gate_for_test.status(), Status::Ready);
+
+        // Both leave "waiting for YouTube" in queue order before anything starts,
+        // so a job that keeps waiting for a free slot does not stay marked.
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Queued {
+                id: "00000000001".into()
+            }
+        );
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Queued {
+                id: "00000000002".into()
+            }
+        );
 
         // Job 1 (re-queued at front) starts first and completes, followed by job 2.
         assert_eq!(

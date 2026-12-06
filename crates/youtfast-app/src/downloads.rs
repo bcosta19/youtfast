@@ -162,6 +162,14 @@ impl State {
         })
     }
 
+    /// Drops the "waiting for YouTube" status of a job the manager queued
+    /// again; any other transient status is newer and stays.
+    pub fn release_waiting_download(&mut self, id: &str) {
+        if matches!(self.download_status.get(id), Some(DownloadStatus::Waiting)) {
+            self.download_status.remove(id);
+        }
+    }
+
     /// Classifies a video's current download state for buttons and context menus.
     pub fn download_button_state(&self, id: &str) -> DownloadButtonState {
         if let Some(status) = self.download_status.get(id) {
@@ -355,6 +363,7 @@ impl App {
                         .insert(id, DownloadStatus::Waiting);
                 }
             }
+            DownloadEvent::Queued { id } => self.state.release_waiting_download(&id),
             DownloadEvent::Started { id } => {
                 if self.state.downloads.contains(&id) {
                     self.state
@@ -787,6 +796,34 @@ mod tests {
         assert!(!batch.videos.iter().any(|v| v.id == "00000000000"));
         assert!(!batch.videos.iter().any(|v| v.id == "00000000001"));
         assert!(!batch.videos.iter().any(|v| v.id == "00000000002"));
+    }
+
+    #[test]
+    fn requeued_job_leaves_waiting_but_keeps_a_newer_status() {
+        let mut state = State::default();
+        state.downloads.insert(record(1, DownloadState::Queued));
+        state.downloads.insert(record(2, DownloadState::Queued));
+        state
+            .download_status
+            .insert("00000000001".into(), DownloadStatus::Waiting);
+        state.download_status.insert(
+            "00000000002".into(),
+            DownloadStatus::Downloading(DownloadProgress::default()),
+        );
+        assert!(state.downloads_waiting());
+
+        state.release_waiting_download("00000000001");
+        state.release_waiting_download("00000000002");
+
+        assert!(!state.downloads_waiting());
+        assert_eq!(
+            state.download_button_state("00000000001"),
+            DownloadButtonState::Queued
+        );
+        assert!(matches!(
+            state.download_button_state("00000000002"),
+            DownloadButtonState::Downloading(_)
+        ));
     }
 
     #[test]

@@ -260,6 +260,11 @@ pub enum DownloadEvent {
     Waiting {
         id: String,
     },
+    /// A job that was waiting for YouTube is queued again, without a
+    /// transient status, because the request circuit reopened.
+    Queued {
+        id: String,
+    },
     Started {
         id: String,
     },
