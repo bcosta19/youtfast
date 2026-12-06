@@ -385,25 +385,11 @@ impl App {
             } else {
                 Some(player.status().position.max(0.0))
             };
-            let path = local_path.to_string_lossy();
-            let sub_files = self.state.local_download_subtitles(&video.id);
-            self.state.player_error = player
-                .load_direct(&mpv::DirectLoad {
-                    primary_url: &path,
-                    audio_url: None,
-                    user_agent: None,
-                    sub_files: &sub_files,
-                    start,
-                    paused: false,
-                })
-                .err()
-                .map(|error| error.to_string());
-            self.playback_request = None;
-            self.active_streams = None;
-            self.direct_fallback = None;
-            self.state.playing_local = self.state.player_error.is_none();
+            let id = video.id.clone();
+            self.queue_local_playback(&id, local_path, start, false);
             return;
         }
+        self.pending_local_playback = None;
         let request = match self.backend.begin_playback(true) {
             Ok(request) => request,
             Err(message) => {

@@ -1,5 +1,7 @@
 //! The watch page: the video playing, its details and its comments.
 
+use std::path::PathBuf;
+
 use super::*;
 use youtfast_logic::warm_pool::AcquireResult;
 use youtfast_youtube::backoff::{RequestIntent, RequestPermit};
@@ -13,6 +15,13 @@ const WARM_IDLE_TTL_SECS: u64 = 300;
 /// Shrunk demuxer budget applied while a player slot is paused in the warm pool.
 const WARM_BUFFER_AHEAD: &str = "24MiB";
 const WARM_BUFFER_BACK: &str = "8MiB";
+
+pub(super) struct LocalPlayback {
+    path: PathBuf,
+    subtitles: Vec<String>,
+    start: Option<f64>,
+    paused: bool,
+}
 
 /// Inactive `(Mpv, VideoSurface)` pair owned by [`App::warm_pool`].
 pub(super) struct WarmSlot {
@@ -397,6 +406,27 @@ impl State {
 }
 
 impl App {
+    pub(super) fn queue_local_playback(
+        &mut self,
+        video_id: &str,
+        path: PathBuf,
+        start: Option<f64>,
+        paused: bool,
+    ) {
+        self.pending_local_playback = Some(LocalPlayback {
+            path,
+            subtitles: self.state.local_download_subtitles(video_id),
+            start,
+            paused,
+        });
+        self.playback_request = None;
+        self.active_streams = None;
+        self.direct_fallback = None;
+        self.state.player_error = None;
+        self.state.playing_local = true;
+        self.backend.context().request_repaint();
+    }
+
     fn warm_clock_secs(&self) -> u64 {
         self.started_at.elapsed().as_secs()
     }
@@ -457,6 +487,29 @@ impl App {
         let Some(player) = &mut self.player else {
             return;
         };
+        if self.pending_local_playback.is_some()
+            && !self.state.audio_only
+            && self
+                .surface
+                .as_ref()
+                .is_some_and(VideoSurface::renderer_pending)
+        {
+            return;
+        }
+        if let Some(local) = self.pending_local_playback.take() {
+            self.state.player_error = player
+                .load_direct(&mpv::DirectLoad {
+                    primary_url: &local.path.to_string_lossy(),
+                    audio_url: None,
+                    user_agent: None,
+                    sub_files: &local.subtitles,
+                    start: local.start,
+                    paused: local.paused,
+                })
+                .err()
+                .map(|error| error.to_string());
+            self.state.playing_local = self.state.player_error.is_none();
+        }
         let now = Instant::now();
         if PlaybackRequest::cancel_if_expired(&mut self.playback_request, player, now) {
             self.direct_fallback = None;
@@ -721,6 +774,7 @@ impl App {
     }
 
     fn stop_playback(&mut self, ctx: &egui::Context) {
+        self.pending_local_playback = None;
         self.close_pip(ctx, false);
         self.close_mini_player();
         self.clear_sponsor_mute();
@@ -771,6 +825,7 @@ impl App {
         if !allow_probe && matches!(admission, Some(Err(_))) {
             return;
         }
+        self.pending_local_playback = None;
         self.playback_deferred = false;
         self.local_playback_generation += 1;
         log::debug!("opening video");
@@ -1051,23 +1106,7 @@ impl App {
                     log::warn!("mpv: {error}");
                 }
             } else if let Some(local_path) = local_file {
-                let path = local_path.to_string_lossy();
-                let sub_files = self.state.local_download_subtitles(&video.id);
-                self.state.player_error = player
-                    .load_direct(&mpv::DirectLoad {
-                        primary_url: &path,
-                        audio_url: None,
-                        user_agent: None,
-                        sub_files: &sub_files,
-                        start,
-                        paused: restore_paused,
-                    })
-                    .err()
-                    .map(|error| error.to_string());
-                self.playback_request = None;
-                self.active_streams = None;
-                self.direct_fallback = None;
-                self.state.playing_local = self.state.player_error.is_none();
+                self.queue_local_playback(&video.id, local_path, start, restore_paused);
             } else {
                 self.state.playing_local = false;
                 match admission.expect("playback admission requires a player") {

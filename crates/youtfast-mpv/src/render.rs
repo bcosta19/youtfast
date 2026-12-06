@@ -208,6 +208,30 @@ impl VideoSurface {
         });
     }
 
+    /// Whether libmpv is still waiting for its first OpenGL render context.
+    pub fn renderer_pending(&self) -> bool {
+        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        inner.render.is_none() && !inner.failed
+    }
+
+    /// Creates the render context in a paint callback without drawing video.
+    /// Fast local loads need it before mpv opens the video output.
+    pub fn prepare_renderer(&self, ui: &egui::Ui) {
+        if !self.renderer_pending() {
+            return;
+        }
+        let inner = Arc::clone(&self.inner);
+        let callback = egui_glow::CallbackFn::new(move |_, _| {
+            let mut inner = inner.lock().unwrap_or_else(PoisonError::into_inner);
+            inner.ensure_renderer();
+        });
+        let rect = egui::Rect::from_min_size(ui.ctx().content_rect().min, egui::vec2(1.0, 1.0));
+        ui.painter().add(egui::PaintCallback {
+            rect,
+            callback: Arc::new(callback),
+        });
+    }
+
     /// A new video is opening or playback stopped: the framebuffer still holds
     /// the old picture.
     pub fn forget(&self) {
@@ -311,12 +335,8 @@ impl VideoSurface {
 }
 
 impl Inner {
-    fn draw(&mut self, info: &egui::PaintCallbackInfo, gl: &glow::Context) {
-        self.pending_renderer_release = false;
-        if self.failed {
-            return;
-        }
-        if self.render.is_none() {
+    fn ensure_renderer(&mut self) {
+        if self.render.is_none() && !self.failed {
             // SAFETY: called from the paint callback, context current.
             match unsafe {
                 RenderContext::new(
@@ -330,9 +350,17 @@ impl Inner {
                 Err(error) => {
                     log::error!("could not start the video renderer: {error}");
                     self.failed = true;
-                    return;
                 }
             }
+            self.repaint.request_root();
+        }
+    }
+
+    fn draw(&mut self, info: &egui::PaintCallbackInfo, gl: &glow::Context) {
+        self.pending_renderer_release = false;
+        self.ensure_renderer();
+        if self.failed {
+            return;
         }
         // egui's viewport_in_pixels clamps to the screen. A scrolling video
         // still needs its full framebuffer and destination, otherwise mpv

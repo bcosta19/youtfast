@@ -1760,6 +1760,7 @@ pub struct App {
     /// When the active load bypassed yt-dlp with cached stream URLs, holds the
     /// parameters needed to retry transparently through yt-dlp on failure.
     direct_fallback: Option<watch::DirectFallback>,
+    pending_local_playback: Option<watch::LocalPlayback>,
     playback_deferred: bool,
     bot_checked_videos: HashSet<String>,
     surface: Option<VideoSurface>,
@@ -1956,6 +1957,7 @@ impl App {
             playback_request: None,
             active_streams: None,
             direct_fallback: None,
+            pending_local_playback: None,
             playback_deferred: false,
             bot_checked_videos: HashSet::new(),
             playback_report: history_sync::PlaybackReport::default(),
@@ -3288,6 +3290,12 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.update_theme(ui.ctx());
+        if self.pending_local_playback.is_some()
+            && !self.state.audio_only
+            && let Some(surface) = &self.surface
+        {
+            surface.prepare_renderer(ui);
+        }
         if self.state.pip_open {
             self.sync_pip_bridge(ui.ctx());
         }
