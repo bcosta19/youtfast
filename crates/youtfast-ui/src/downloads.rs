@@ -1,0 +1,396 @@
+//! Downloads page, top-bar indicator/popover, batch download button, and modals.
+
+use std::collections::HashSet;
+use std::f32::consts::{FRAC_PI_2, TAU};
+use std::time::{Duration, Instant};
+
+use egui::{
+    Align, Color32, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, Ui,
+    pos2, vec2,
+};
+
+use super::{results, widgets, youtube_pause};
+use youtfast_app::{Action, DownloadStatus, MAX_BATCH_DOWNLOAD, State};
+use youtfast_appearance::icons::Icon;
+use youtfast_appearance::theme::{self, Palette};
+use youtfast_core::download::DownloadProgress;
+use youtfast_core::links::is_video_id;
+use youtfast_core::model::Video;
+use youtfast_i18n::{Locale, format as trf, gettext as tr};
+use youtfast_storage::downloads::{DownloadRecord, DownloadState};
+
+/// Repaint cadence for the top-bar progress ring while transfers are active.
+const ACTIVE_REPAINT_INTERVAL: Duration = Duration::from_millis(300);
+/// Maximum items listed inside the top-bar downloads popover.
+const POPUP_ITEMS_MAX: usize = 5;
+/// Uniform row height for virtualized scrolling on the Downloads page.
+const ROW_HEIGHT: f32 = 84.0;
+const THUMB_SIZE: egui::Vec2 = vec2(116.0, 65.0);
+
+/// Top-bar Downloads indicator button and popover (between Cast and Bell).
+pub(super) fn top_bar_indicator(ui: &mut Ui, state: &mut State, actions: &mut Vec<Action>) {
+    if !state.settings.downloads.enabled && state.downloads.items.is_empty() {
+        return;
+    }
+
+    let locale = state.settings.language;
+    let palette = state.palette;
+    let active_count = state.active_downloads_count();
+    let waiting = state.downloads_waiting();
+    let unseen = state.downloads_unseen;
+    let aggregate = state.aggregate_download_progress();
+
+    if active_count > 0 {
+        ui.ctx().request_repaint_after(ACTIVE_REPAINT_INTERVAL);
+    }
+
+    let button = widgets::icon_button_lazy(ui, Icon::Download, 20.0, move || {
+        top_bar_tooltip(locale, active_count, waiting, aggregate)
+    });
+
+    let painter = ui.painter();
+    let ring_color = if waiting {
+        palette.warning
+    } else {
+        palette.accent
+    };
+    if let Some((fraction, _)) = aggregate {
+        paint_progress_ring(
+            painter,
+            button.rect.center(),
+            button.rect.width().min(button.rect.height()) * 0.44,
+            fraction,
+            palette.outline,
+            ring_color,
+        );
+    } else if waiting {
+        painter.circle_stroke(
+            button.rect.center(),
+            button.rect.width().min(button.rect.height()) * 0.44,
+            Stroke::new(2.0, palette.warning),
+        );
+    }
+
+    if active_count > 0 {
+        let center = button.rect.right_bottom() + vec2(-6.0, -6.0);
+        painter.circle_filled(center, 7.5, ring_color);
+        let badge = match active_count {
+            1 => "1",
+            2 => "2",
+            3 => "3",
+            4 => "4",
+            5 => "5",
+            6 => "6",
+            7 => "7",
+            8 => "8",
+            9 => "9",
+            _ => "9+",
+        };
+        painter.text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            badge,
+            theme::bold(9.5),
+            palette.on_accent,
+        );
+    } else if unseen {
+        painter.circle_filled(
+            button.rect.right_top() + vec2(-5.0, 5.0),
+            4.0,
+            palette.accent,
+        );
+    }
+
+    let mut open = state.downloads_popup_open;
+    if button.clicked() {
+        open = !open;
+        if open {
+            state.downloads_unseen = false;
+            state.notifications_popup_open = false;
+        } else {
+            egui::Popup::close_all(ui.ctx());
+        }
+    }
+    let nested_open = egui::Popup::is_any_open(ui.ctx());
+    let popup = egui::Popup::menu(&button)
+        .open_bool(&mut open)
+        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+        .show(|ui| downloads_popup(ui, state, actions));
+    if let Some(popup) = popup
+        && !nested_open
+        && !egui::Popup::is_any_open(ui.ctx())
+        && popup.response.clicked_elsewhere()
+        && !button.clicked()
+    {
+        open = false;
+    }
+    state.downloads_popup_open = open;
+}
+
+fn top_bar_tooltip(
+    locale: Locale,
+    active_count: usize,
+    waiting: bool,
+    aggregate: Option<(f32, Option<u64>)>,
+) -> String {
+    if active_count > 0 {
+        let count_s = active_count.to_string();
+        let pct_s = aggregate
+            .map(|(f, _)| format!("{}%", (f * 100.0).round() as u32))
+            .unwrap_or_else(|| "0%".to_owned());
+        if let Some(eta) = aggregate.and_then(|(_, eta)| eta) {
+            let eta_s = format_eta(locale, eta);
+            trf(
+                locale,
+                "{count} downloading · {percent} · {eta}",
+                &[
+                    ("count", count_s.as_str()),
+                    ("percent", pct_s.as_str()),
+                    ("eta", eta_s.as_str()),
+                ],
+            )
+        } else {
+            trf(
+                locale,
+                "{count} downloading · {percent}",
+                &[("count", count_s.as_str()), ("percent", pct_s.as_str())],
+            )
+        }
+    } else if waiting {
+        tr(locale, "Downloads · Waiting for YouTube").into_owned()
+    } else {
+        tr(locale, "Downloads").into_owned()
+    }
+}
+
+fn paint_progress_ring(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    fraction: f32,
+    track: Color32,
+    accent: Color32,
+) {
+    painter.circle_stroke(center, radius, Stroke::new(2.0, track));
+    let frac = fraction.clamp(0.02, 1.0);
+    let steps = ((frac * 32.0).ceil() as usize).max(2);
+    let mut points = Vec::with_capacity(steps + 1);
+    for i in 0..=steps {
+        let angle = -FRAC_PI_2 + TAU * frac * (i as f32 / steps as f32);
+        points.push(pos2(
+            center.x + radius * angle.cos(),
+            center.y + radius * angle.sin(),
+        ));
+    }
+    painter.add(egui::Shape::line(points, Stroke::new(2.2, accent)));
+}
+
+fn downloads_popup(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
+    let locale = state.settings.language;
+    let palette = &state.palette;
+    ui.set_width(340.0);
+    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(tr(locale, "Downloads").as_ref())
+                .font(theme::bold(15.0))
+                .color(palette.text),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if state.has_pausable_downloads() {
+                if widgets::button(
+                    ui,
+                    palette,
+                    tr(locale, "Pause all").as_ref(),
+                    widgets::ButtonStyle::Normal,
+                )
+                .clicked()
+                {
+                    actions.push(Action::PauseAllDownloads);
+                }
+            } else if state.has_resumable_downloads()
+                && widgets::button(
+                    ui,
+                    palette,
+                    tr(locale, "Resume all").as_ref(),
+                    widgets::ButtonStyle::Normal,
+                )
+                .clicked()
+            {
+                actions.push(Action::ResumeAllDownloads);
+            }
+        });
+    });
+
+    ui.separator();
+
+    let items = popup_records(state);
+    if items.is_empty() {
+        ui.label(
+            RichText::new(tr(locale, "No downloads yet").as_ref())
+                .font(theme::regular(13.0))
+                .color(palette.secondary),
+        );
+    } else {
+        for record in items {
+            popup_row(ui, state, record, actions);
+        }
+    }
+
+    ui.separator();
+    ui.horizontal(|ui| {
+        if widgets::button(
+            ui,
+            palette,
+            tr(locale, "See all downloads").as_ref(),
+            widgets::ButtonStyle::Primary,
+        )
+        .clicked()
+        {
+            actions.push(Action::VisitDownloads);
+            ui.close();
+        }
+    });
+}
+
+fn popup_records(state: &State) -> Vec<&DownloadRecord> {
+    let mut ranked: Vec<(u8, usize, &DownloadRecord)> = state
+        .downloads
+        .items
+        .iter()
+        .enumerate()
+        .map(|(index, record)| {
+            let bucket = match state.download_status.get(&record.id) {
+                Some(DownloadStatus::Downloading(_) | DownloadStatus::Merging) => 0,
+                Some(DownloadStatus::Waiting) => 1,
+                None => match record.state {
+                    DownloadState::Queued => 2,
+                    DownloadState::Paused => 3,
+                    DownloadState::Failed { .. } => 4,
+                    DownloadState::Finished { .. } => 5,
+                },
+            };
+            (bucket, index, record)
+        })
+        .collect();
+    ranked.sort_by_key(|(bucket, index, record)| {
+        let tie = if *bucket >= 4 {
+            -record.added_at
+        } else {
+            *index as i64
+        };
+        (*bucket, tie)
+    });
+    ranked
+        .into_iter()
+        .take(POPUP_ITEMS_MAX)
+        .map(|(_, _, record)| record)
+        .collect()
+}
+
+fn popup_row(ui: &mut Ui, state: &State, record: &DownloadRecord, actions: &mut Vec<Action>) {
+    let locale = state.settings.language;
+    let palette = &state.palette;
+    let status = state.download_status.get(&record.id);
+
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width((ui.available_width() - 72.0).max(120.0));
+            ui.add(
+                egui::Label::new(
+                    RichText::new(display_title(record))
+                        .font(theme::medium(13.0))
+                        .color(palette.text),
+                )
+                .truncate(),
+            );
+            if let Some(DownloadStatus::Downloading(progress)) = status {
+                paint_progress_bar(
+                    ui,
+                    palette,
+                    progress.fraction.unwrap_or(0.0),
+                    palette.accent,
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format_progress_line(locale, *progress))
+                            .font(theme::regular(11.5))
+                            .color(palette.secondary),
+                    )
+                    .truncate(),
+                );
+            } else if let Some(DownloadStatus::Merging) = status {
+                paint_progress_bar(ui, palette, 0.99, palette.accent);
+                ui.label(
+                    RichText::new(tr(locale, "Merging streams…").as_ref())
+                        .font(theme::regular(11.5))
+                        .color(palette.secondary),
+                );
+            } else if let Some(DownloadStatus::Waiting) = status {
+                ui.label(
+                    RichText::new(tr(locale, "Waiting for YouTube").as_ref())
+                        .font(theme::regular(11.5))
+                        .color(palette.warning),
+                );
+            } else {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(record_subtitle(locale, record))
+                            .font(theme::regular(11.5))
+                            .color(if matches!(record.state, DownloadState::Failed { .. }) {
+                                palette.red
+                            } else {
+                                palette.secondary
+                            }),
+                    )
+                    .truncate(),
+                );
+            }
+        });
+
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            match (status, &record.state) {
+                (Some(_), _) | (None, DownloadState::Queued) => {
+                    if widgets::icon_button(ui, Icon::Close, 16.0, tr(locale, "Cancel").as_ref())
+                        .clicked()
+                    {
+                        actions.push(Action::CancelDownload(record.id.clone()));
+                    }
+                    if widgets::icon_button(ui, Icon::Pause, 16.0, tr(locale, "Pause").as_ref())
+                        .clicked()
+                    {
+                        actions.push(Action::PauseDownload(record.id.clone()));
+                    }
+                }
+                (None, DownloadState::Paused) => {
+                    if widgets::icon_button(ui, Icon::Close, 16.0, tr(locale, "Cancel").as_ref())
+                        .clicked()
+                    {
+                        actions.push(Action::CancelDownload(record.id.clone()));
+                    }
+                    if widgets::icon_button(ui, Icon::Play, 16.0, tr(locale, "Resume").as_ref())
+                        .clicked()
+                    {
+                        actions.push(Action::ResumeDownload(record.id.clone()));
+                    }
+                }
+                (None, DownloadState::Finished { .. }) => {
+                    if widgets::icon_button(ui, Icon::Play, 16.0, tr(locale, "Watch").as_ref())
+                        .clicked()
+                    {
+                        actions.push(Action::PlayDownload(record.id.clone()));
+                        ui.close();
+                    }
+                }
+                (None, DownloadState::Failed { .. }) => {
+                    if widgets::icon_button(ui, Icon::Refresh, 16.0, tr(locale, "Retry").as_ref())
+                        .clicked()
+                    {
+                        actions.push(Action::RetryDownload(record.id.clone()));
+                    }
+                }
+            }
+        });
+    });
+}
