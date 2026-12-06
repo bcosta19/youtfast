@@ -2457,6 +2457,7 @@ impl App {
                     self.save_library();
                     if matches!(&self.state.page, Some(Page::Playlist { id: open_id, .. }) if open_id == &id)
                     {
+                        self.state.selection.clear();
                         self.sync_local_playlist_page(&id);
                     }
                 }
@@ -2474,6 +2475,7 @@ impl App {
                     self.save_library();
                     if matches!(&self.state.page, Some(Page::Playlist { id: open_id, .. }) if open_id == &playlist)
                     {
+                        self.state.selection.clear();
                         self.sync_local_playlist_page(&playlist);
                     }
                 }
@@ -2483,6 +2485,7 @@ impl App {
                     self.save_library();
                     if matches!(&self.state.page, Some(Page::Playlist { id: open_id, .. }) if open_id == &playlist)
                     {
+                        self.state.selection.clear();
                         self.sync_local_playlist_page(&playlist);
                     }
                 }
@@ -2497,11 +2500,13 @@ impl App {
             }
             Action::RemoveHistory(id) => {
                 if self.state.library.remove_history(&id) {
+                    self.state.selection.clear();
                     self.save_feed_filters();
                 }
             }
             Action::PlayPlaylist => {
                 if let Some(video) = self.state.page_videos.items().first().cloned() {
+                    self.state.selection.clear();
                     self.open(video);
                 }
             }
@@ -2644,10 +2649,14 @@ impl App {
             }
             Action::ToggleWatchLater(video) => {
                 self.state.library.toggle_watch_later(video);
+                if self.state.view == View::WatchLater {
+                    self.state.selection.clear();
+                }
                 self.save_library();
             }
             Action::ClearHistory => {
                 self.state.library.clear_history();
+                self.state.selection.clear();
                 self.save_feed_filters();
             }
             Action::ImportTakeout => {
@@ -2944,21 +2953,25 @@ impl App {
             }
             Action::HideVideo(id) => {
                 if self.state.library.hide_video(id) {
+                    self.state.selection.clear();
                     self.save_feed_filters();
                 }
             }
             Action::ClearHiddenVideos => {
                 if self.state.library.clear_hidden_videos() {
+                    self.state.selection.clear();
                     self.save_feed_filters();
                 }
             }
             Action::BlockChannel(channel) => {
                 if self.state.library.block_channel(channel) {
+                    self.state.selection.clear();
                     self.save_feed_filters();
                 }
             }
             Action::UnblockChannel(id) => {
                 if self.state.library.unblock_channel(&id) {
+                    self.state.selection.clear();
                     self.save_feed_filters();
                 }
             }

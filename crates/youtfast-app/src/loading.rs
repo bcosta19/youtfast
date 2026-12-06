@@ -598,6 +598,9 @@ impl App {
             && self.state.recommendation_edit_is_ranking_only(&preferences);
         self.revoke_topic_search();
         self.state.settings.recommendations = preferences;
+        if self.state.view == View::Home && self.state.feed_filter == FeedFilter::ForYou {
+            self.state.selection.clear();
+        }
         self.save_settings();
         // A source switch must discard even a ready account feed. Other edits
         // only affect device candidates, not the account's rows or continuation.

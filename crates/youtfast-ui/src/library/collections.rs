@@ -618,7 +618,7 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                                 } else {
                                     format!("{}", index + 1)
                                 };
-                                if is_local {
+                                if is_local && !state.is_selecting() {
                                     ui.horizontal(|ui| {
                                         let controls_width = 108.0;
                                         let row_width =

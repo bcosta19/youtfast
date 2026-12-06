@@ -232,8 +232,8 @@ pub(super) fn feed_grid(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
 fn for_you(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
     let locale = state.settings.language;
 
-    let can_select =
-        matches!(&state.for_you, Listing::Ready(_)) && !state.visible_feed().is_empty();
+    let visible = matches!(&state.for_you, Listing::Ready(_)).then(|| state.visible_feed());
+    let can_select = visible.as_ref().is_some_and(|videos| !videos.is_empty());
     feed_chips(ui, state, can_select, actions);
     recommendation_controls(ui, state, actions);
     match &state.for_you {
@@ -265,7 +265,7 @@ fn for_you(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     .color(state.palette.secondary),
             );
             ui.add_space(12.0);
-            let videos = state.visible_feed();
+            let videos = visible.unwrap_or_default();
             if !videos.is_empty() {
                 results::selection_bar(ui, state, actions);
             }

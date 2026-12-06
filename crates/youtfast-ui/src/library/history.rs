@@ -118,7 +118,8 @@ pub fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
         }
         let now = util::now();
         // Rows are one height, so each day's run is drawn only where it shows.
-        let show_remove = source != Some(Source::Account) || state.merged_history();
+        let show_remove =
+            !state.is_selecting() && (source != Some(Source::Account) || state.merged_history());
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -328,7 +329,7 @@ fn history_row(
                     );
                 },
             );
-            if row.device.is_some() {
+            if controls && row.device.is_some() {
                 if widgets::icon_button(
                     ui,
                     youtfast_appearance::icons::Icon::Close,
