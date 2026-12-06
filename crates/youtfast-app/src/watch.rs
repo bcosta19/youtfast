@@ -296,6 +296,101 @@ impl State {
         self.offline_details = false;
     }
 
+    /// A failed details request: a downloaded video's saved details stand
+    /// in for it, else the failure shows.
+    fn details_failed(&mut self, error: String) {
+        if let Some(offline) = self
+            .watching
+            .as_ref()
+            .and_then(|video| self.offline_details_for(&video.id))
+        {
+            if self.details.ready().is_none() {
+                self.details = Fetch::Ready(offline);
+            }
+            self.offline_details = true;
+        } else {
+            self.offline_details = false;
+            self.details = Fetch::Failed(error);
+        }
+    }
+
+    /// Takes in a comments or replies page that `token` asked for,
+    /// remembering that page for the attachments it holds. Returns whether
+    /// it was a page of the video's own comments that arrived.
+    fn accept_comments(
+        &mut self,
+        key: CommentsKey,
+        token: String,
+        result: Result<(Vec<CommentRow>, Option<String>), String>,
+    ) -> bool {
+        if !matches!(key, CommentsKey::ImageRefresh { .. })
+            && let Ok((rows, _)) = &result
+        {
+            for row in rows.iter().filter(|row| row.image.is_some()) {
+                self.comment_pages.insert(row.id.clone(), token.clone());
+            }
+        }
+        let top = key == CommentsKey::Top && result.is_ok();
+        self.fill_comments(key, result);
+        top
+    }
+
+    /// The comment whose attachment is `old_url`, and the page to ask again
+    /// for a fresh one, when it may still be renewed.
+    fn comment_image_request(&mut self, old_url: &str, manual: bool) -> Option<(String, String)> {
+        let comment = self
+            .comments
+            .ready()
+            .into_iter()
+            .flatten()
+            .chain(
+                self.replies
+                    .values()
+                    .filter_map(|rows| rows.ready())
+                    .flatten(),
+            )
+            .find(|row| row.image.as_deref() == Some(old_url))
+            .map(|row| row.id.clone())?;
+        if !self.renew_comment_image(&comment, manual) {
+            return None;
+        }
+        let token = self.comment_pages.get(&comment)?.clone();
+        Some((comment, token))
+    }
+
+    /// The token of the next comments page, marking it on its way. The
+    /// token is taken, so a second click asks for the same page again only
+    /// after a retry; `kept` holds it for that retry.
+    fn next_comments_page(&mut self, kept: &mut Option<String>) -> Option<String> {
+        if matches!(self.comments_more, Fetch::Loading) {
+            return None;
+        }
+        let token = self.comments_next.take().or_else(|| kept.clone())?;
+        *kept = Some(token.clone());
+        self.comments_more = Fetch::Loading;
+        Some(token)
+    }
+
+    /// Opens a comment's replies or closes them. Returns the token to ask
+    /// for them with; without one, the replies show as failed.
+    fn toggle_replies(&mut self, id: &str) -> Option<String> {
+        if self.replies.remove(id).is_some() {
+            return None;
+        }
+        let token = self
+            .comments
+            .ready()
+            .and_then(|comments| comments.iter().find(|row| row.id == id))
+            .and_then(|row| row.replies_token.clone());
+        let fetch = if token.is_some() {
+            Fetch::Loading
+        } else {
+            Fetch::Failed("the replies' token is missing".to_owned())
+        };
+        self.replies.insert(id.to_owned(), fetch);
+        token
+    }
+
     fn renew_comment_image(&mut self, comment: &str, manual: bool) -> bool {
         // Bound the entire renewal chain, even if each refused request produces
         // a different signed URL. A deliberate retry starts one new attempt.
@@ -1255,22 +1350,7 @@ impl App {
                     .put(details.id.clone(), util::now(), details.clone());
                 self.show_details(details);
             }
-            Err(error) => {
-                if let Some(offline) = self
-                    .state
-                    .watching
-                    .as_ref()
-                    .and_then(|video| self.state.offline_details_for(&video.id))
-                {
-                    if self.state.details.ready().is_none() {
-                        self.state.details = Fetch::Ready(offline);
-                    }
-                    self.state.offline_details = true;
-                } else {
-                    self.state.offline_details = false;
-                    self.state.details = Fetch::Failed(error);
-                }
-            }
+            Err(error) => self.state.details_failed(error),
         }
     }
 
@@ -1286,19 +1366,9 @@ impl App {
         if generation != self.details_generation {
             return;
         }
-        if !matches!(key, CommentsKey::ImageRefresh { .. })
-            && let Ok((rows, _)) = &result
-        {
-            for row in rows.iter().filter(|row| row.image.is_some()) {
-                self.state
-                    .comment_pages
-                    .insert(row.id.clone(), token.clone());
-            }
-        }
-        if key == CommentsKey::Top && result.is_ok() {
+        if self.state.accept_comments(key, token, result) {
             self.more_comments_token = None;
         }
-        self.state.fill_comments(key, result);
     }
 
     /// Re-request exactly the page which produced this attachment. A failed or
@@ -1307,30 +1377,12 @@ impl App {
         let Some(video_id) = self.watching_id().map(str::to_owned) else {
             return;
         };
-        let row = self
-            .state
-            .comments
-            .ready()
-            .into_iter()
-            .flatten()
-            .chain(
-                self.state
-                    .replies
-                    .values()
-                    .filter_map(|rows| rows.ready())
-                    .flatten(),
-            )
-            .find(|row| row.image.as_deref() == Some(old_url.as_str()))
-            .map(|row| row.id.clone());
-        if let Some(comment) = row
-            && self.state.renew_comment_image(&comment, manual)
-            && let Some(token) = self.state.comment_pages.get(&comment)
-        {
+        if let Some((comment, token)) = self.state.comment_image_request(&old_url, manual) {
             self.backend.send(Command::LoadComments {
                 generation: self.details_generation,
                 key: CommentsKey::ImageRefresh { comment, old_url },
                 video_id,
-                token: token.clone(),
+                token,
                 allow_probe: false,
                 visitor_data: self.state.comments_visitor_data.clone(),
             });
@@ -1342,19 +1394,7 @@ impl App {
         let Some(video_id) = self.watching_id().map(str::to_owned) else {
             return;
         };
-        // Take the token so a second click asks for the same page
-        // again only after a retry.
-        if matches!(self.state.comments_more, Fetch::Loading) {
-            return;
-        }
-        if let Some(token) = self
-            .state
-            .comments_next
-            .take()
-            .or_else(|| self.more_comments_token.clone())
-        {
-            self.more_comments_token = Some(token.clone());
-            self.state.comments_more = Fetch::Loading;
+        if let Some(token) = self.state.next_comments_page(&mut self.more_comments_token) {
             self.backend.send(Command::LoadComments {
                 generation: self.details_generation,
                 key: CommentsKey::Top,
@@ -1371,31 +1411,15 @@ impl App {
         let Some(video_id) = self.watching_id().map(str::to_owned) else {
             return;
         };
-        if self.state.replies.contains_key(&id) {
-            self.state.replies.remove(&id);
-        } else {
-            let token = self
-                .state
-                .comments
-                .ready()
-                .and_then(|comments| comments.iter().find(|row| row.id == id))
-                .and_then(|row| row.replies_token.clone());
-            self.state.replies.insert(id.clone(), Fetch::Loading);
-            if let Some(token) = token {
-                self.backend.send(Command::LoadComments {
-                    generation: self.details_generation,
-                    key: CommentsKey::Replies(id),
-                    video_id,
-                    token,
-                    allow_probe: false,
-                    visitor_data: self.state.comments_visitor_data.clone(),
-                });
-            } else {
-                self.state.replies.insert(
-                    id,
-                    Fetch::Failed("the replies' token is missing".to_owned()),
-                );
-            }
+        if let Some(token) = self.state.toggle_replies(&id) {
+            self.backend.send(Command::LoadComments {
+                generation: self.details_generation,
+                key: CommentsKey::Replies(id),
+                video_id,
+                token,
+                allow_probe: false,
+                visitor_data: self.state.comments_visitor_data.clone(),
+            });
         }
     }
 
@@ -1797,6 +1821,128 @@ fn visible_videos(state: &State, opening: &Video) -> Vec<Video> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_details_fall_back_to_a_downloaded_videos_saved_details() {
+        let mut state = State::default();
+        state.details_failed("offline".into());
+        assert!(matches!(&state.details, Fetch::Failed(error) if error == "offline"));
+        assert!(!state.offline_details);
+
+        let video = Video::from_id("00000000007".into());
+        state
+            .downloads
+            .insert(youtfast_storage::downloads::DownloadRecord {
+                id: video.id.clone(),
+                video: video.clone(),
+                quality: youtfast_core::download::DownloadQuality::Audio,
+                added_at: 0,
+                state: youtfast_storage::downloads::DownloadState::Finished {
+                    path: PathBuf::from("synthetic.m4a"),
+                    bytes: 1,
+                    finished_at: 0,
+                },
+                meta: None,
+                thumbnail: None,
+                subtitles: Vec::new(),
+                deletion_retry_files: Vec::new(),
+            });
+        state.watching = Some(video);
+        state.details_failed("offline".into());
+        assert!(matches!(&state.details, Fetch::Ready(details) if details.id == "00000000007"));
+        assert!(state.offline_details);
+    }
+
+    #[test]
+    fn comment_pages_are_remembered_for_their_attachments_and_report_the_top_list() {
+        let mut state = State::default();
+        let mut pictured = comment("pictured");
+        pictured.image = Some("https://example.test/old.jpg".into());
+        let page = || Ok((vec![pictured.clone(), comment("plain")], None));
+        assert!(state.accept_comments(CommentsKey::Top, "page-1".into(), page()));
+        assert_eq!(
+            state.comment_pages.get("pictured").map(String::as_str),
+            Some("page-1")
+        );
+        assert!(!state.comment_pages.contains_key("plain"));
+        // An image refresh leaves the page that holds the comment as it was.
+        assert!(!state.accept_comments(
+            CommentsKey::ImageRefresh {
+                comment: "pictured".into(),
+                old_url: "https://example.test/old.jpg".into(),
+            },
+            "page-2".into(),
+            page(),
+        ));
+        assert_eq!(
+            state.comment_pages.get("pictured").map(String::as_str),
+            Some("page-1")
+        );
+        assert!(!state.accept_comments(CommentsKey::Top, "page-3".into(), Err("offline".into())));
+    }
+
+    #[test]
+    fn an_expired_attachment_is_renewed_from_its_page_once_unless_asked_again() {
+        let mut state = State::default();
+        let mut pictured = comment("pictured");
+        pictured.image = Some("https://example.test/old.jpg".into());
+        state.accept_comments(
+            CommentsKey::Top,
+            "page-1".into(),
+            Ok((vec![pictured], None)),
+        );
+        assert_eq!(
+            state.comment_image_request("https://example.test/old.jpg", false),
+            Some(("pictured".to_owned(), "page-1".to_owned()))
+        );
+        assert_eq!(
+            state.comment_image_request("https://example.test/old.jpg", false),
+            None
+        );
+        assert_eq!(
+            state.comment_image_request("https://example.test/old.jpg", true),
+            Some(("pictured".to_owned(), "page-1".to_owned()))
+        );
+        assert_eq!(
+            state.comment_image_request("https://example.test/unknown.jpg", true),
+            None
+        );
+    }
+
+    #[test]
+    fn the_next_comments_page_is_asked_once_and_again_only_after_a_retry() {
+        let mut state = State {
+            comments_next: Some("next".into()),
+            ..State::default()
+        };
+        let mut kept = None;
+        assert_eq!(state.next_comments_page(&mut kept), Some("next".into()));
+        assert_eq!(kept.as_deref(), Some("next"));
+        assert!(matches!(state.comments_more, Fetch::Loading));
+        assert_eq!(state.next_comments_page(&mut kept), None);
+        // The page failed: a retry asks for the same page.
+        state.comments_more = Fetch::Failed("offline".into());
+        assert_eq!(state.next_comments_page(&mut kept), Some("next".into()));
+        let mut nothing = None;
+        state.comments_more = Fetch::Idle;
+        assert_eq!(State::default().next_comments_page(&mut nothing), None);
+    }
+
+    #[test]
+    fn replies_open_with_their_token_close_on_a_second_click_and_fail_without_one() {
+        let mut with_replies = comment("thread");
+        with_replies.replies_token = Some("replies".into());
+        let mut state = State {
+            comments: Fetch::Ready(vec![with_replies, comment("alone")]),
+            ..State::default()
+        };
+        assert_eq!(state.toggle_replies("thread"), Some("replies".into()));
+        assert!(matches!(state.replies.get("thread"), Some(Fetch::Loading)));
+        assert_eq!(state.toggle_replies("thread"), None);
+        assert!(!state.replies.contains_key("thread"));
+        assert_eq!(state.toggle_replies("alone"), None);
+        assert!(matches!(state.replies.get("alone"), Some(Fetch::Failed(_))));
+    }
     #[test]
     fn playback_probe_timeout_cancels_its_load_without_resolving_a_newer_probe() {
         use youtfast_youtube::backoff::{RequestGate, RequestIntent, Status};
