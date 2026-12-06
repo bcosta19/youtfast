@@ -637,6 +637,93 @@ mais novas ao iniciar e a cada 12 horas enquanto estiver aberto:
 - **Versões major (`x.0.0`)** nunca são instaladas automaticamente; é preciso
   clicar no botão **Atualizar** no app para confirmar e instalar a versão.
 
+## Downloads
+
+Os downloads vêm desativados por padrão. Abra **Configurações → Downloads** e
+ative **Ativar downloads**; na primeira vez, o YouTFast exibe um aviso único
+lembrando que você deve baixar apenas conteúdo que tenha direito de guardar
+(seus próprios envios, vídeos Creative Commons ou de domínio público) e que os
+termos do YouTube não permitem baixar outro conteúdo. Clicar em **Entendi**
+ativa o recurso. Desativá-lo depois pausa as transferências ativas e na fila
+sem excluir seus registros ou arquivos salvos.
+
+Os downloads sempre executam desconectados via `yt-dlp` com `--ignore-config`,
+portanto cookies da conta e arquivos externos de configuração do `yt-dlp` nunca
+são usados.
+
+- **Iniciar um download**: clique em **Baixar** ao lado de **Salvar** na página
+  de reprodução para escolher o formato (**Melhor até 1080p**, **Melhor até
+  720p**, **Melhor até 480p**, **360p (arquivo único)** ou **Somente áudio**),
+  ou escolha **Baixar** no menu de contexto de um cartão de vídeo (usa a
+  **Qualidade padrão**). Também é possível executar **Baixar este vídeo** pela
+  paleta de comandos.
+- **Downloads em lote**: playlists, **Assistir mais tarde** e a aba **Vídeos**
+  de um canal exibem **Baixar tudo (N)** quando os downloads estão ativados,
+  ignorando vídeos já baixados ou na fila e limitando cada lote a 200 vídeos
+  mediante confirmação.
+- **Seleção múltipla em listas de vídeos**: listas de vídeos (resultados de
+  busca, playlists, aba **Vídeos** de um canal, **Assistir mais tarde**,
+  **Gostei**, **Histórico**, **Início** e **Inscrições**) oferecem o botão
+  **Selecionar**. No modo de seleção, os cartões exibem caixas de seleção em vez
+  de abrir o vídeo: clicar alterna um cartão, Shift+clique seleciona um
+  intervalo, `Ctrl+A` (`Cmd+A` no macOS) seleciona todas as linhas carregadas e
+  `Esc` sai do modo de seleção. A barra superior de seleção oferece **Baixar**
+  (quando os downloads estão ativados, usando a mesma confirmação de 200
+  vídeos), **Adicionar à fila**, **Assistir mais tarde** e **Limpar**.
+- **ffmpeg**: combinar fluxos separados de vídeo e áudio (480p, 720p e 1080p,
+  salvos em MP4 quando os fluxos permitem ou MKV caso contrário) requer o
+  `ffmpeg` no `PATH`. O YouTFast verifica `yt-dlp` e `ffmpeg` em
+  **Configurações → Downloads → Ferramentas necessárias**. Quando o `ffmpeg`
+  está ausente, apenas **360p (arquivo único)** e **Somente áudio** ficam
+  disponíveis.
+- **Legendas e capítulos**: quando o `ffmpeg` está disponível, o YouTFast
+  incorpora os capítulos do vídeo automaticamente. Ativar **Salvar legendas**
+  (desativado por padrão em **Configurações → Downloads**) também baixa legendas
+  nos idiomas do reprodutor e na faixa original: com `ffmpeg`, elas são
+  incorporadas ao arquivo de vídeo; sem `ffmpeg`, são salvas ao lado do vídeo
+  como arquivos `.vtt`, carregadas automaticamente na reprodução offline e
+  removidas junto com o vídeo ao escolher **Excluir arquivo**.
+- **Fila e limites**: o YouTFast executa **Downloads simultâneos** (padrão 1,
+  configurável de 1 a 3), espaça inícios consecutivos entre 2 e 6 segundos e
+  compartilha a pausa de solicitações ao YouTube. **Limite de velocidade**
+  (**Desativadas** por padrão, ou **1 MB/s**, **2 MB/s**, **5 MB/s**,
+  **10 MB/s** em **Configurações → Downloads**) limita a largura de banda total
+  dividida entre os downloads simultâneos e se aplica a downloads iniciados
+  depois. Se o YouTube limitar as solicitações, as transferências entram em
+  **Aguardando o YouTube** e são retomadas quando o circuito estiver pronto (ou
+  clique em **Tentar agora** após o tempo de espera). Downloads na fila são
+  retomados automaticamente ao reiniciar; downloads pausados mantêm seus
+  arquivos parciais até serem retomados, enquanto cancelar remove os arquivos
+  parciais. **Notificar ao concluir** (ativado por padrão) exibe uma notificação
+  da área de trabalho ao finalizar cada download.
+- **Indicador e página Downloads**: a barra superior exibe um indicador com
+  anel de progresso, contador ativo, estado de aviso ao aguardar o YouTube e
+  ponto de conclusão. Clicar nele abre um popover compacto (até 5 itens) com
+  **Pausar tudo** / **Retomar tudo** e **Ver todos os downloads**. A página
+  **Downloads** (também na barra lateral quando ativada e na paleta de
+  comandos) agrupa os itens em **Baixando**, **Na fila**, **Pausado**,
+  **Concluídos** e **Falharam**, com ações para **Pausar**, **Retomar**,
+  **Cancelar**, **Tentar novamente**, **Assistir**, **Mostrar na pasta**,
+  **Remover da lista** ou **Excluir arquivo**. Itens na fila podem ser
+  reordenados com **Mover para cima**, **Mover para baixo**, **Mover para o
+  topo** ou arrastar e soltar, sem afetar transferências em andamento.
+- **Reprodução offline**: abrir um vídeo baixado em qualquer lugar do app
+  reproduz o arquivo local diretamente sem `yt-dlp` nem solicitações de rede (o
+  menu de qualidade do player fica oculto para arquivos locais). Sem conexão, a
+  página do vídeo exibe os metadados salvos (descrição, capítulos, data e
+  visualizações) com o aviso **Offline: exibindo detalhes salvos**, e as
+  miniaturas usam a cópia local salva.
+- **Onde os arquivos ficam**: os arquivos de mídia são salvos por padrão na
+  pasta Vídeos da plataforma em `YouTFast` (alterável em **Configurações →
+  Downloads → Pasta de downloads**). Os registros da fila (até 500 entradas)
+  ficam em `downloads.json`, as miniaturas salvas em
+  `<data>/downloads/thumbnails/` e os arquivos parciais em andamento em
+  `<cache>/downloads/partial/<id>/`.
+- **Flatpak**: a sandbox Flatpak concede acesso de escrita apenas a
+  `xdg-videos/YouTFast` (`--filesystem=xdg-videos/YouTFast:create`) e não inclui
+  a CLI do `ffmpeg`, portanto instalações Flatpak oferecem **360p (arquivo
+  único)** e **Somente áudio**.
+
 ## Ajuda
 
 Se o YouTube limitar as solicitações ou pedir que você prove que não é um robô,

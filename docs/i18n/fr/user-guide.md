@@ -692,6 +692,100 @@ l'application est ouverte :
   elles nécessitent de cliquer sur le bouton **Mettre à jour** dans
   l'application pour confirmer et installer la version.
 
+## Téléchargements
+
+Les téléchargements sont désactivés par défaut. Ouvrez **Paramètres →
+Téléchargements** et activez **Activer les téléchargements** ; la première fois,
+YouTFast affiche un avis unique rappelant de ne télécharger que les contenus que
+vous avez le droit de conserver (vos propres vidéos, des contenus Creative
+Commons ou du domaine public) et que les conditions de YouTube n’autorisent pas
+le téléchargement d’autres contenus. Cliquer sur **J’ai compris** active la
+fonction. La désactiver plus tard met en pause les transferts actifs et en file
+d’attente sans supprimer vos entrées ni vos fichiers enregistrés.
+
+Les téléchargements s’exécutent toujours sans compte via `yt-dlp` avec
+`--ignore-config`, de sorte que les cookies du compte et les configurations
+externes de `yt-dlp` ne sont jamais utilisés.
+
+- **Lancer un téléchargement** : cliquez sur **Télécharger** à côté de
+  **Enregistrer** sur une page de lecture pour choisir un format (**Meilleure
+  jusqu’à 1080p**, **Meilleure jusqu’à 720p**, **Meilleure jusqu’à 480p**,
+  **360p (fichier unique)** ou **Audio uniquement**), ou choisissez
+  **Télécharger** dans le menu contextuel d’une carte vidéo (utilise la
+  **Qualité par défaut**). Vous pouvez aussi lancer **Télécharger cette vidéo**
+  depuis la palette de commandes.
+- **Téléchargements groupés** : les playlists, **À regarder plus tard** et
+  l’onglet **Vidéos** d’une chaîne affichent **Tout télécharger (N)** lorsque
+  les téléchargements sont activés ; les vidéos déjà téléchargées ou en file
+  d’attente sont ignorées et chaque lot est limité à 200 vidéos avec
+  confirmation.
+- **Sélection multiple dans les listes de vidéos** : les listes de vidéos
+  (résultats de recherche, playlists, onglet **Vidéos** d’une chaîne, **À
+  regarder plus tard**, **J'aime**, **Historique**, **Accueil** et
+  **Abonnements**) proposent le bouton **Sélectionner**. En mode sélection, les
+  cartes affichent des cases à cocher au lieu d’ouvrir la vidéo : un clic coche
+  ou décoche une carte, Maj+clic sélectionne une plage, `Ctrl+A` (`Cmd+A` sur
+  macOS) sélectionne toutes les lignes chargées et `Échap` quitte le mode
+  sélection. La barre de sélection supérieure propose **Télécharger** (lorsque
+  les téléchargements sont activés, avec la même confirmation limitée à 200
+  vidéos), **Ajouter à la file d'attente**, **À regarder plus tard** et
+  **Effacer**.
+- **ffmpeg** : fusionner des flux vidéo et audio séparés (480p, 720p et 1080p,
+  enregistrés en MP4 si les flux le permettent, sinon en MKV) nécessite `ffmpeg`
+  dans le `PATH`. YouTFast vérifie `yt-dlp` et `ffmpeg` dans **Paramètres →
+  Téléchargements → Outils requis**. Lorsque `ffmpeg` est absent, seuls **360p
+  (fichier unique)** et **Audio uniquement** sont proposés.
+- **Sous-titres et chapitres** : lorsque `ffmpeg` est disponible, YouTFast
+  intègre automatiquement les chapitres de la vidéo. Activer **Enregistrer les
+  sous-titres** (désactivé par défaut dans **Paramètres → Téléchargements**)
+  télécharge aussi les sous-titres dans les langues du lecteur et la piste
+  d’origine : avec `ffmpeg`, ils sont intégrés au fichier vidéo ; sans `ffmpeg`,
+  ils sont enregistrés à côté de la vidéo en fichiers `.vtt`, chargés
+  automatiquement en lecture hors ligne et supprimés avec la vidéo lorsque vous
+  choisissez **Supprimer le fichier**.
+- **File d’attente et limites** : YouTFast gère les **Téléchargements
+  simultanés** (1 par défaut, réglable de 1 à 3), espace les démarrages
+  consécutifs de 2 à 6 secondes et partage la pause des requêtes YouTube.
+  **Limite de vitesse** (**Désactivé** par défaut, ou **1 Mo/s**, **2 Mo/s**,
+  **5 Mo/s**, **10 Mo/s** dans **Paramètres → Téléchargements**) plafonne la
+  bande passante totale répartie entre les téléchargements simultanés et
+  s’applique aux téléchargements démarrés ensuite. Si YouTube limite les
+  requêtes, les transferts passent en **En attente de YouTube** et reprennent
+  dès que le circuit est prêt (ou cliquez sur **Essayer maintenant** après le
+  délai). Les téléchargements en file d’attente reprennent automatiquement au
+  redémarrage ; ceux en pause conservent leurs fichiers partiels jusqu’à la
+  reprise, tandis que l’annulation supprime les fichiers partiels. **Notifier à
+  la fin** (activé par défaut) affiche une notification système à la fin de
+  chaque téléchargement.
+- **Indicateur et page Téléchargements** : la barre supérieure affiche un
+  indicateur avec anneau de progression, compteur actif, état d’avertissement en
+  attente de YouTube et point de fin. Un clic ouvre une fenêtre compacte
+  (jusqu’à 5 éléments) avec **Tout mettre en pause** / **Tout reprendre** et
+  **Voir tous les téléchargements**. La page **Téléchargements** (aussi dans la
+  barre latérale lorsqu’elle est activée et dans la palette de commandes)
+  regroupe les éléments en **En cours**, **En file d’attente**, **En pause**,
+  **Terminés** et **Échecs**, avec les actions **Pause**, **Reprendre**,
+  **Annuler**, **Réessayer**, **Regarder**, **Afficher dans le dossier**,
+  **Retirer de la liste** ou **Supprimer le fichier**. Les éléments en file
+  d’attente peuvent être réordonnés avec **Monter**, **Descendre**, **Déplacer
+  en haut** ou par glisser-déposer, sans affecter les transferts en cours.
+- **Lecture hors ligne** : ouvrir une vidéo téléchargée n’importe où dans
+  l’application lit directement le fichier local sans `yt-dlp` ni requête réseau
+  (le menu de qualité du lecteur est masqué pour les fichiers locaux). Hors
+  ligne, la page de lecture affiche les métadonnées enregistrées (description,
+  chapitres, date et vues) avec la mention **Hors ligne : affichage des détails
+  enregistrés**, et les miniatures utilisent la copie locale enregistrée.
+- **Emplacement des fichiers** : les fichiers multimédias sont enregistrés par
+  défaut dans le dossier Vidéos du système sous `YouTFast` (modifiable dans
+  **Paramètres → Téléchargements → Dossier de téléchargements**). Les entrées de
+  la file (jusqu’à 500) sont stockées dans `downloads.json`, les miniatures dans
+  `<data>/downloads/thumbnails/` et les fichiers partiels en cours dans
+  `<cache>/downloads/partial/<id>/`.
+- **Flatpak** : le bac à sable Flatpak n’accorde l’accès en écriture qu’à
+  `xdg-videos/YouTFast` (`--filesystem=xdg-videos/YouTFast:create`) et
+  n’embarque pas l’outil en ligne de commande `ffmpeg` ; les installations
+  Flatpak proposent donc **360p (fichier unique)** et **Audio uniquement**.
+
 ## Aide
 
 Si YouTube limite les requêtes ou vous demande de confirmer que vous n'êtes pas

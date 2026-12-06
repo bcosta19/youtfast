@@ -573,6 +573,85 @@ every 12 hours while open:
 - **Major versions (`x.0.0`)** never install automatically; they require
   clicking the **Update** button in the app to confirm and install the release.
 
+## Downloads
+
+Downloads are off by default. Open **Settings → Downloads** and turn on
+**Enable downloads**; the first time you enable it, YouTFast shows a one-time
+notice reminding you to download only content you have the right to keep (your
+own uploads, Creative Commons, or public-domain videos) and that YouTube's
+terms do not allow downloading other content. Clicking **I understand** turns
+the feature on. Disabling it later pauses active and queued transfers without
+deleting your saved records or files.
+
+Downloads always run signed out through `yt-dlp` with `--ignore-config`, so
+account cookies and external `yt-dlp` configuration files are never used.
+
+- **Starting a download**: click **Download** next to **Save** on a watch page
+  to pick a format (**Best up to 1080p**, **Best up to 720p**, **Best up to
+  480p**, **360p (single file)**, or **Audio only**), or choose **Download**
+  from a video card's context menu (uses **Default quality**). You can also run
+  **Download this video** from the command palette.
+- **Batch downloads**: playlists, **Watch later**, and a channel's **Videos**
+  tab show **Download all (N)** when downloads are enabled, skipping videos
+  already downloaded or queued and capping each batch at 200 videos behind a
+  confirmation dialog.
+- **Multi-select in video lists**: video listings (search results, playlists, a
+  channel's **Videos** tab, **Watch later**, **Liked**, **History**, **Home**,
+  and **Subscriptions**) offer a **Select** toggle. In selection mode, cards
+  show checkboxes instead of opening the video: click toggles a card,
+  Shift+click selects a range, `Ctrl+A` (`Cmd+A` on macOS) selects all loaded
+  rows, and `Esc` exits selection mode. The top selection bar offers
+  **Download** (when downloads are enabled, using the same 200-video
+  confirmation dialog), **Add to queue**, **Watch later**, and **Clear**.
+- **ffmpeg**: merging separate video and audio streams (480p, 720p, and 1080p,
+  saved as MP4 when the streams allow it or MKV otherwise) requires `ffmpeg` on
+  `PATH`. YouTFast checks for `yt-dlp` and `ffmpeg` under **Settings →
+  Downloads → Required tools**. When `ffmpeg` is missing, only **360p (single
+  file)** and **Audio only** are offered.
+- **Subtitles and chapters**: when `ffmpeg` is available, YouTFast embeds video
+  chapters automatically. Turning on **Save subtitles** (off by default under
+  **Settings → Downloads**) also downloads captions in your player caption
+  languages and the original track: with `ffmpeg` they are embedded into the
+  video file; without `ffmpeg` they are saved beside the video as `.vtt` files,
+  loaded automatically during offline playback, and deleted with the video when
+  you choose **Delete file**.
+- **Queue and limits**: YouTFast runs **Simultaneous downloads** (default 1,
+  configurable 1–3), spaces consecutive starts by 2–6 seconds, and shares the
+  app's YouTube request pause. **Speed limit** (**Off** by default, or **1 MB/s**,
+  **2 MB/s**, **5 MB/s**, **10 MB/s** under **Settings → Downloads**) caps total
+  download bandwidth divided across simultaneous downloads and applies to jobs
+  started afterwards. If YouTube limits requests, transfers pause in
+  **Waiting for YouTube** and resume once the circuit is ready (or click **Try
+  now** after the cooldown). Queued downloads resume automatically after a
+  restart; paused downloads keep their partial files until resumed, while
+  cancelling deletes partial files. **Notify when finished** (on by default)
+  shows a desktop notification when each download completes.
+- **Indicator and Downloads page**: the top bar shows a download indicator with
+  a progress ring, active count badge, warning state when waiting on YouTube,
+  and completion dot. Clicking it opens a compact popover (up to 5 items) with
+  **Pause all** / **Resume all** and **See all downloads**. The **Downloads**
+  page (also in the sidebar when enabled and in the command palette) groups
+  items into **Downloading**, **Queued**, **Paused**, **Finished**, and
+  **Failed**, with actions to **Pause**, **Resume**, **Cancel**, **Retry**,
+  **Watch**, **Show in folder**, **Remove from list**, or **Delete file**.
+  Queued items can be reordered with **Move up**, **Move down**, **Move to
+  top**, or drag-and-drop without affecting active transfers.
+- **Offline playback**: opening a downloaded video anywhere in the app plays
+  the local file directly without `yt-dlp` or network requests (the player's
+  quality menu is hidden for local files). When the network is unavailable, the
+  watch page displays the saved metadata (description, chapters, date, and
+  views) with an **Offline: showing saved details** note, and thumbnails fall
+  back to the saved local copy.
+- **Where files go**: media files are saved to your platform Videos folder
+  under `YouTFast` by default (changeable under **Settings → Downloads →
+  Download folder**). Queue records (up to 500 entries) are stored in
+  `downloads.json`, saved thumbnails in `<data>/downloads/thumbnails/`, and
+  in-progress partial files in `<cache>/downloads/partial/<id>/`.
+- **Flatpak**: the Flatpak sandbox grants write access only to
+  `xdg-videos/YouTFast` (`--filesystem=xdg-videos/YouTFast:create`) and does
+  not bundle the `ffmpeg` CLI, so Flatpak installs offer **360p (single file)**
+  and **Audio only** downloads.
+
 ## Help
 
 If YouTube limits requests or asks you to prove you are not a bot, YouTFast

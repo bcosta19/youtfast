@@ -654,6 +654,96 @@ nuevas al iniciar y cada 12 horas mientras esté abierto:
 - **Las versiones mayores (`x.0.0`)** nunca se instalan automáticamente; requieren
   pulsar el botón **Actualizar** en la app para confirmar e instalar la versión.
 
+## Descargas
+
+Las descargas están desactivadas de forma predeterminada. Abre **Configuración
+→ Descargas** y activa **Activar descargas**; la primera vez, YouTFast muestra
+un aviso único que recuerda descargar solo contenido que tengas derecho a
+conservar (tus propios vídeos, contenido Creative Commons o de dominio público)
+y que los términos de YouTube no permiten descargar otro contenido. Al pulsar
+**Entiendo** se activa la función. Desactivarla más adelante pausa las
+transferencias activas y en cola sin eliminar los registros ni los archivos
+guardados.
+
+Las descargas siempre se ejecutan sin iniciar sesión mediante `yt-dlp` con
+`--ignore-config`, de modo que nunca se usan cookies de cuenta ni archivos
+externos de configuración de `yt-dlp`.
+
+- **Iniciar una descarga**: pulsa **Descargar** junto a **Guardar** en una
+  página de reproducción para elegir un formato (**Mejor hasta 1080p**, **Mejor
+  hasta 720p**, **Mejor hasta 480p**, **360p (archivo único)** o **Solo
+  audio**), o elige **Descargar** en el menú contextual de una tarjeta de vídeo
+  (usa la **Calidad predeterminada**). También puedes ejecutar **Descargar este
+  vídeo** desde la paleta de comandos.
+- **Descargas por lotes**: las listas de reproducción, **Ver más tarde** y la
+  pestaña **Vídeos** de un canal muestran **Descargar todo (N)** cuando las
+  descargas están activadas; omite vídeos ya descargados o en cola y limita cada
+  lote a 200 vídeos con un diálogo de confirmación.
+- **Selección múltiple en listas de vídeos**: las listas de vídeos (resultados
+  de búsqueda, listas de reproducción, pestaña **Vídeos** de un canal, **Ver más
+  tarde**, **Me gusta**, **Historial**, **Inicio** y **Suscripciones**) ofrecen
+  el botón **Seleccionar**. En modo de selección, las tarjetas muestran casillas
+  en lugar de abrir el vídeo: un clic alterna una tarjeta, Mayús+clic selecciona
+  un rango, `Ctrl+A` (`Cmd+A` en macOS) selecciona todas las filas cargadas y
+  `Esc` sale del modo de selección. La barra superior de selección ofrece
+  **Descargar** (cuando las descargas están activadas, usando el mismo diálogo
+  de confirmación de 200 vídeos), **Añadir a la cola**, **Ver más tarde** y
+  **Borrar**.
+- **ffmpeg**: combinar flujos separados de vídeo y audio (480p, 720p y 1080p,
+  guardados como MP4 cuando los flujos lo permiten o MKV en caso contrario)
+  requiere `ffmpeg` en `PATH`. YouTFast comprueba `yt-dlp` y `ffmpeg` en
+  **Configuración → Descargas → Herramientas necesarias**. Cuando falta
+  `ffmpeg`, solo se ofrecen **360p (archivo único)** y **Solo audio**.
+- **Subtítulos y capítulos**: cuando `ffmpeg` está disponible, YouTFast incrusta
+  los capítulos del vídeo automáticamente. Activar **Guardar subtítulos**
+  (desactivado por defecto en **Configuración → Descargas**) también descarga
+  subtítulos en los idiomas del reproductor y la pista original: con `ffmpeg` se
+  incrustan en el archivo de vídeo; sin `ffmpeg` se guardan junto al vídeo como
+  archivos `.vtt`, se cargan automáticamente en la reproducción sin conexión y
+  se eliminan junto con el vídeo al elegir **Eliminar archivo**.
+- **Cola y límites**: YouTFast ejecuta **Descargas simultáneas** (1 por
+  defecto, configurable de 1 a 3), espacia los inicios consecutivos entre 2 y 6
+  segundos y comparte la pausa de solicitudes de YouTube. **Límite de
+  velocidad** (**Desactivado** por defecto, o **1 MB/s**, **2 MB/s**, **5
+  MB/s**, **10 MB/s** en **Configuración → Descargas**) limita el ancho de banda
+  total dividido entre descargas simultáneas y se aplica a las descargas
+  iniciadas después. Si YouTube limita las solicitudes, las transferencias pasan
+  a **Esperando a YouTube** y se reanudan cuando el circuito está listo (o pulsa
+  **Intentar ahora** tras la espera). Las descargas en cola se reanudan
+  automáticamente tras reiniciar; las pausadas conservan sus archivos parciales
+  hasta reanudarlas, mientras que cancelar elimina los archivos parciales.
+  **Notificar al finalizar** (activado por defecto) muestra una notificación de
+  escritorio al terminar cada descarga.
+- **Indicador y página Descargas**: la barra superior muestra un indicador con
+  anillo de progreso, contador activo, estado de advertencia al esperar a
+  YouTube y punto de finalización. Al pulsarlo se abre un menú emergente
+  compacto (hasta 5 elementos) con **Pausar todo** / **Reanudar todo** y **Ver
+  todas las descargas**. La página **Descargas** (también en la barra lateral
+  cuando está activada y en la paleta de comandos) agrupa los elementos en
+  **Descargando**, **En cola**, **En pausa**, **Completados** y **Fallidos**,
+  con acciones para **Pausar**, **Reanudar**, **Cancelar**, **Reintentar**,
+  **Ver**, **Mostrar en la carpeta**, **Quitar de la lista** o **Eliminar
+  archivo**. Los elementos en cola pueden reordenarse con **Subir**, **Bajar**,
+  **Mover al principio** o arrastrando y soltando, sin afectar a las
+  transferencias activas.
+- **Reproducción sin conexión**: abrir un vídeo descargado en cualquier parte de
+  la aplicación reproduce el archivo local directamente sin `yt-dlp` ni
+  solicitudes de red (el menú de calidad del reproductor se oculta para archivos
+  locales). Sin conexión, la página de reproducción muestra los metadados
+  guardados (descripción, capítulos, fecha y visualizaciones) con la nota **Sin
+  conexión: mostrando detalles guardados**, y las miniaturas recurren a la copia
+  local guardada.
+- **Dónde se guardan los archivos**: los archivos multimedia se guardan por
+  defecto en la carpeta Vídeos del sistema dentro de `YouTFast` (se puede
+  cambiar en **Configuración → Descargas → Carpeta de descargas**). Los
+  registros de la cola (hasta 500 entradas) se guardan en `downloads.json`, las
+  miniaturas en `<data>/downloads/thumbnails/` y los archivos parciales en
+  curso en `<cache>/downloads/partial/<id>/`.
+- **Flatpak**: el entorno aislado de Flatpak concede acceso de escritura solo a
+  `xdg-videos/YouTFast` (`--filesystem=xdg-videos/YouTFast:create`) y no incluye
+  la CLI de `ffmpeg`, por lo que las instalaciones Flatpak ofrecen **360p
+  (archivo único)** y **Solo audio**.
+
 ## Ayuda
 
 Si YouTube limita las solicitudes o te pide que demuestres que no eres un bot,
