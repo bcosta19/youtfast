@@ -645,7 +645,7 @@ impl Segment {
 }
 
 /// A chapter of the video: `[00:00] Intro`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Chapter {
     pub name: String,
     /// Where it starts, in seconds.
