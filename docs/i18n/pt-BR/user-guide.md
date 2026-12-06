@@ -459,6 +459,10 @@ expirada ou uma falha de login também descarta as respostas privadas do mesmo
 lote pendente. Nenhum cache de cliente é gravado em disco; só a entrada da conta
 selecionada no chaveiro pode restaurar a sessão dela.
 
+**Remover** encerra imediatamente a sessão da conta atual e mantém a conta
+na lista até o chaveiro confirmar a exclusão da sessão. Se o chaveiro falhar,
+a conta permanece na lista para você tentar **Remover** novamente.
+
 Os logs usam categorias de diagnóstico fixas em vez de nomes de contas, IDs de
 vídeos, perfis de navegador, URLs ou textos de erros externos. Essa ocultação
 também se aplica às dependências e a `--verbose` / `RUST_LOG`; um log mais
@@ -702,11 +706,18 @@ são usados.
   **Pausar tudo** / **Retomar tudo** e **Ver todos os downloads**. A página
   **Downloads** (também na barra lateral quando ativada e na paleta de
   comandos) agrupa os itens em **Baixando**, **Na fila**, **Pausado**,
-  **Concluídos** e **Falharam**, com ações para **Pausar**, **Retomar**,
-  **Cancelar**, **Tentar novamente**, **Assistir**, **Mostrar na pasta**,
+  **Concluídos**, **Falharam** e **Excluindo…**, com ações para **Pausar**,
+  **Retomar**, **Remover**, **Tentar novamente**, **Assistir**, **Mostrar na pasta**,
   **Remover da lista** ou **Excluir arquivo**. Itens na fila podem ser
   reordenados com **Mover para cima**, **Mover para baixo**, **Mover para o
   topo** ou arrastar e soltar, sem afetar transferências em andamento.
+  **Remover da lista** mantém os arquivos de um download concluído. **Excluir
+  arquivo** apaga o vídeo ou áudio, as legendas salvas e a miniatura.
+  **Remover** em um download não concluído interrompe o download e apaga seus
+  arquivos parciais e os arquivos que ele já salvou. **Limpar concluídos** pede
+  confirmação da quantidade de downloads a excluir. Cada item permanece na
+  lista até seus arquivos serem apagados. Se a exclusão falhar, o item continua
+  disponível para outra tentativa.
 - **Reprodução offline**: abrir um vídeo baixado em qualquer lugar do app
   reproduz o arquivo local diretamente sem `yt-dlp` nem solicitações de rede (o
   menu de qualidade do player fica oculto para arquivos locais). Sem conexão, a

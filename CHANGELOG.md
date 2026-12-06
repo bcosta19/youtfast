@@ -8,6 +8,16 @@ are the distribution record.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Delete file** and **Remove** keep the download in the list until all its
+  files are deleted. **Clear finished** asks for confirmation and deletes the
+  files of the selected finished downloads. A failed deletion stays available
+  to retry.
+- **Remove** keeps the account listed until the keyring confirms deletion.
+  Removing the active account signs it out immediately, and new accounts
+  keep their own keyring identities even after a failed sign-in.
+
 ## [0.13.0] - 2026-12-06
 
 ### Added

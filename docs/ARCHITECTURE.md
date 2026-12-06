@@ -390,6 +390,11 @@ file; cookies.txt import parses the user's chosen file. Browser sources can
 include `browser:profile`; expired browser sessions can be read again on restore.
 Credential-store calls use `spawn_blocking` with a timeout. Each account has
 `youtube-session-<id>`; the legacy unnumbered entry migrates to account 1.
+A device-local high-water mark in the library reserves each new account ID
+through the library's save gate before the first keyring write. The mark is
+excluded from peer sync and backups. Removal signs out the active account
+first and keeps the account listed until the keyring confirms deletion.
+Removal results are device-local events and apply only to pending IDs.
 
 Cookies stay **only in the credential store and client memory**. They never
 enter library/settings files, caches, logs or error messages. Authentication
@@ -440,9 +445,12 @@ a one-time notice) and completely independent of signed-in accounts:
   per-file `sub-files-append`), seeds watch-page details from saved
   `OfflineMeta` when uncached and keeps them with an offline note if
   `LoadDetails` fails, and `Command::CacheThumbnails` falls back to validated
-  saved thumbnails in `Dirs::download_thumbnails()`. Deleting a download file
-  also removes its recorded sidecar subtitle files via
-  `Command::DeleteDownloadFiles`.
+  saved thumbnails in `Dirs::download_thumbnails()`. The download manager
+  handles `Command::DeleteDownload` after stopping any active job, including
+  files reported by a racing completion. The app keeps each record until its
+  own success event and saves discovered paths on failure for another attempt.
+  **Clear finished** confirms a fixed snapshot of finished IDs. Confirmation
+  and pending deletion marks live in memory.
 - **In-memory multi-select**: `youtfast-app::selection` holds ephemeral
   view-scoped selection state (`State::selection`, never persisted, cleared on
   navigation, refresh, account switch, or in-place listing mutation) supporting

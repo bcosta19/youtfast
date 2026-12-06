@@ -464,6 +464,11 @@ private dello stesso lotto in sospeso. Nessuna cache del client viene scritta su
 disco; solo la voce nel portachiavi dell'account selezionato può ripristinarne la
 sessione.
 
+**Rimuovi** disconnette subito l’account attivo e lo mantiene nell’elenco
+finché il portachiavi non conferma l’eliminazione della sessione. Se il
+portachiavi restituisce un errore, l’account rimane nell’elenco e puoi
+selezionare **Rimuovi** di nuovo.
+
 I log usano categorie diagnostiche fisse anziché nomi di account, ID di video,
 profili del browser, URL o testi di errore esterni. Questo oscuramento si applica
 anche alle dipendenze e a `--verbose` / `RUST_LOG`; un logging più dettagliato non
@@ -706,12 +711,19 @@ I download vengono sempre eseguiti senza accesso tramite `yt-dlp` con
   elementi) con **Metti tutto in pausa** / **Riprendi tutto** e **Vedi tutti i
   download**. La pagina **Download** (presente anche nella barra laterale quando
   attiva e nella tavolozza dei comandi) raggruppa gli elementi in **In
-  scaricamento**, **In coda**, **In pausa**, **Completati** e **Non riusciti**,
-  con azioni per **Pausa**, **Riprendi**, **Annulla**, **Riprova**, **Guarda**,
+  scaricamento**, **In coda**, **In pausa**, **Completati**, **Non riusciti** ed
+  **Eliminazione dei file…**, con azioni per **Pausa**, **Riprendi**, **Rimuovi**, **Riprova**, **Guarda**,
   **Mostra nella cartella**, **Rimuovi dall’elenco** o **Elimina file**. Gli
   elementi in coda possono essere riordinati con **Sposta su**, **Sposta giù**,
   **Sposta in cima** o tramite trascinamento, senza influire sui trasferimenti
   attivi.
+  **Rimuovi dall’elenco** conserva i file di un download completato.
+  **Elimina file** elimina il video o l’audio, i sottotitoli salvati e la
+  miniatura. **Rimuovi** su un download incompleto lo interrompe ed elimina
+  i file parziali e quelli già salvati. **Pulisci completati** chiede di
+  confermare il numero di download da eliminare. Ogni elemento resta
+  nell’elenco finché i suoi file non vengono eliminati. Se l’eliminazione
+  fallisce, puoi riprovare dallo stesso elemento.
 - **Riproduzione offline**: aprire un video scaricato da qualsiasi punto
   dell’app riproduce direttamente il file locale senza `yt-dlp` né richieste di
   rete (il menu qualità del lettore viene nascosto per i file locali). Offline,

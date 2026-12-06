@@ -413,6 +413,10 @@ expiration or sign-in failure also discards private responses from the same
 pending batch. No client cache is written to disk; only the selected
 account's keyring entry can restore its session.
 
+**Remove** signs out the current account immediately and keeps its row until
+the keyring confirms that its session was deleted. If the keyring fails, the
+account stays listed so you can try **Remove** again.
+
 Logs use fixed diagnostic categories rather than account names, video IDs,
 browser profiles, URLs or external error text. This redaction also applies
 to dependencies and to `--verbose` / `RUST_LOG`; more verbose logging does
@@ -631,11 +635,17 @@ account cookies and external `yt-dlp` configuration files are never used.
   and completion dot. Clicking it opens a compact popover (up to 5 items) with
   **Pause all** / **Resume all** and **See all downloads**. The **Downloads**
   page (also in the sidebar when enabled and in the command palette) groups
-  items into **Downloading**, **Queued**, **Paused**, **Finished**, and
-  **Failed**, with actions to **Pause**, **Resume**, **Cancel**, **Retry**,
+  items into **Downloading**, **Queued**, **Paused**, **Finished**, **Failed**,
+  and **Deleting…**, with actions to **Pause**, **Resume**, **Remove**, **Retry**,
   **Watch**, **Show in folder**, **Remove from list**, or **Delete file**.
   Queued items can be reordered with **Move up**, **Move down**, **Move to
   top**, or drag-and-drop without affecting active transfers.
+  **Remove from list** keeps the files for a finished download. **Delete file**
+  deletes its media, saved subtitles and thumbnail. **Remove** on an unfinished
+  download stops it and clears its partial files and any saved files it left.
+  **Clear finished** asks you to confirm the number of downloads to delete.
+  Each row stays until its files are deleted. If deletion fails, that row stays
+  available for another attempt.
 - **Offline playback**: opening a downloaded video anywhere in the app plays
   the local file directly without `yt-dlp` or network requests (the player's
   quality menu is hidden for local files). When the network is unavailable, the

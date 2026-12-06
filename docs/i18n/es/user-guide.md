@@ -472,6 +472,11 @@ respuestas privadas del mismo lote pendiente. No se escribe ninguna caché del
 cliente en disco; solo la entrada del depósito de claves de la cuenta seleccionada
 puede restaurar su sesión.
 
+**Quitar** cierra inmediatamente la sesión de la cuenta actual y la
+mantiene en la lista hasta que el gestor de credenciales confirme que se ha
+eliminado su sesión. Si el gestor falla, la cuenta sigue en la lista y puedes
+volver a pulsar **Quitar**.
+
 Los registros usan categorías de diagnóstico fijas en lugar de nombres de cuenta, IDs
 de vídeo, perfiles del navegador, URL o texto de errores externos. Esta ocultación
 también se aplica a las dependencias y a `--verbose` / `RUST_LOG`; un registro más
@@ -720,12 +725,19 @@ externos de configuración de `yt-dlp`.
   compacto (hasta 5 elementos) con **Pausar todo** / **Reanudar todo** y **Ver
   todas las descargas**. La página **Descargas** (también en la barra lateral
   cuando está activada y en la paleta de comandos) agrupa los elementos en
-  **Descargando**, **En cola**, **En pausa**, **Completados** y **Fallidos**,
-  con acciones para **Pausar**, **Reanudar**, **Cancelar**, **Reintentar**,
+  **Descargando**, **En cola**, **En pausa**, **Completados**, **Fallidos** y
+  **Eliminando…**, con acciones para **Pausar**, **Reanudar**, **Quitar**, **Reintentar**,
   **Ver**, **Mostrar en la carpeta**, **Quitar de la lista** o **Eliminar
   archivo**. Los elementos en cola pueden reordenarse con **Subir**, **Bajar**,
   **Mover al principio** o arrastrando y soltando, sin afectar a las
   transferencias activas.
+  **Quitar de la lista** conserva los archivos de una descarga completada.
+  **Eliminar archivo** borra el vídeo o audio, los subtítulos guardados y la
+  miniatura. **Quitar** en una descarga sin completar la detiene y elimina sus
+  archivos parciales y los que ya se hayan guardado. **Limpiar completados**
+  pide confirmar el número de descargas que se van a eliminar. Cada elemento
+  sigue en la lista hasta que se borren sus archivos. Si falla el borrado, el
+  elemento sigue disponible para volver a intentarlo.
 - **Reproducción sin conexión**: abrir un vídeo descargado en cualquier parte de
   la aplicación reproduce el archivo local directamente sin `yt-dlp` ni
   solicitudes de red (el menú de calidad del reproductor se oculta para archivos

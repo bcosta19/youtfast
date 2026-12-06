@@ -500,6 +500,10 @@ mettre à jour l'interface du nouveau compte. Une expiration de session ou un
 Aucun cache client n'est écrit sur le disque ; seule l'entrée du trousseau du
 compte sélectionné peut restaurer sa session.
 
+**Supprimer** déconnecte immédiatement le compte actif. Le compte reste dans
+la liste jusqu’à ce que le trousseau confirme la suppression de sa session.
+Si le trousseau échoue, le compte reste dans la liste et vous pouvez réessayer.
+
 Les journaux utilisent des catégories de diagnostic fixes plutôt que des noms
 de compte, des identifiants de vidéo, des profils de navigateur, des URL ou du
 texte d'erreur externe. Ce masquage s'applique aussi aux dépendances et à
@@ -764,11 +768,18 @@ externes de `yt-dlp` ne sont jamais utilisés.
   **Voir tous les téléchargements**. La page **Téléchargements** (aussi dans la
   barre latérale lorsqu’elle est activée et dans la palette de commandes)
   regroupe les éléments en **En cours**, **En file d’attente**, **En pause**,
-  **Terminés** et **Échecs**, avec les actions **Pause**, **Reprendre**,
-  **Annuler**, **Réessayer**, **Regarder**, **Afficher dans le dossier**,
+  **Terminés**, **Échecs** et **Suppression des fichiers…**, avec les actions
+  **Pause**, **Reprendre**, **Supprimer**, **Réessayer**, **Regarder**, **Afficher dans le dossier**,
   **Retirer de la liste** ou **Supprimer le fichier**. Les éléments en file
   d’attente peuvent être réordonnés avec **Monter**, **Descendre**, **Déplacer
   en haut** ou par glisser-déposer, sans affecter les transferts en cours.
+  **Retirer de la liste** conserve les fichiers d’un téléchargement terminé.
+  **Supprimer le fichier** efface le fichier vidéo ou audio, les sous-titres
+  enregistrés et la miniature. Pour un téléchargement inachevé, **Supprimer**
+  l’arrête et efface ses fichiers partiels et les fichiers déjà enregistrés.
+  **Effacer les terminés** demande de confirmer le nombre de téléchargements à
+  supprimer. Chaque ligne reste dans la liste jusqu’à la suppression de ses
+  fichiers. En cas d’échec, vous pouvez réessayer depuis la même ligne.
 - **Lecture hors ligne** : ouvrir une vidéo téléchargée n’importe où dans
   l’application lit directement le fichier local sans `yt-dlp` ni requête réseau
   (le menu de qualité du lecteur est masqué pour les fichiers locaux). Hors

@@ -484,6 +484,10 @@ Anmeldefehler verwirft außerdem private Antworten aus demselben ausstehenden
 Stapel. Kein Client-Cache wird auf den Datenträger geschrieben; nur der
 Schlüsselbund-Eintrag des ausgewählten Kontos kann seine Sitzung wiederherstellen.
 
+**Entfernen** meldet das aktive Konto sofort ab. Das Konto bleibt in der Liste,
+bis der Schlüsselbund bestätigt, dass die Sitzung gelöscht wurde. Schlägt das
+fehl, bleibt das Konto in der Liste und Sie können **Entfernen** erneut wählen.
+
 Protokolle nutzen feste Diagnosekategorien statt Kontonamen, Video-IDs,
 Browserprofilen, URLs oder externer Fehlertexte. Diese Schwärzung gilt auch für
 Abhängigkeiten und für `--verbose` / `RUST_LOG`; ausführlichere Protokollierung
@@ -737,11 +741,19 @@ werden.
   anzeigen**. Die Seite **Downloads** (bei Aktivierung auch in der Seitenleiste
   und in der Befehlspalette) gliedert Einträge in **Wird heruntergeladen**, **In
   der Warteschlange**, **Pausiert**, **Abgeschlossen** und **Fehlgeschlagen**
-  mit Aktionen für **Pause**, **Fortsetzen**, **Abbrechen**, **Erneut
+  mit der zusätzlichen Gruppe **Dateien werden gelöscht…** sowie Aktionen für
+  **Pause**, **Fortsetzen**, **Entfernen**, **Erneut
   versuchen**, **Ansehen**, **Im Ordner anzeigen**, **Aus Liste entfernen** oder
   **Datei löschen**. Einträge in der Warteschlange lassen sich mit **Nach
   oben**, **Nach unten**, **Nach ganz oben** oder per Drag-and-Drop neu ordnen,
   ohne laufende Übertragungen zu beeinflussen.
+  **Aus Liste entfernen** behält die Dateien eines abgeschlossenen Downloads.
+  **Datei löschen** löscht die Video- oder Audiodatei, gespeicherte Untertitel
+  und das Vorschaubild. **Entfernen** stoppt einen unfertigen Download und
+  löscht seine Teildateien und bereits gespeicherten Dateien. **Abgeschlossene
+  entfernen** fragt nach einer Bestätigung für die angezeigte Anzahl von
+  Downloads. Jeder Eintrag bleibt bis zur Löschung seiner Dateien in der Liste.
+  Schlägt die Löschung fehl, können Sie es beim selben Eintrag erneut versuchen.
 - **Offline-Wiedergabe**: Das Öffnen eines heruntergeladenen Videos an beliebiger
   Stelle in der App spielt die lokale Datei direkt ohne `yt-dlp` oder
   Netzwerkanfragen ab (das Qualitätsmenü des Players wird bei lokalen Dateien
