@@ -312,7 +312,11 @@ impl State {
 impl App {
     /// Checks download tools, applies concurrency and speed limit, and resumes queued jobs at startup.
     pub(super) fn startup_downloads(&mut self) {
-        self.backend.send(Command::CheckDownloadTools);
+        // Looking for the tools runs `yt-dlp --version` and `ffmpeg -version`;
+        // with downloads off, wait until the Downloads settings ask for them.
+        if self.state.settings.downloads.enabled {
+            self.check_download_tools();
+        }
         self.backend
             .send(Command::DownloadControl(DownloadControl::SetParallel(
                 self.state.settings.downloads.parallel,
@@ -323,6 +327,13 @@ impl App {
             )));
         for job in self.state.queued_downloads_to_start() {
             self.backend.send(Command::Download(Box::new(job)));
+        }
+    }
+
+    /// Asks the backend to look for `yt-dlp` and `ffmpeg`, once per run.
+    pub(super) fn check_download_tools(&mut self) {
+        if !std::mem::replace(&mut self.state.download_tools_requested, true) {
+            self.backend.send(Command::CheckDownloadTools);
         }
     }
 

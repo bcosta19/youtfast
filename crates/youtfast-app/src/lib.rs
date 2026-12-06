@@ -392,6 +392,8 @@ pub struct State {
     pub download_status: HashMap<String, DownloadStatus>,
     /// Availability of `yt-dlp` and `ffmpeg` detected on `PATH`.
     pub download_tools: Option<DownloadTools>,
+    /// Whether this run already asked the backend to look for the tools.
+    pub download_tools_requested: bool,
     /// Whether a download finished since the user last visited the Downloads page.
     pub downloads_unseen: bool,
     /// Whether the one-time downloads notice modal is currently open.
@@ -2412,6 +2414,11 @@ impl App {
                 // A browser profile made since start-up shows up too.
                 if view == View::Account {
                     self.backend.send(Command::LoadBrowserProfiles);
+                }
+                // The Downloads settings report the tools even while
+                // downloads are off, when start-up does not look for them.
+                if view == View::Settings {
+                    self.check_download_tools();
                 }
                 self.load(view, false);
             }
