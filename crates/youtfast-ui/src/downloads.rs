@@ -394,3 +394,245 @@ fn popup_row(ui: &mut Ui, state: &State, record: &DownloadRecord, actions: &mut 
         });
     });
 }
+
+/// Full `View::Downloads` page.
+pub(super) fn show(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
+    let locale = state.settings.language;
+    let palette = &state.palette;
+
+    results::panel(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            results::title(
+                ui,
+                state,
+                tr(locale, "Downloads").as_ref(),
+                Some(state.downloads.items.len()),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if state.has_finished_downloads()
+                    && widgets::button(
+                        ui,
+                        palette,
+                        tr(locale, "Clear finished").as_ref(),
+                        widgets::ButtonStyle::Normal,
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::ClearFinishedDownloads);
+                }
+                if state.has_resumable_downloads()
+                    && state.settings.downloads.enabled
+                    && widgets::button(
+                        ui,
+                        palette,
+                        tr(locale, "Resume all").as_ref(),
+                        widgets::ButtonStyle::Normal,
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::ResumeAllDownloads);
+                }
+                if state.has_pausable_downloads()
+                    && widgets::button(
+                        ui,
+                        palette,
+                        tr(locale, "Pause all").as_ref(),
+                        widgets::ButtonStyle::Normal,
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::PauseAllDownloads);
+                }
+            });
+        });
+
+        ui.add_space(6.0);
+        let folder = state.settings.downloads.folder();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+            ui.add(Icon::FolderOpen.image(palette.secondary, 16.0));
+            ui.label(
+                RichText::new(folder.display().to_string())
+                    .font(theme::regular(13.0))
+                    .color(palette.secondary),
+            );
+            if widgets::button(
+                ui,
+                palette,
+                tr(locale, "Open folder").as_ref(),
+                widgets::ButtonStyle::Normal,
+            )
+            .clicked()
+            {
+                actions.push(Action::OpenDownloadsFolder);
+            }
+            if widgets::button(
+                ui,
+                palette,
+                tr(locale, "Change").as_ref(),
+                widgets::ButtonStyle::Normal,
+            )
+            .clicked()
+            {
+                actions.push(Action::PickDownloadFolder);
+            }
+        });
+
+        if let Some(tools) = state.download_tools {
+            if !tools.ytdlp {
+                ui.add_space(8.0);
+                notice_banner(
+                    ui,
+                    palette,
+                    palette.red,
+                    tr(locale, "Install yt-dlp to download videos.").as_ref(),
+                    None,
+                );
+            } else if !tools.ffmpeg {
+                ui.add_space(8.0);
+                notice_banner(
+                    ui,
+                    palette,
+                    palette.warning,
+                    tr(
+                        locale,
+                        "ffmpeg was not found. Only 360p (single file) and Audio only downloads are available.",
+                    )
+                    .as_ref(),
+                    None,
+                );
+            }
+        }
+
+        if state.downloads_waiting() {
+            ui.add_space(8.0);
+            let now = Instant::now();
+            let can_retry = youtube_pause::retry_enabled(state.youtube_requests, now);
+            let hint = youtube_pause::retry_hint(ui.ctx(), state, now);
+            let text = match hint {
+                Some(hint) => format!("{} · {hint}", tr(locale, "Waiting for YouTube")),
+                None => tr(locale, "Waiting for YouTube").into_owned(),
+            };
+            notice_banner(
+                ui,
+                palette,
+                palette.warning,
+                &text,
+                Some((can_retry, tr(locale, "Try now").into_owned(), actions)),
+            );
+        }
+
+        ui.add_space(12.0);
+
+        let rows = build_section_rows(state);
+        if rows.is_empty() {
+            let empty_msg = if state.settings.downloads.enabled {
+                tr(
+                    locale,
+                    "Download videos from their watch page or card menu.",
+                )
+            } else {
+                tr(locale, "Enable downloads in Settings to save videos.")
+            };
+            results::nothing(ui, state, empty_msg.as_ref());
+            return;
+        }
+
+        egui::ScrollArea::vertical()
+            .id_salt("downloads-page-list")
+            .auto_shrink(false)
+            .show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
+                for row in &rows[range] {
+                    match row {
+                        ListRow::Header(title, count) => {
+                            let (rect, _) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), ROW_HEIGHT),
+                                Sense::hover(),
+                            );
+                            let mut child = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(rect)
+                                    .layout(Layout::left_to_right(Align::BOTTOM)),
+                            );
+                            child.add_space(4.0);
+                            child.label(
+                                RichText::new(format!("{} ({count})", tr(locale, title)))
+                                    .font(theme::bold(16.0))
+                                    .color(palette.text),
+                            );
+                        }
+                        ListRow::Item { index, queued_pos } => {
+                            let record = &state.downloads.items[*index];
+                            let (rect, _) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), ROW_HEIGHT),
+                                Sense::hover(),
+                            );
+                            let mut child = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(rect.shrink2(vec2(0.0, 4.0)))
+                                    .layout(Layout::left_to_right(Align::Center)),
+                            );
+                            download_page_row(&mut child, state, record, *queued_pos, actions);
+                        }
+                    }
+                }
+            });
+    });
+}
+
+#[derive(Clone, Debug)]
+struct DownloadDrag(String);
+
+enum ListRow {
+    Header(&'static str, usize),
+    Item {
+        index: usize,
+        queued_pos: Option<(usize, usize)>,
+    },
+}
+
+fn build_section_rows(state: &State) -> Vec<ListRow> {
+    let mut active = Vec::new();
+    let mut queued = Vec::new();
+    let mut paused = Vec::new();
+    let mut finished = Vec::new();
+    let mut failed = Vec::new();
+
+    for (index, record) in state.downloads.items.iter().enumerate() {
+        if state.download_status.contains_key(&record.id) {
+            active.push(index);
+        } else {
+            match record.state {
+                DownloadState::Queued => queued.push(index),
+                DownloadState::Paused => paused.push(index),
+                DownloadState::Finished { .. } => finished.push(index),
+                DownloadState::Failed { .. } => failed.push(index),
+            }
+        }
+    }
+    // Show newest finished/failed first.
+    finished.reverse();
+    failed.reverse();
+
+    let mut rows = Vec::new();
+    for (title, list, is_queued) in [
+        ("Downloading", active, false),
+        ("Queued", queued, true),
+        ("Paused", paused, false),
+        ("Finished", finished, false),
+        ("Failed", failed, false),
+    ] {
+        if !list.is_empty() {
+            let len = list.len();
+            rows.push(ListRow::Header(title, len));
+            for (pos, idx) in list.into_iter().enumerate() {
+                rows.push(ListRow::Item {
+                    index: idx,
+                    queued_pos: is_queued.then_some((pos, len)),
+                });
+            }
+        }
+    }
+    rows
+}
