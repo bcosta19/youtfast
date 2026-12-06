@@ -30,6 +30,9 @@ mod protocol;
 mod recommendation_cache;
 mod recommendation_requests;
 mod sync;
+#[cfg(test)]
+pub(crate) mod test_support;
+
 pub use protocol::{
     Command, CommentsKey, DeArrowConsent, DownloadControl, DownloadEvent, DownloadJob, Event,
     ForYouRequest, Payload, Request, SignInMethod, Slot, TopicSearchConsent,

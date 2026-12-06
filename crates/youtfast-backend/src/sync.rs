@@ -740,58 +740,10 @@ fn latest_library(saves: &watch::Sender<crate::PendingWrite<Library>>) -> Librar
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DEARROW_LOOKUPS, THUMB_DISK_READS};
-    use std::sync::mpsc;
+    use crate::test_support::test_context;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use youtfast_core::model::Video;
-    use youtfast_storage::paths::Dirs;
     use youtfast_storage::sync::{ERR_KEY_REJECTED, generate_pairing_key};
-    use youtfast_youtube::innertube;
-
-    fn test_context(library: Library) -> (Context, mpsc::Receiver<(u64, Event)>) {
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("target")
-            .join(format!("backend-sync-test-{}", std::process::id()));
-        let dirs = Dirs {
-            data: root.join("data"),
-            config: root.join("config"),
-            cache: root.join("cache"),
-        };
-        let (outgoing, events) = mpsc::channel();
-        let ctx = Context {
-            rp: innertube::client().unwrap(),
-            dirs,
-            events: outgoing,
-            epoch: 0,
-            waker: egui::Context::default(),
-            alerts_timer: Arc::default(),
-            update_timer: Arc::default(),
-            library_saves: Arc::new(
-                watch::channel(crate::PendingWrite {
-                    save_seq: 0,
-                    value: Some(library),
-                })
-                .0,
-            ),
-            settings_saves: Arc::new(watch::channel(crate::PendingWrite::default()).0),
-            downloads_saves: Arc::new(watch::channel(crate::PendingWrite::default()).0),
-            downloads_cmd: tokio::sync::mpsc::unbounded_channel().0,
-            account_writes: Arc::default(),
-            loads: Arc::default(),
-            rss: Arc::default(),
-            recommendation_requests: Arc::default(),
-            recommendation_cache: Arc::default(),
-            thumb_pending: Arc::default(),
-            thumb_sem: Arc::new(tokio::sync::Semaphore::new(
-                youtfast_youtube::thumbs::DOWNLOADS,
-            )),
-            thumb_youtube: Arc::default(),
-            thumb_disk_sem: Arc::new(tokio::sync::Semaphore::new(THUMB_DISK_READS)),
-            dearrow_sem: Arc::new(tokio::sync::Semaphore::new(DEARROW_LOOKUPS)),
-            sync: SyncManager::default(),
-        };
-        (ctx, events)
-    }
 
     #[tokio::test]
     async fn listener_and_client_exchange_libraries_only_with_matching_keys() {
@@ -803,7 +755,7 @@ mod tests {
             video.title = "Synthetic title ".repeat(10);
             server_lib.record_watch(video, i64::from(n));
         }
-        let (ctx, events) = test_context(server_lib);
+        let (ctx, events, _fixture) = test_context(server_lib);
         let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = tcp.local_addr().unwrap().port();
         let key = generate_pairing_key();
@@ -870,7 +822,7 @@ mod tests {
     async fn listening_device(key: &str, video: &str) -> Device {
         let mut library = Library::default();
         library.record_watch(Video::from_id(video.into()), 100);
-        let (ctx, _events) = test_context(library);
+        let (ctx, _events, _fixture) = test_context(library);
         let (tcp, udp) = loopback_tcp_and_udp_on_one_port().await;
         let addr = tcp.local_addr().unwrap();
         ctx.sync.active().settings = DeviceSync {
@@ -1084,7 +1036,7 @@ mod tests {
     #[tokio::test]
     async fn disabling_sync_cancels_an_outbound_handshake_without_reporting_completion() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let (ctx, events) = test_context(Library::default());
+        let (ctx, events, _fixture) = test_context(Library::default());
         ctx.sync.active().settings = DeviceSync {
             enabled: true,
             pairing_key: generate_pairing_key(),
@@ -1116,7 +1068,7 @@ mod tests {
 
     #[tokio::test]
     async fn rotating_the_key_closes_authenticated_sessions_from_the_previous_generation() {
-        let (ctx, events) = test_context(Library::default());
+        let (ctx, events, _fixture) = test_context(Library::default());
         let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = tcp.local_addr().unwrap();
         let settings = DeviceSync {
