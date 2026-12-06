@@ -95,6 +95,7 @@ impl State {
         self.alerts.clear();
         self.alerts_visit.clear();
         self.notifications_popup_open = false;
+        self.downloads_popup_open = false;
         self.palette_open = false;
         self.palette_query.clear();
         self.palette_cursor = 0;

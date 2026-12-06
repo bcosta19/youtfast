@@ -1,5 +1,6 @@
 //! What the views ask the application to do.
 
+use youtfast_core::download::{DownloadQuality, DownloadSpeedLimit};
 use youtfast_core::model::{
     Channel, ChannelTab, FeedFilter, Quality, Rating, SettingsGroup, Source, SponsorBehavior,
     SponsorCategory, Video, View,
@@ -318,4 +319,72 @@ pub enum Action {
     EnqueueSelected,
     /// Adds all selected videos to this device's Watch later.
     AddSelectedToWatchLater,
+    /// Opens the Download all confirmation for all currently selected videos.
+    DownloadSelected,
+    /// Queue a single video for signed-out local downloading.
+    Download {
+        video: Video,
+        quality: Option<DownloadQuality>,
+    },
+    /// Open the confirmation dialog to queue multiple videos for download.
+    DownloadAll {
+        videos: Vec<Video>,
+        quality: Option<DownloadQuality>,
+    },
+    /// Confirm and enqueue the pending "Download all" batch.
+    ConfirmDownloadAll,
+    /// Dismiss the pending "Download all" confirmation dialog.
+    CancelDownloadAll,
+    /// Pause an active or queued download, keeping partial files for resume.
+    PauseDownload(String),
+    /// Resume a paused download.
+    ResumeDownload(String),
+    /// Cancel a download and remove its partial files.
+    CancelDownload(String),
+    /// Re-queue a failed download.
+    RetryDownload(String),
+    /// Remove a record from the Downloads list and optionally delete its media file.
+    RemoveDownload {
+        id: String,
+        delete_file: bool,
+    },
+    /// Move a queued download to position `to` in the pending queue.
+    MoveDownload {
+        id: String,
+        to: usize,
+    },
+    /// Pause all active and queued downloads.
+    PauseAllDownloads,
+    /// Resume all paused downloads.
+    ResumeAllDownloads,
+    /// Clear all finished records from the Downloads list without deleting files.
+    ClearFinishedDownloads,
+    /// Open and play a downloaded video.
+    PlayDownload(String),
+    /// Reveal a downloaded file in the system file manager.
+    ShowDownloadInFolder(String),
+    /// Open the configured download folder in the system file manager.
+    OpenDownloadsFolder,
+    /// Manually probe the YouTube request circuit for waiting downloads.
+    RetryDownloadsNow,
+    /// Navigate to the Downloads page and clear the unseen completion indicator.
+    VisitDownloads,
+    /// Toggle the opt-in Downloads feature (opens the one-time notice first time).
+    SetDownloadsEnabled(bool),
+    /// Accept the one-time downloads notice and enable downloads.
+    AcceptDownloadsNotice,
+    /// Dismiss the one-time downloads notice without enabling downloads.
+    CancelDownloadsNotice,
+    /// Open the native folder picker for the download directory.
+    PickDownloadFolder,
+    /// Set the default download quality.
+    SetDownloadQuality(DownloadQuality),
+    /// Set the maximum simultaneous downloads (1–3).
+    SetDownloadParallel(u8),
+    /// Toggle desktop notifications when a download finishes.
+    SetDownloadNotify(bool),
+    /// Toggle saving subtitles with downloaded videos (embedded with ffmpeg, else sidecar .vtt).
+    SetDownloadSubtitles(bool),
+    /// Set the total download bandwidth limit (divided across simultaneous downloads).
+    SetDownloadSpeedLimit(DownloadSpeedLimit),
 }

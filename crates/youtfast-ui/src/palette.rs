@@ -59,6 +59,7 @@ pub fn open(ctx: &egui::Context, state: &mut State) {
     state.palette_cursor = 0;
     state.keys_open = false;
     state.notifications_popup_open = false;
+    state.downloads_popup_open = false;
     state.player_menu = PlayerMenu::Closed;
     egui::Popup::close_all(ctx);
     let previous_focus = ctx.memory(|memory| memory.focused());
@@ -142,8 +143,12 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
 
     // 1. Views (the sidebar's buttons)
     let view_category = tr(locale, "View").into_owned();
+    let mut has_downloads_view = false;
     for (index, button) in sidebar_buttons(state).enumerate() {
         let shortcut = (index < 9).then(|| (index + 1).to_string());
+        if button == SidebarButton::Downloads {
+            has_downloads_view = true;
+        }
         let (icon, view, label, detail, keywords) = match button {
             SidebarButton::Home => (
                 Icon::Home,
@@ -170,6 +175,13 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
                 Icon::Clock,
                 View::WatchLater,
                 tr(locale, "Watch later").into_owned(),
+                None,
+                None,
+            ),
+            SidebarButton::Downloads => (
+                Icon::Download,
+                View::Downloads,
+                tr(locale, "Downloads").into_owned(),
                 None,
                 None,
             ),
@@ -227,6 +239,20 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
             shortcut,
             icon,
             actions: vec![Action::Navigate(view)],
+            search_query: None,
+        });
+    }
+    if !has_downloads_view
+        && (state.settings.downloads.enabled || !state.downloads.items.is_empty())
+    {
+        items.push(PaletteItem {
+            category: view_category.clone(),
+            label: tr(locale, "Downloads").into_owned(),
+            detail: None,
+            keywords: None,
+            shortcut: None,
+            icon: Icon::Download,
+            actions: vec![Action::VisitDownloads],
             search_query: None,
         });
     }
@@ -388,6 +414,24 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
             actions: vec![Action::ToggleCaptions],
             search_query: None,
         });
+        if state.settings.downloads.enabled
+            && let Some(video) = &state.watching
+            && !video.live
+        {
+            items.push(PaletteItem {
+                category: player_category.clone(),
+                label: tr(locale, "Download this video").into_owned(),
+                detail: None,
+                keywords: Some(tr(locale, "Downloads").into_owned()),
+                shortcut: None,
+                icon: Icon::Download,
+                actions: vec![Action::Download {
+                    video: video.clone(),
+                    quality: None,
+                }],
+                search_query: None,
+            });
+        }
         items.push(PaletteItem {
             category: player_category.clone(),
             label: tr(locale, "Audio only").into_owned(),
@@ -772,6 +816,9 @@ struct CandidateKey {
     can_go_back: bool,
     can_go_forward: bool,
     has_watching_or_tabs: bool,
+    watching_id: Option<String>,
+    downloads_enabled: bool,
+    has_downloads: bool,
     device_sync_enabled: bool,
     paused: bool,
     muted: bool,
@@ -799,6 +846,9 @@ impl CandidateKey {
             can_go_back: state.can_go_back,
             can_go_forward: state.can_go_forward,
             has_watching_or_tabs: watching || state.video_tabs.videos().next().is_some(),
+            watching_id: state.watching.as_ref().map(|video| video.id.clone()),
+            downloads_enabled: state.settings.downloads.enabled,
+            has_downloads: !state.downloads.items.is_empty(),
             device_sync_enabled: state.settings.device_sync.enabled,
             paused: watching && paused,
             muted: watching && muted,

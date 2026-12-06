@@ -15,6 +15,7 @@ mod account;
 mod bench;
 mod cast;
 mod discovery;
+mod downloads;
 mod extras;
 mod keys;
 pub use player::release_speed_hold;
@@ -109,6 +110,7 @@ pub fn show(
             View::Subscriptions => library::subscriptions(ui, state, actions),
             View::History => library::history(ui, state, actions),
             View::WatchLater => library::watch_later(ui, state, actions),
+            View::Downloads => downloads::show(ui, state, actions),
             View::Liked => library::liked(ui, state, actions),
             View::Playlists => library::playlists(ui, state, actions),
             View::Playlist => library::page(ui, state, actions),
@@ -137,6 +139,7 @@ pub fn show(
         palette::show(ui.ctx(), state, status, palette_keys, actions);
     }
     cast::show(ui.ctx(), state, actions);
+    downloads::modals(ui.ctx(), state, actions);
 }
 
 /// The top bar: back, forward and refresh, the search field centred (Enter
@@ -239,6 +242,7 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                     if cast_button.clicked() {
                         actions.push(Action::Cast(youtfast_cast::Action::Open));
                     }
+                    downloads::top_bar_indicator(ui, state, actions);
                     let alerts_count = state.alerts.len();
                     let bell = widgets::icon_button_lazy(ui, Icon::Bell, 20.0, move || {
                         let count = alerts_count.to_string();
@@ -259,6 +263,7 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                     if bell.clicked() {
                         open = !open;
                         if open {
+                            state.downloads_popup_open = false;
                             actions.push(Action::VisitNotifications);
                         } else {
                             egui::Popup::close_all(ui.ctx());
@@ -293,7 +298,9 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
             // Room for the sidebar, the brand mark when wide, and the three
             // navigation buttons.
             let left = bar.left() + if wide { 296.0 } else { 160.0 };
-            let right = bar.right() - 156.0;
+            let downloads_shown =
+                state.settings.downloads.enabled || !state.downloads.items.is_empty();
+            let right = bar.right() - if downloads_shown { 196.0 } else { 156.0 };
             let submit_reserve = if spec.show_search_submit_button {
                 44.0
             } else {
@@ -659,6 +666,7 @@ fn sidebar_buttons(state: &State) -> impl Iterator<Item = SidebarButton> + '_ {
         .map(|entry| entry.button)
         .filter(|button| match button {
             SidebarButton::Liked => state.signed_in(),
+            SidebarButton::Downloads => state.settings.downloads.enabled,
             _ => true,
         })
 }
@@ -671,6 +679,7 @@ fn sidebar_views(state: &State) -> Vec<View> {
             SidebarButton::Subscriptions => Some(View::Subscriptions),
             SidebarButton::History => Some(View::History),
             SidebarButton::WatchLater => Some(View::WatchLater),
+            SidebarButton::Downloads => Some(View::Downloads),
             SidebarButton::Liked => Some(View::Liked),
             SidebarButton::Playlists => Some(View::Playlists),
             SidebarButton::Notifications => Some(View::Notifications),
@@ -700,6 +709,11 @@ fn sidebar_items(state: &State) -> Vec<(Icon, View, Cow<'_, str>, Option<usize>)
                 SidebarButton::History => item(Icon::History, View::History, "History", None),
                 SidebarButton::WatchLater => {
                     item(Icon::Clock, View::WatchLater, "Watch later", None)
+                }
+                SidebarButton::Downloads => {
+                    let active = state.active_downloads_count();
+                    let badge = (active > 0).then_some(active);
+                    item(Icon::Download, View::Downloads, "Downloads", badge)
                 }
                 SidebarButton::Liked => item(Icon::ThumbsUp, View::Liked, "Liked videos", None),
                 SidebarButton::Playlists => {

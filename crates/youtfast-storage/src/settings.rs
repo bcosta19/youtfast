@@ -872,6 +872,7 @@ pub enum SidebarButton {
     Subscriptions,
     History,
     WatchLater,
+    Downloads,
     Liked,
     Playlists,
     Notifications,
@@ -883,11 +884,12 @@ pub enum SidebarButton {
 
 impl SidebarButton {
     /// Every button, in the default order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Home,
         Self::Subscriptions,
         Self::History,
         Self::WatchLater,
+        Self::Downloads,
         Self::Liked,
         Self::Playlists,
         Self::Notifications,
@@ -1498,6 +1500,7 @@ mod tests {
                 (B::Settings, true),
                 (B::Subscriptions, true),
                 (B::WatchLater, true),
+                (B::Downloads, true),
                 (B::Liked, true),
                 (B::Playlists, true),
                 (B::Notifications, true),

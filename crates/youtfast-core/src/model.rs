@@ -984,6 +984,7 @@ pub enum View {
     Subscriptions,
     History,
     WatchLater,
+    Downloads,
     /// The account's liked videos.
     Liked,
     /// The account's playlists.
@@ -1008,16 +1009,18 @@ pub enum SettingsGroup {
     Sidebar,
     History,
     Notifications,
+    Downloads,
     About,
 }
 
 impl SettingsGroup {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Appearance,
         Self::Playback,
         Self::Sidebar,
         Self::History,
         Self::Notifications,
+        Self::Downloads,
         Self::About,
     ];
 
@@ -1028,7 +1031,8 @@ impl SettingsGroup {
             Self::Sidebar => 2,
             Self::History => 3,
             Self::Notifications => 4,
-            Self::About => 5,
+            Self::Downloads => 5,
+            Self::About => 6,
         }
     }
 
@@ -1039,6 +1043,7 @@ impl SettingsGroup {
             Self::Sidebar => "Sidebar",
             Self::History => "History",
             Self::Notifications => "Notifications",
+            Self::Downloads => "Downloads",
             Self::About => "About",
         }
     }

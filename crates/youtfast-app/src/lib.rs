@@ -9,9 +9,10 @@ use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
 use youtfast_appearance::theme::{self, Palette};
 use youtfast_backend::{
-    Backend, Command, CommentsKey, Event, ForYouRequest, Payload, Request, SignInMethod, Slot,
-    TopicSearchConsent,
+    Backend, Command, CommentsKey, DownloadControl, Event, ForYouRequest, Payload, Request,
+    SignInMethod, Slot, TopicSearchConsent,
 };
+use youtfast_core::download::DownloadTools;
 use youtfast_core::model::{
     AccountSource, Channel, ChannelAbout, ChannelHeader, ChannelMeta, ChannelTab, CommentRow,
     Details, FeedFilter, Fetch, HistoryRow, Listing, PageItems, PlaylistSummary, Quality, Rating,
@@ -24,6 +25,7 @@ use youtfast_logic::alerts;
 use youtfast_logic::warm_pool::{SlotKind, WarmPool};
 use youtfast_mpv::{self as mpv, GetProcAddress, Mpv, NativeDisplay, VideoSurface};
 use youtfast_storage::account;
+use youtfast_storage::downloads::Downloads;
 use youtfast_storage::library::{Account, DevicePlaylist, Import, Library};
 use youtfast_storage::paths::Dirs;
 use youtfast_storage::settings::{Settings, ThemeChoice};
@@ -31,6 +33,7 @@ use youtfast_youtube::innertube;
 use youtfast_youtube::ytdlp;
 
 pub use action::Action;
+pub use downloads::{DownloadButtonState, DownloadStatus, MAX_BATCH_DOWNLOAD, PendingDownloadAll};
 pub use selection::Selection;
 pub use watch::failure_message;
 pub use youtfast_backend::YouTubeRequestStatus;
@@ -383,6 +386,24 @@ pub struct State {
     pub page_videos: Listing<Video>,
     /// What this computer keeps, with or without an account.
     pub library: Library,
+    /// Device-local media downloads and restartable queue.
+    pub downloads: Downloads,
+    /// Transient progress and waiting status for active downloads.
+    pub download_status: HashMap<String, DownloadStatus>,
+    /// Availability of `yt-dlp` and `ffmpeg` detected on `PATH`.
+    pub download_tools: Option<DownloadTools>,
+    /// Whether a download finished since the user last visited the Downloads page.
+    pub downloads_unseen: bool,
+    /// Whether the one-time downloads notice modal is currently open.
+    pub downloads_notice_open: bool,
+    /// Whether the top bar downloads popover is open.
+    pub downloads_popup_open: bool,
+    /// Pending "Download all" confirmation batch.
+    pub pending_download_all: Option<PendingDownloadAll>,
+    /// Whether the currently playing video was opened from a local downloaded file.
+    pub playing_local: bool,
+    /// Whether the watch page is showing saved offline metadata after a network failure.
+    pub offline_details: bool,
     pub account: AccountState,
     /// Account or device, on pages that exist both ways.
     pub source: Source,
@@ -1867,6 +1888,8 @@ impl App {
         theme::apply_style(ctx, &palette, applied_style);
         let mut state = State {
             library: Library::load(&dirs.library()).context("could not safely load the library")?,
+            downloads: Downloads::load(&dirs.downloads())
+                .context("could not safely load the downloads")?,
             themes_dir: dirs.config.join("themes").display().to_string(),
             palette,
             applied_interface_style: applied_style,
@@ -2004,6 +2027,7 @@ impl App {
             app.state.account = AccountState::SigningIn;
             app.backend.send(Command::Switch(account));
         }
+        app.startup_downloads();
         app.load(View::Home, false);
         if let Some(open) = open {
             app.state.query = open.clone();
@@ -2232,6 +2256,12 @@ impl App {
                 self.state.browsers = browsers;
                 self.state.browser_profiles = profiles;
             }
+            Event::Download(event) => self.handle_download_event(event),
+            Event::DownloadTools(tools) => self.state.download_tools = Some(tools),
+            Event::DownloadFolderPicked(folder) => {
+                self.state.settings.downloads.folder = Some(folder);
+                self.save_settings();
+            }
         }
     }
 
@@ -2244,6 +2274,7 @@ impl App {
                 if self.state.palette_open {
                     self.state.keys_open = false;
                     self.state.notifications_popup_open = false;
+                    self.state.downloads_popup_open = false;
                     self.state.player_menu = PlayerMenu::Closed;
                 }
             }
@@ -2372,6 +2403,9 @@ impl App {
                 self.state.selection.clear();
                 if view == View::Notifications {
                     self.mark_notifications_visited();
+                }
+                if view == View::Downloads {
+                    self.state.downloads_unseen = false;
                 }
                 // A browser profile made since start-up shows up too.
                 if view == View::Account {
@@ -3013,6 +3047,36 @@ impl App {
             Action::SelectAllVideos => self.state.select_all_videos(),
             Action::EnqueueSelected => self.enqueue_selected(),
             Action::AddSelectedToWatchLater => self.add_selected_to_watch_later(),
+            Action::DownloadSelected => self.download_selected(),
+            Action::Download { video, quality } => self.download_single(video, quality),
+            Action::DownloadAll { videos, quality } => self.request_download_all(videos, quality),
+            Action::ConfirmDownloadAll => self.confirm_download_all(),
+            Action::CancelDownloadAll => self.state.pending_download_all = None,
+            Action::PauseDownload(id) => self.pause_download(id),
+            Action::ResumeDownload(id) => self.resume_download(id),
+            Action::CancelDownload(id) => self.cancel_download(id),
+            Action::RetryDownload(id) => self.retry_download(id),
+            Action::RemoveDownload { id, delete_file } => self.remove_download(id, delete_file),
+            Action::MoveDownload { id, to } => self.move_download(id, to),
+            Action::PauseAllDownloads => self.pause_all_downloads(),
+            Action::ResumeAllDownloads => self.resume_all_downloads(),
+            Action::ClearFinishedDownloads => self.clear_finished_downloads(),
+            Action::PlayDownload(id) => self.play_download(&id),
+            Action::ShowDownloadInFolder(id) => self.show_download_in_folder(&id),
+            Action::OpenDownloadsFolder => self.open_downloads_folder(),
+            Action::RetryDownloadsNow => self
+                .backend
+                .send(Command::DownloadControl(DownloadControl::RetryNow)),
+            Action::VisitDownloads => self.visit_downloads(ctx),
+            Action::SetDownloadsEnabled(enabled) => self.set_downloads_enabled(enabled),
+            Action::AcceptDownloadsNotice => self.accept_downloads_notice(),
+            Action::CancelDownloadsNotice => self.state.downloads_notice_open = false,
+            Action::PickDownloadFolder => self.pick_download_folder(),
+            Action::SetDownloadQuality(quality) => self.set_download_quality(quality),
+            Action::SetDownloadParallel(count) => self.set_download_parallel(count),
+            Action::SetDownloadNotify(notify) => self.set_download_notify(notify),
+            Action::SetDownloadSubtitles(save) => self.set_download_subtitles(save),
+            Action::SetDownloadSpeedLimit(limit) => self.set_download_speed_limit(limit),
         }
     }
 
@@ -3271,6 +3335,8 @@ impl eframe::App for App {
         // A volume changed in the last second is not saved yet.
         self.backend
             .save_final(&self.state.library, &self.state.settings, &self.dirs);
+        self.backend
+            .save_downloads_final(&self.state.downloads, &self.dirs);
         // The renderer goes first, with the GL context current, and mpv
         // after it, as libmpv requires.
         if let (Some(surface), Some(gl)) = (self.surface.take(), gl) {
@@ -3317,6 +3383,7 @@ mod action;
 pub mod cast;
 pub mod dearrow;
 mod device_sync;
+mod downloads;
 mod history_sync;
 pub mod images;
 mod loading;

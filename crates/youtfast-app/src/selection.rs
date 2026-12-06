@@ -303,6 +303,16 @@ impl State {
         self.selection.clear();
         changed
     }
+    /// Prepares a bounded, deduplicated download batch from the currently selected videos,
+    /// respecting the downloads enabled switch and skipping already downloaded/queued records.
+    #[must_use]
+    pub fn prepare_selected_download_batch(&self) -> Option<crate::PendingDownloadAll> {
+        if !self.settings.downloads.enabled {
+            return None;
+        }
+        let batch = self.prepare_download_batch(self.selected_videos(), None);
+        (!batch.videos.is_empty()).then_some(batch)
+    }
 }
 
 impl App {
@@ -314,6 +324,11 @@ impl App {
         if self.state.add_selected_to_watch_later() {
             self.save_library();
         }
+    }
+
+    pub(super) fn download_selected(&mut self) {
+        let videos = self.state.selected_videos();
+        self.request_download_all(videos, None);
     }
 }
 
@@ -502,5 +517,57 @@ mod tests {
         state.feed_filter = FeedFilter::All;
         assert!(state.slot_replaces_selection(Slot::Feed));
         assert!(!state.slot_replaces_selection(Slot::ForYou));
+    }
+
+    #[test]
+    fn bulk_download_from_selection_respects_enabled_bound_and_skips_existing() {
+        use std::path::PathBuf;
+        use youtfast_core::download::DownloadQuality;
+        use youtfast_storage::downloads::{DownloadRecord, DownloadState};
+
+        let videos = sample_videos(230);
+        let mut state = State {
+            view: View::Playlist,
+            page_videos: Listing::Ready(videos.clone()),
+            ..State::default()
+        };
+        // Mark video 0 as Finished and video 1 as Queued.
+        state.downloads.insert(DownloadRecord {
+            id: videos[0].id.clone(),
+            video: videos[0].clone(),
+            quality: DownloadQuality::Video(1080),
+            added_at: 1,
+            state: DownloadState::Finished {
+                path: PathBuf::from("done.mp4"),
+                bytes: 100,
+                finished_at: 2,
+            },
+            meta: None,
+            thumbnail: None,
+            subtitles: Vec::new(),
+        });
+        state.downloads.insert(DownloadRecord {
+            id: videos[1].id.clone(),
+            video: videos[1].clone(),
+            quality: DownloadQuality::Video(1080),
+            added_at: 2,
+            state: DownloadState::Queued,
+            meta: None,
+            thumbnail: None,
+            subtitles: Vec::new(),
+        });
+        state.select_all_videos();
+
+        // Downloads disabled by default -> no batch prepared.
+        assert!(state.prepare_selected_download_batch().is_none());
+
+        // Enable downloads -> skips Finished & Queued and caps at MAX_BATCH_DOWNLOAD (200).
+        state.settings.downloads.notice_accepted = true;
+        state.settings.downloads.enabled = true;
+        let batch = state.prepare_selected_download_batch().unwrap();
+        assert_eq!(batch.videos.len(), crate::MAX_BATCH_DOWNLOAD);
+        assert_eq!(batch.videos[0].id, videos[2].id);
+        assert!(!batch.videos.iter().any(|v| v.id == videos[0].id));
+        assert!(!batch.videos.iter().any(|v| v.id == videos[1].id));
     }
 }

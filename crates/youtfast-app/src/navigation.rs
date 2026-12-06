@@ -132,6 +132,7 @@ impl State {
     pub(super) fn reset_watch_fetches(&mut self) {
         self.extras = Fetch::Idle;
         self.details = Fetch::Loading;
+        self.offline_details = false;
         self.comments = Fetch::Idle;
         self.comments_next = None;
         self.comments_more = Fetch::Idle;

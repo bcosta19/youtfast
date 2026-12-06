@@ -31,12 +31,13 @@ const INDEX_ROW: f32 = 34.0;
 const INDEX_REACH: f32 = 96.0;
 
 /// The page's groups, in order: the name the index lists and the group.
-const GROUPS: [(&str, Group); 6] = [
+const GROUPS: [(&str, Group); 7] = [
     ("Appearance", appearance::appearance),
     ("Playback", preferences::playback),
     ("Sidebar", sidebar::sidebar),
     ("History", preferences::history),
     ("Notifications", preferences::notifications),
+    ("Downloads", preferences::downloads),
     ("About", about::about),
 ];
 
