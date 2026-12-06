@@ -31,6 +31,7 @@ pub fn watch_later(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 Action::SetWatchLaterQuery,
                 actions,
             );
+            crate::downloads::download_all_button(ui, state, &visible, actions);
         });
         if !visible.is_empty() {
             results::selection_bar(ui, state, actions);
@@ -471,6 +472,12 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                         }
                         results::select_toggle(ui, state, actions);
                     }
+                    crate::downloads::download_all_button(
+                        ui,
+                        state,
+                        state.page_videos.items(),
+                        actions,
+                    );
                     if is_local {
                         if renaming {
                             let response = widgets::text_input(

@@ -9,10 +9,10 @@ use egui::{
 
 use super::player::{self, Mode};
 use super::{results, widgets};
-use youtfast_app::Action;
-use youtfast_app::State;
+use youtfast_app::{Action, DownloadButtonState, State};
 use youtfast_appearance::icons::Icon;
 use youtfast_appearance::theme::{self, Palette};
+use youtfast_core::download::DownloadQuality;
 use youtfast_core::model::{Channel, CommentRow, Fetch, Rating, Video};
 use youtfast_core::util;
 use youtfast_i18n::{Locale, format as trf, gettext as tr};
@@ -697,6 +697,7 @@ fn video_actions(
     actions: &mut Vec<Action>,
 ) {
     if right_to_left {
+        download_menu(ui, state, watching, actions);
         save_menu(ui, state, watching, actions);
         share_menu(ui, state, watching, status, actions);
         rating_buttons(ui, state, actions);
@@ -704,6 +705,7 @@ fn video_actions(
         rating_buttons(ui, state, actions);
         share_menu(ui, state, watching, status, actions);
         save_menu(ui, state, watching, actions);
+        download_menu(ui, state, watching, actions);
     }
 }
 
@@ -979,6 +981,134 @@ fn share_menu(
         });
 }
 
+/// Download: quality menu when downloads are enabled, or current transfer state.
+fn download_menu(ui: &mut Ui, state: &State, watching: &Video, actions: &mut Vec<Action>) {
+    if !state.settings.downloads.enabled || watching.live {
+        return;
+    }
+    let locale: Locale = state.settings.language;
+    let palette = &state.palette;
+    let button_state = state.download_button_state(&watching.id);
+    let (icon, label, style) = match button_state {
+        DownloadButtonState::None | DownloadButtonState::Failed => (
+            Icon::Download,
+            tr(locale, "Download").into_owned(),
+            widgets::ButtonStyle::Normal,
+        ),
+        DownloadButtonState::Queued => (
+            Icon::Download,
+            tr(locale, "Queued").into_owned(),
+            widgets::ButtonStyle::On,
+        ),
+        DownloadButtonState::Waiting => (
+            Icon::Download,
+            tr(locale, "Waiting").into_owned(),
+            widgets::ButtonStyle::On,
+        ),
+        DownloadButtonState::Downloading(Some(fraction)) => (
+            Icon::Download,
+            trf(
+                locale,
+                "Downloading {percent}%",
+                &[("percent", &((fraction * 100.0).round() as u32).to_string())],
+            ),
+            widgets::ButtonStyle::On,
+        ),
+        DownloadButtonState::Downloading(None) => (
+            Icon::Download,
+            tr(locale, "Downloading…").into_owned(),
+            widgets::ButtonStyle::On,
+        ),
+        DownloadButtonState::Merging => (
+            Icon::Download,
+            tr(locale, "Merging…").into_owned(),
+            widgets::ButtonStyle::On,
+        ),
+        DownloadButtonState::Paused => (
+            Icon::Download,
+            tr(locale, "Paused").into_owned(),
+            widgets::ButtonStyle::On,
+        ),
+        DownloadButtonState::Finished => (
+            Icon::Check,
+            tr(locale, "Downloaded").into_owned(),
+            widgets::ButtonStyle::On,
+        ),
+    };
+    let response = widgets::icon_text_button(ui, palette, Some(icon), &label, style);
+    let ffmpeg_missing = state.download_tools.is_some_and(|tools| !tools.ffmpeg);
+    egui::Popup::menu(&response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_min_width(210.0);
+            match button_state {
+                DownloadButtonState::None | DownloadButtonState::Failed => {
+                    for quality in DownloadQuality::CHOICES {
+                        let enabled = !(quality.needs_ffmpeg() && ffmpeg_missing);
+                        let mut choice =
+                            ui.add_enabled(enabled, egui::Button::new(tr(locale, quality.label())));
+                        if !enabled {
+                            choice = choice.on_disabled_hover_text(tr(
+                                locale,
+                                "Install ffmpeg to merge video and audio.",
+                            ));
+                        }
+                        if choice.clicked() {
+                            actions.push(Action::Download {
+                                video: watching.clone(),
+                                quality: Some(quality),
+                            });
+                            ui.close();
+                        }
+                    }
+                }
+                DownloadButtonState::Finished => {
+                    if ui.button(tr(locale, "Show in folder").as_ref()).clicked() {
+                        actions.push(Action::ShowDownloadInFolder(watching.id.clone()));
+                        ui.close();
+                    }
+                    if ui
+                        .button(tr(locale, "See all downloads").as_ref())
+                        .clicked()
+                    {
+                        actions.push(Action::VisitDownloads);
+                        ui.close();
+                    }
+                }
+                DownloadButtonState::Paused => {
+                    if ui.button(tr(locale, "Resume").as_ref()).clicked() {
+                        actions.push(Action::ResumeDownload(watching.id.clone()));
+                        ui.close();
+                    }
+                    if ui.button(tr(locale, "Cancel").as_ref()).clicked() {
+                        actions.push(Action::CancelDownload(watching.id.clone()));
+                        ui.close();
+                    }
+                }
+                DownloadButtonState::Queued
+                | DownloadButtonState::Waiting
+                | DownloadButtonState::Downloading(_)
+                | DownloadButtonState::Merging => {
+                    if ui.button(tr(locale, "Pause").as_ref()).clicked() {
+                        actions.push(Action::PauseDownload(watching.id.clone()));
+                        ui.close();
+                    }
+                    if ui.button(tr(locale, "Cancel").as_ref()).clicked() {
+                        actions.push(Action::CancelDownload(watching.id.clone()));
+                        ui.close();
+                    }
+                    if ui
+                        .button(tr(locale, "See all downloads").as_ref())
+                        .clicked()
+                    {
+                        actions.push(Action::VisitDownloads);
+                        ui.close();
+                    }
+                }
+            }
+        });
+}
+
 /// Save: Watch later on this computer, device playlists, and, signed in, the
 /// account's playlists, each a box to tick. The account's list is asked for
 /// when the menu first opens.
@@ -1182,6 +1312,14 @@ fn description(ui: &mut Ui, state: &State, watching: &Video, actions: &mut Vec<A
                     .font(theme::semibold(14.0))
                     .color(state.palette.text),
             );
+        }
+        if state.offline_details {
+            ui.label(
+                RichText::new(tr(locale, "Offline: showing saved details").as_ref())
+                    .font(theme::regular(12.5))
+                    .color(state.palette.secondary),
+            );
+            ui.add_space(4.0);
         }
         let Some(spans) = spans.filter(|spans| !spans.is_empty()) else {
             return;

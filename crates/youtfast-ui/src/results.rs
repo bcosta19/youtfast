@@ -89,6 +89,17 @@ pub fn selection_bar(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                         .color(palette.text),
                 );
                 ui.add_enabled_ui(count > 0, |ui| {
+                    if state.settings.downloads.enabled
+                        && widgets::button(
+                            ui,
+                            palette,
+                            tr(locale, "Download").as_ref(),
+                            widgets::ButtonStyle::Primary,
+                        )
+                        .clicked()
+                    {
+                        actions.push(Action::DownloadSelected);
+                    }
                     if widgets::button(
                         ui,
                         palette,
@@ -352,6 +363,29 @@ pub fn video_menu(
         if ui.button(tr(locale, label).as_ref()).clicked() {
             actions.push(Action::ToggleWatchLater(video.clone()));
             ui.close();
+        }
+        if state.settings.downloads.enabled && !video.live {
+            match state.download_button_state(&video.id) {
+                youtfast_app::DownloadButtonState::Finished => {
+                    ui.add_enabled(
+                        false,
+                        egui::Button::new(tr(locale, "Downloaded ✓").as_ref()),
+                    );
+                }
+                youtfast_app::DownloadButtonState::None
+                | youtfast_app::DownloadButtonState::Failed => {
+                    if ui.button(tr(locale, "Download").as_ref()).clicked() {
+                        actions.push(Action::Download {
+                            video: video.clone(),
+                            quality: None,
+                        });
+                        ui.close();
+                    }
+                }
+                _ => {
+                    ui.add_enabled(false, egui::Button::new(tr(locale, "Queued").as_ref()));
+                }
+            }
         }
         video_filter_menu_items(ui, state, video, actions);
         widgets::save_to_playlist_menu(ui, state, video, actions);
@@ -1080,6 +1114,30 @@ mod tests {
         assert_eq!(
             click_label(&state, "Clear", Some("1 selected"), show),
             [Action::ClearSelection]
+        );
+
+        // Download button in selection bar appears only when downloads are enabled.
+        let ctx = egui::Context::default();
+        youtfast_appearance::theme::install_fonts(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| show(ui, &state, &mut Vec::new()),
+        );
+        out.textures_delta.clear();
+        assert!(
+            !out.shapes.iter().any(|shape| matches!(&shape.shape, egui::epaint::Shape::Text(text) if text.galley.text() == "Download")),
+            "Download button must be hidden while downloads are disabled"
+        );
+
+        state.settings.downloads.notice_accepted = true;
+        state.settings.downloads.enabled = true;
+        assert_eq!(
+            click_label(&state, "Download", Some("1 selected"), show),
+            [Action::DownloadSelected]
         );
     }
 }

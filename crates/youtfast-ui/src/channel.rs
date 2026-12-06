@@ -125,6 +125,14 @@ pub fn show(ui: &mut Ui, state: &State, channel: &Channel, actions: &mut Vec<Act
                         if has_videos {
                             results::select_toggle(ui, state, actions);
                         }
+                        if matches!(state.channel_tab, ChannelTab::Videos) {
+                            crate::downloads::download_all_button(
+                                ui,
+                                state,
+                                state.page_videos.items(),
+                                actions,
+                            );
+                        }
                     });
                     ui.add_space(12.0);
                 } else if matches!(state.channel_tab, ChannelTab::Search(_)) && has_videos {
