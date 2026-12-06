@@ -124,6 +124,11 @@ async fn info(client: &Client, endpoint: &Url, host: IpAddr) -> Result<AppInfo, 
     if !valid_endpoint(endpoint, host) {
         return Err(Error::InvalidRequest);
     }
+    status(client, endpoint).await
+}
+
+/// The app's status at an endpoint [`valid_endpoint`] already accepted.
+async fn status(client: &Client, endpoint: &Url) -> Result<AppInfo, Error> {
     let response = client
         .get(endpoint.clone())
         .header("Origin", ORIGIN)
@@ -212,15 +217,23 @@ pub(super) async fn running_screen(endpoint: &Url, host: IpAddr) -> Result<Optio
 
 pub(super) async fn launch(endpoint: &Url, host: IpAddr) -> Result<String, Error> {
     let client = client()?;
-    let app = info(&client, endpoint, host).await?;
+    if !valid_endpoint(endpoint, host) {
+        return Err(Error::InvalidRequest);
+    }
+    launch_at(&client, endpoint).await
+}
+
+/// [`launch`] at an endpoint [`valid_endpoint`] already accepted.
+async fn launch_at(client: &Client, endpoint: &Url) -> Result<String, Error> {
+    let app = status(client, endpoint).await?;
     // A previous remote can leave a queued video behind the TV's login screen.
     // Start a fresh receiver before creating our Lounge session. DIAL makes the
     // stop link optional: without one, the launch below reaches the running app.
     if app.state != "stopped" && app.stop.is_some() {
-        stop(endpoint, host).await?;
+        stop_at(client, endpoint).await?;
         let mut stopped = false;
         for _ in 0..10 {
-            if info(&client, endpoint, host).await?.state == "stopped" {
+            if status(client, endpoint).await?.state == "stopped" {
                 stopped = true;
                 break;
             }
@@ -247,7 +260,7 @@ pub(super) async fn launch(endpoint: &Url, host: IpAddr) -> Result<String, Error
     }
     // Starting a TV app can take considerably longer than a Cast receiver.
     for _ in 0..30 {
-        if let Ok(app) = info(&client, endpoint, host).await
+        if let Ok(app) = status(client, endpoint).await
             && !app.screen.is_empty()
         {
             return Ok(app.screen);
@@ -259,7 +272,15 @@ pub(super) async fn launch(endpoint: &Url, host: IpAddr) -> Result<String, Error
 
 pub(super) async fn stop(endpoint: &Url, host: IpAddr) -> Result<(), Error> {
     let client = client()?;
-    let app = info(&client, endpoint, host).await?;
+    if !valid_endpoint(endpoint, host) {
+        return Err(Error::InvalidRequest);
+    }
+    stop_at(&client, endpoint).await
+}
+
+/// [`stop`] at an endpoint [`valid_endpoint`] already accepted.
+async fn stop_at(client: &Client, endpoint: &Url) -> Result<(), Error> {
+    let app = status(client, endpoint).await?;
     if app.state == "stopped" {
         return Ok(());
     }
@@ -585,6 +606,265 @@ mod tests {
         .unwrap();
         assert!(app.stop.is_none());
         assert_eq!(app.screen, "synthetic");
+    }
+
+    use crate::fake_http::{Server, reply};
+
+    fn app_xml(state: &str, screen: &str, stop: Option<&str>) -> String {
+        let link = stop
+            .map(|href| format!(r#"<link rel="run" href="{href}"/>"#))
+            .unwrap_or_default();
+        format!(
+            "<service><name>YouTube</name><state>{state}</state>{link}<additionalData><screenId>{screen}</screenId></additionalData></service>"
+        )
+    }
+
+    fn app_endpoint(server: &Server) -> Url {
+        Url::parse(&format!("{}/apps/YouTube", server.url)).unwrap()
+    }
+
+    /// `(method, path)` of each request the TV received.
+    fn calls(server: &Server) -> Vec<(String, String)> {
+        server
+            .requests()
+            .into_iter()
+            .map(|request| (request.method, request.path))
+            .collect()
+    }
+
+    fn call(method: &str, path: &str) -> (String, String) {
+        (method.to_owned(), path.to_owned())
+    }
+
+    #[tokio::test]
+    async fn launch_stops_a_running_app_and_returns_the_screen_of_the_fresh_one() {
+        let server = Server::start(vec![
+            reply(200, app_xml("running", "old-screen", Some("run"))),
+            // `stop` reads the status again before following its link.
+            reply(200, app_xml("running", "old-screen", Some("run"))),
+            reply(200, ""),
+            reply(200, app_xml("stopped", "", None)),
+            reply(201, ""),
+            reply(200, app_xml("running", "synthetic-screen", Some("run"))),
+        ])
+        .await;
+        let screen = launch_at(&client().unwrap(), &app_endpoint(&server)).await;
+        assert_eq!(screen, Ok("synthetic-screen".to_owned()));
+        assert_eq!(
+            calls(&server),
+            [
+                call("GET", "/apps/YouTube"),
+                call("GET", "/apps/YouTube"),
+                call("DELETE", "/apps/YouTube/run"),
+                call("GET", "/apps/YouTube"),
+                call("POST", "/apps/YouTube"),
+                call("GET", "/apps/YouTube"),
+            ]
+        );
+        let requests = server.requests();
+        assert!(
+            requests
+                .iter()
+                .all(|request| request.header("Origin") == Some(ORIGIN))
+        );
+        for request in requests.iter().filter(|request| request.method != "GET") {
+            assert_eq!(request.header("Content-Length"), Some("0"));
+        }
+    }
+
+    #[tokio::test]
+    async fn launch_starts_a_stopped_app_without_stopping_it_first() {
+        let server = Server::start(vec![
+            reply(200, app_xml("stopped", "", Some("run"))),
+            reply(201, ""),
+            reply(200, app_xml("running", "synthetic-screen", Some("run"))),
+        ])
+        .await;
+        let screen = launch_at(&client().unwrap(), &app_endpoint(&server)).await;
+        assert_eq!(screen, Ok("synthetic-screen".to_owned()));
+        assert_eq!(
+            calls(&server),
+            [
+                call("GET", "/apps/YouTube"),
+                call("POST", "/apps/YouTube"),
+                call("GET", "/apps/YouTube"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn launch_reaches_a_running_app_without_a_stop_link_directly() {
+        let server = Server::start(vec![
+            reply(200, app_xml("running", "", None)),
+            reply(200, ""),
+            reply(200, app_xml("running", "synthetic-screen", None)),
+        ])
+        .await;
+        let screen = launch_at(&client().unwrap(), &app_endpoint(&server)).await;
+        assert_eq!(screen, Ok("synthetic-screen".to_owned()));
+        assert_eq!(
+            calls(&server),
+            [
+                call("GET", "/apps/YouTube"),
+                call("POST", "/apps/YouTube"),
+                call("GET", "/apps/YouTube"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_launch_fails_without_waiting_for_a_screen() {
+        let server = Server::start(vec![
+            reply(200, app_xml("stopped", "", None)),
+            reply(404, ""),
+        ])
+        .await;
+        let screen = launch_at(&client().unwrap(), &app_endpoint(&server)).await;
+        assert_eq!(screen, Err(Error::Failed));
+        assert_eq!(server.requests().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn stop_deletes_only_a_link_inside_the_app() {
+        for href in [
+            "http://127.0.0.2:9/apps/YouTube/run",
+            "../Netflix/run",
+            "run?instance=synthetic",
+            "run#synthetic",
+            "http://synthetic@{origin}/apps/YouTube/run",
+        ] {
+            let server = Server::start(vec![]).await;
+            let origin = server.url.trim_start_matches("http://");
+            let href = href.replace("{origin}", origin);
+            server.push(reply(200, app_xml("running", "s", Some(&href))));
+            let stopped = stop_at(&client().unwrap(), &app_endpoint(&server)).await;
+            assert_eq!(stopped, Err(Error::InvalidResponse), "{href}");
+            assert_eq!(calls(&server), [call("GET", "/apps/YouTube")], "{href}");
+        }
+    }
+
+    #[tokio::test]
+    async fn stop_sends_nothing_to_a_stopped_app_and_needs_a_link_for_a_running_one() {
+        let server = Server::start(vec![reply(200, app_xml("stopped", "", Some("run")))]).await;
+        assert_eq!(
+            stop_at(&client().unwrap(), &app_endpoint(&server)).await,
+            Ok(())
+        );
+        assert_eq!(server.requests().len(), 1);
+
+        let server = Server::start(vec![reply(200, app_xml("running", "s", None))]).await;
+        assert_eq!(
+            stop_at(&client().unwrap(), &app_endpoint(&server)).await,
+            Err(Error::Unsupported)
+        );
+        assert_eq!(server.requests().len(), 1);
+
+        let server = Server::start(vec![
+            reply(200, app_xml("running", "s", Some("run"))),
+            reply(403, ""),
+        ])
+        .await;
+        assert_eq!(
+            stop_at(&client().unwrap(), &app_endpoint(&server)).await,
+            Err(Error::Failed)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_or_oversized_status_is_not_a_youtube_app() {
+        let server = Server::start(vec![reply(404, "")]).await;
+        assert_eq!(
+            status(&client().unwrap(), &app_endpoint(&server))
+                .await
+                .err(),
+            Some(Error::NoYouTube)
+        );
+        let server = Server::start(vec![reply(200, vec![b' '; LIMIT + 1])]).await;
+        assert_eq!(
+            status(&client().unwrap(), &app_endpoint(&server))
+                .await
+                .err(),
+            Some(Error::InvalidResponse)
+        );
+    }
+
+    #[tokio::test]
+    async fn commands_for_a_tv_outside_the_private_network_send_nothing() {
+        let server = Server::start(vec![]).await;
+        let endpoint = app_endpoint(&server);
+        let loopback: IpAddr = "127.0.0.1".parse().unwrap();
+        let other: IpAddr = "192.168.1.20".parse().unwrap();
+        for host in [loopback, other] {
+            assert_eq!(launch(&endpoint, host).await, Err(Error::InvalidRequest));
+            assert_eq!(stop(&endpoint, host).await, Err(Error::InvalidRequest));
+            assert_eq!(
+                running_screen(&endpoint, host).await,
+                Err(Error::InvalidRequest)
+            );
+        }
+        for host in ["127.0.0.1", "8.8.8.8"] {
+            assert_eq!(
+                find(host.parse().unwrap()).await.err(),
+                Some(Error::InvalidRequest)
+            );
+        }
+        assert!(server.requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_description_leads_only_to_an_app_on_the_described_tv() {
+        let server = Server::start(vec![]).await;
+        let base = server.url.clone();
+        drop(server);
+        // The description points at another address than the TV that sent it.
+        let mut description = reply(200, "");
+        description.extra = format!("Application-URL: {base}/apps/\r\n");
+        let server = Server::start(vec![description, reply(200, "")]).await;
+        let location = Url::parse(&format!("{}/description.xml", server.url)).unwrap();
+        let tv: IpAddr = "192.168.1.20".parse().unwrap();
+        assert_eq!(
+            described(&client().unwrap(), tv, location.clone()).await,
+            Err(Error::InvalidRequest)
+        );
+        assert_eq!(calls(&server), [call("GET", "/description.xml")]);
+        // A description without an application URL names no app.
+        assert_eq!(
+            described(&client().unwrap(), tv, location).await,
+            Err(Error::NoYouTube)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_search_is_sent_three_times_and_ignores_replies_from_outside_the_private_network() {
+        let tv = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let target = tv.local_addr().unwrap();
+        let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let answer = async {
+            let mut queries = Vec::new();
+            let mut buffer = [0; 2048];
+            for _ in 0..3 {
+                let (length, from) = tv.recv_from(&mut buffer).await.unwrap();
+                queries.push(String::from_utf8_lossy(&buffer[..length]).into_owned());
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nLOCATION: http://{}/description.xml\r\n\r\n",
+                    target.ip()
+                );
+                tv.send_to(reply.as_bytes(), from).await.unwrap();
+            }
+            queries
+        };
+        let (found, queries) =
+            tokio::join!(search(&socket, target, Duration::from_millis(1500)), answer);
+        assert!(found.is_empty());
+        assert_eq!(queries.len(), 3);
+        for query in &queries {
+            assert!(query.starts_with("M-SEARCH * HTTP/1.1\r\n"), "{query}");
+            assert!(query.contains(&format!("HOST: {target}\r\n")), "{query}");
+            assert!(
+                query.contains("ST: urn:dial-multiscreen-org:service:dial:1\r\n"),
+                "{query}"
+            );
+        }
     }
 
     #[tokio::test]
