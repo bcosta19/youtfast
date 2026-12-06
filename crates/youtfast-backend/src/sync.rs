@@ -871,9 +871,8 @@ mod tests {
         let mut library = Library::default();
         library.record_watch(Video::from_id(video.into()), 100);
         let (ctx, _events) = test_context(library);
-        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (tcp, udp) = loopback_tcp_and_udp_on_one_port().await;
         let addr = tcp.local_addr().unwrap();
-        let udp = UdpSocket::bind(addr).await.unwrap();
         ctx.sync.active().settings = DeviceSync {
             enabled: true,
             port: addr.port(),
@@ -893,6 +892,22 @@ mod tests {
             ctx,
             _stop: stop,
         }
+    }
+
+    /// A TCP listener and a UDP socket on the same free loopback port. The
+    /// port the system picks for TCP can still be refused for UDP: on Windows
+    /// it may fall in a range reserved for UDP only (WSAEACCES, 10013), so try
+    /// other ports instead of failing the test.
+    async fn loopback_tcp_and_udp_on_one_port() -> (TcpListener, UdpSocket) {
+        let mut last_error = None;
+        for _ in 0..32 {
+            let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            match UdpSocket::bind(tcp.local_addr().unwrap()).await {
+                Ok(udp) => return (tcp, udp),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        panic!("no loopback port took both TCP and UDP: {last_error:?}");
     }
 
     fn round(known: Vec<SocketAddr>) -> Round {
