@@ -8,7 +8,7 @@ use youtfast_i18n::{Locale, format as trf, gettext as tr};
 
 use super::overlays::bubble;
 use super::{Mode, control_button, remember_control_focus};
-use youtfast_app::player::{LIVE_BEHIND, at_live_edge, speed_label};
+use youtfast_app::player::{LIVE_BEHIND, at_live_edge, captions_offered, speed_label};
 use youtfast_app::{Action, PlayerMenu, State};
 use youtfast_appearance::icons::Icon;
 use youtfast_appearance::theme;
@@ -50,7 +50,7 @@ impl ButtonLayout {
             fullscreen: true,
             page_controls,
             pip: page_controls,
-            captions: status.captions_available(),
+            captions: captions_offered(state, status),
             audio_and_cast: mode != Mode::Short,
         }
     }

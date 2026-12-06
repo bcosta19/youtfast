@@ -8,7 +8,7 @@ use youtfast_i18n::{Locale, format as trf, gettext as tr};
 
 use super::STRIP;
 use super::surface::on_video_style;
-use youtfast_app::player::{SPEEDS, at_live_edge, speed_label};
+use youtfast_app::player::{SPEEDS, at_live_edge, captions_offered, speed_label};
 use youtfast_app::{Action, PlayerMenu, State};
 use youtfast_appearance::icons::Icon;
 use youtfast_appearance::theme;
@@ -189,8 +189,7 @@ fn has_channel_id(state: &State) -> bool {
 
 /// How many rows the open page of the menu has.
 fn menu_rows(state: &State, status: &Status, live: bool) -> usize {
-    let captions = !status.subtitles.is_empty()
-        || (status.direct_stream && !status.idle && !state.playing_local);
+    let captions = captions_offered(state, status);
     match state.player_menu {
         PlayerMenu::Closed => 0,
         PlayerMenu::Main => {
@@ -266,7 +265,7 @@ fn main_menu(
     {
         actions.push(Action::SetAutoplay(!on));
     }
-    if status.captions_available() {
+    if captions_offered(state, status) {
         let current = status
             .subtitles
             .iter()
@@ -564,6 +563,45 @@ mod tests {
             all_actions.extend(actions);
         }
         all_actions
+    }
+
+    #[test]
+    fn local_file_without_subtitles_draws_only_the_rows_keyboard_navigation_counts() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut state = State {
+            watching: Some(Video::from_id("aaaaaaaaaaa".into())),
+            player_menu: PlayerMenu::Main,
+            playing_local: true,
+            ..State::default()
+        };
+        // A saved file loads like a direct stream, so mpv reports one.
+        let status = Status {
+            direct_stream: true,
+            idle: false,
+            ..Status::default()
+        };
+
+        let mut texts = Vec::new();
+        for _ in 0..2 {
+            texts = draw_speed_menu(&ctx, &mut state, &status, false, Vec::new()).1;
+        }
+        let drawn: Vec<&str> = [
+            "Full screen",
+            "Sound",
+            "Autoplay",
+            "Captions",
+            "Playback speed",
+            "Quality",
+        ]
+        .into_iter()
+        .filter(|label| texts.iter().any(|(text, _)| text == label))
+        .collect();
+        assert_eq!(
+            drawn,
+            ["Full screen", "Sound", "Autoplay", "Playback speed"]
+        );
+        assert_eq!(menu_rows(&state, &status, false), drawn.len());
     }
 
     #[test]

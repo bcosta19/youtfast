@@ -288,6 +288,12 @@ pub fn speed_label(speed: f64) -> String {
     format!("{text}×")
 }
 
+/// Whether the player offers captions: tracks mpv already has, or YouTube's
+/// for a direct stream. A saved file offers only the subtitles saved with it.
+pub fn captions_offered(state: &State, status: &mpv::Status) -> bool {
+    !status.subtitles.is_empty() || (status.direct_stream && !status.idle && !state.playing_local)
+}
+
 /// Whether `status` is currently at the live edge of a live stream.
 pub fn at_live_edge(watching_live: bool, status: &mpv::Status) -> bool {
     if !watching_live {
