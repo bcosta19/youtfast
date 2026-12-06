@@ -4,6 +4,7 @@
 
 pub mod backoff;
 pub mod dearrow;
+pub mod download;
 pub mod extras;
 pub mod innertube;
 pub mod sponsorblock;

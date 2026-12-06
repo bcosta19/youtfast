@@ -427,3 +427,310 @@ fn merge_error(previous: Option<DownloadError>, next: DownloadError) -> Option<D
         _ => Some(next),
     }
 }
+
+/// Accumulates progress across single-stream and merged multi-stream downloads.
+#[derive(Clone, Debug, Default)]
+pub struct ProgressTracker {
+    expected_total: Option<u64>,
+    completed_parts_bytes: u64,
+    part_finished: bool,
+    last: DownloadProgress,
+}
+
+impl ProgressTracker {
+    /// Seeds the approximate overall byte count reported in `before_dl` metadata.
+    pub fn set_expected_total(&mut self, bytes: Option<u64>) {
+        self.expected_total = bytes.filter(|&n| n > 0);
+    }
+
+    /// Applies one `yf:progress` update and returns the combined progress snapshot.
+    pub fn update(
+        &mut self,
+        status: &str,
+        downloaded: Option<u64>,
+        total: Option<u64>,
+        estimate: Option<u64>,
+        speed: Option<f64>,
+        eta: Option<u64>,
+    ) -> DownloadProgress {
+        let part_total = total.or(estimate);
+        let progress = if status == "finished" {
+            if !self.part_finished {
+                let finished_bytes = downloaded.or(part_total).unwrap_or(0);
+                self.completed_parts_bytes =
+                    self.completed_parts_bytes.saturating_add(finished_bytes);
+                self.part_finished = true;
+            }
+            let overall_downloaded = self.completed_parts_bytes;
+            let overall_total = match (
+                self.expected_total,
+                Some(overall_downloaded).filter(|&b| b > 0),
+            ) {
+                (Some(exp), Some(cur)) => Some(exp.max(cur)),
+                (Some(exp), None) => Some(exp),
+                (None, cur) => cur,
+            };
+            DownloadProgress {
+                downloaded: overall_downloaded,
+                total: overall_total,
+                speed: None,
+                eta: None,
+                fraction: bounded_fraction(overall_downloaded, overall_total),
+            }
+        } else {
+            self.part_finished = false;
+            let current = downloaded.unwrap_or(0);
+            let overall_downloaded = self.completed_parts_bytes.saturating_add(current);
+            let stream_sum =
+                part_total.map(|t| self.completed_parts_bytes.saturating_add(t.max(current)));
+            let overall_total = match (self.expected_total, stream_sum) {
+                (Some(exp), Some(sum)) => Some(exp.max(sum)),
+                (Some(exp), None) => Some(exp.max(overall_downloaded)),
+                (None, Some(sum)) => Some(sum),
+                (None, None) => None,
+            };
+            DownloadProgress {
+                downloaded: overall_downloaded,
+                total: overall_total,
+                speed: speed.filter(|s| s.is_finite() && *s > 0.0),
+                eta,
+                fraction: bounded_fraction(overall_downloaded, overall_total),
+            }
+        };
+        self.last = progress;
+        progress
+    }
+
+    /// Returns the most recent progress snapshot.
+    pub fn current(&self) -> DownloadProgress {
+        self.last
+    }
+}
+
+fn bounded_fraction(downloaded: u64, total: Option<u64>) -> Option<f32> {
+    let total = total.filter(|&t| t > 0)?;
+    let raw = (downloaded as f64 / total as f64) as f32;
+    Some(raw.clamp(0.0, 0.99))
+}
+
+/// Locates a thumbnail written by `--write-thumbnail` for `id`.
+pub fn find_thumbnail(dir: &Path, id: &str) -> Option<PathBuf> {
+    if !is_video_id(id) {
+        return None;
+    }
+    for ext in THUMBNAIL_EXTENSIONS {
+        let candidate = dir.join(format!("{id}.{ext}"));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Locates sidecar subtitle files written next to `video_path` by yt-dlp
+/// (matching `<video_stem>.<lang>.<sub_ext>`).
+#[must_use]
+pub fn find_sidecar_subtitles(video_path: &Path) -> Vec<PathBuf> {
+    let Some(dir) = video_path.parent() else {
+        return Vec::new();
+    };
+    let Some(stem) = video_path.file_stem().and_then(|s| s.to_str()) else {
+        return Vec::new();
+    };
+    if stem.is_empty() {
+        return Vec::new();
+    }
+    let prefix = format!("{stem}.");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path != video_path
+                && path.is_file()
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|name| name.starts_with(&prefix))
+                && path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        SUBTITLE_EXTENSIONS
+                            .iter()
+                            .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+                    })
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn configure_hidden(cmd: &mut Command) {
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// Runs `yt-dlp` for one video, streaming parsed lines to `on_line`.
+///
+/// Cancellation via `cancel` sending `true` terminates the child process and
+/// returns [`DownloadError::Interrupted`].
+pub async fn run(
+    args: &DownloadArgs,
+    mut on_line: impl FnMut(Line) + Send,
+    mut cancel: watch::Receiver<bool>,
+) -> Result<DownloadOutput, DownloadError> {
+    let argv = args.args()?;
+    if *cancel.borrow() {
+        return Err(DownloadError::Interrupted);
+    }
+
+    let dirs = [
+        args.home.clone(),
+        args.temp.clone(),
+        args.thumbnails.clone(),
+    ];
+    tokio::task::spawn_blocking(move || {
+        for dir in &dirs {
+            std::fs::create_dir_all(dir)?;
+        }
+        Ok::<(), std::io::Error>(())
+    })
+    .await
+    .map_err(|_| DownloadError::Other)?
+    .map_err(|_| DownloadError::FolderUnwritable)?;
+
+    let mut command = Command::new("yt-dlp");
+    command
+        .args(&argv)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    configure_hidden(&mut command);
+
+    let mut child = command.spawn().map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => DownloadError::YtdlpMissing,
+        _ => DownloadError::Other,
+    })?;
+
+    let stdout = child.stdout.take().ok_or(DownloadError::Other)?;
+    let stderr = child.stderr.take().ok_or(DownloadError::Other)?;
+    let mut stdout_lines = BufReader::new(stdout).lines();
+    let mut stderr_lines = BufReader::new(stderr).lines();
+    let mut stdout_open = true;
+    let mut stderr_open = true;
+    let mut done_path: Option<PathBuf> = None;
+    let mut printed_subs: Vec<PathBuf> = Vec::new();
+    let mut last_error: Option<DownloadError> = None;
+
+    let mut handle_raw = |raw: &str| {
+        if let Some(parsed) = parse_line(raw) {
+            match &parsed {
+                Line::Done(path) => done_path = Some(path.clone()),
+                Line::Subtitles(paths) => printed_subs.extend(paths.iter().cloned()),
+                Line::Error(error) => last_error = merge_error(last_error, *error),
+                Line::Progress { .. } | Line::Meta(_) | Line::Merging => {}
+            }
+            on_line(parsed);
+        }
+    };
+
+    while stdout_open || stderr_open {
+        tokio::select! {
+            biased;
+            changed = cancel.changed() => {
+                if changed.is_err() || *cancel.borrow() {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    return Err(DownloadError::Interrupted);
+                }
+            }
+            line = stdout_lines.next_line(), if stdout_open => {
+                match line {
+                    Ok(Some(raw)) => handle_raw(&raw),
+                    Ok(None) | Err(_) => stdout_open = false,
+                }
+            }
+            line = stderr_lines.next_line(), if stderr_open => {
+                match line {
+                    Ok(Some(raw)) => handle_raw(&raw),
+                    Ok(None) | Err(_) => stderr_open = false,
+                }
+            }
+        }
+    }
+
+    let status = tokio::select! {
+        biased;
+        changed = cancel.changed() => {
+            if changed.is_err() || *cancel.borrow() {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return Err(DownloadError::Interrupted);
+            }
+            child.wait().await.map_err(|_| DownloadError::Other)?
+        }
+        status = child.wait() => status.map_err(|_| DownloadError::Other)?,
+    };
+
+    if !status.success() {
+        return Err(last_error.unwrap_or(DownloadError::Other));
+    }
+    let path = done_path.ok_or_else(|| last_error.unwrap_or(DownloadError::Other))?;
+    let subtitles = if args.subtitles && !args.ffmpeg {
+        let video_path = path.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut subs: Vec<PathBuf> = printed_subs.into_iter().filter(|p| p.is_file()).collect();
+            subs.extend(find_sidecar_subtitles(&video_path));
+            subs.sort();
+            subs.dedup();
+            subs
+        })
+        .await
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Ok(DownloadOutput { path, subtitles })
+}
+
+/// Returns a random 2–6 second delay to space consecutive download starts.
+pub fn random_start_spacing() -> Duration {
+    use rand::RngExt;
+    let ms = rand::rng().random_range(MIN_START_SPACING_MS..=MAX_START_SPACING_MS);
+    Duration::from_millis(ms)
+}
+
+/// Checks whether `yt-dlp` and `ffmpeg` are runnable on the host `PATH`.
+pub async fn tools() -> DownloadTools {
+    let (ytdlp, ffmpeg) = tokio::join!(
+        probe_tool("yt-dlp", "--version"),
+        probe_tool("ffmpeg", "-version")
+    );
+    DownloadTools { ytdlp, ffmpeg }
+}
+
+async fn probe_tool(program: &str, flag: &str) -> bool {
+    let mut cmd = Command::new(program);
+    cmd.arg(flag)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    configure_hidden(&mut cmd);
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    match tokio::time::timeout(TOOL_CHECK_TIMEOUT, child.wait()).await {
+        Ok(Ok(status)) => status.success(),
+        _ => {
+            let _ = child.kill().await;
+            false
+        }
+    }
+}
