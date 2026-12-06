@@ -2632,6 +2632,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn download_manager_commands_keep_their_send_order() {
+        let job = DownloadJob {
+            id: "00000000001".into(),
+            video: Video::from_id("00000000001".into()),
+            quality: youtfast_core::download::DownloadQuality::Audio,
+            folder: PathBuf::from("/downloads"),
+            notify: false,
+            language: youtfast_i18n::Locale::default(),
+            subtitles: false,
+            subtitle_languages: Vec::new(),
+        };
+        assert!(Command::Download(Box::new(job)).ordered());
+        assert!(Command::DownloadControl(DownloadControl::Cancel("00000000001".into())).ordered());
+        assert!(Command::DownloadControl(DownloadControl::SetParallel(2)).ordered());
+        assert!(Command::CheckDownloadTools.ordered());
+    }
+
     #[tokio::test]
     async fn revoking_dearrow_consent_prevents_queued_http_requests() {
         use std::io::{ErrorKind, Write as _};

@@ -661,6 +661,12 @@ impl Command {
                     | Self::SyncLibrarySnapshot(_)
                     | Self::SaveSettings(_)
                     | Self::SaveDownloads(_)
+                    // The download manager applies these in arrival order:
+                    // a batch keeps its order, settings precede the first
+                    // job, and a cancel precedes a re-download.
+                    | Self::Download(_)
+                    | Self::DownloadControl(_)
+                    | Self::CheckDownloadTools
                     | Self::SetAlertsEvery(_)
                     | Self::SetUpdateSchedule(_)
                     | Self::ConfigureDeviceSync { .. }
