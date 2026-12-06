@@ -293,3 +293,434 @@ impl State {
         }
     }
 }
+
+impl App {
+    /// Checks download tools, applies concurrency and speed limit, and resumes queued jobs at startup.
+    pub(super) fn startup_downloads(&mut self) {
+        self.backend.send(Command::CheckDownloadTools);
+        self.backend
+            .send(Command::DownloadControl(DownloadControl::SetParallel(
+                self.state.settings.downloads.parallel,
+            )));
+        self.backend
+            .send(Command::DownloadControl(DownloadControl::SetSpeedLimit(
+                self.state.settings.downloads.speed_limit,
+            )));
+        for job in self.state.queued_downloads_to_start() {
+            self.backend.send(Command::Download(Box::new(job)));
+        }
+    }
+
+    pub(super) fn save_downloads(&self) {
+        self.backend.send(Command::SaveDownloads(Box::new(
+            self.state.downloads.clone(),
+        )));
+    }
+
+    fn enqueue_download(&mut self, video: Video, quality: DownloadQuality) -> bool {
+        if !self.state.settings.downloads.enabled || !is_video_id(&video.id) {
+            return false;
+        }
+        if let Some(existing) = self.state.downloads.get(&video.id) {
+            if matches!(existing.state, DownloadState::Failed { .. }) {
+                self.state.downloads.remove(&video.id);
+            } else {
+                return false;
+            }
+        }
+        let record = DownloadRecord {
+            id: video.id.clone(),
+            video,
+            quality: quality.supported(),
+            added_at: util::now(),
+            state: DownloadState::Queued,
+            meta: None,
+            thumbnail: None,
+            subtitles: Vec::new(),
+        };
+        let job = self.state.make_download_job(&record);
+        if !self.state.downloads.insert(record) {
+            return false;
+        }
+        self.backend.send(Command::Download(Box::new(job)));
+        true
+    }
+
+    pub(super) fn handle_download_event(&mut self, event: DownloadEvent) {
+        match event {
+            DownloadEvent::Waiting { id } => {
+                if self.state.downloads.contains(&id) {
+                    self.state
+                        .download_status
+                        .insert(id, DownloadStatus::Waiting);
+                }
+            }
+            DownloadEvent::Started { id } => {
+                if self.state.downloads.contains(&id) {
+                    self.state
+                        .download_status
+                        .insert(id, DownloadStatus::Downloading(DownloadProgress::default()));
+                }
+            }
+            DownloadEvent::Meta {
+                id,
+                meta,
+                title,
+                channel,
+                duration,
+                thumbnail,
+            } => {
+                if let Some(record) = self.state.downloads.get_mut(&id) {
+                    if record.video.title.is_empty()
+                        && let Some(title) = title.filter(|t| !t.is_empty())
+                    {
+                        record.video.title = title;
+                    }
+                    if record.video.channel.is_none()
+                        && let Some(channel) = channel.filter(|c| !c.is_empty())
+                    {
+                        record.video.channel = Some(channel);
+                    }
+                    if record.video.channel_id.is_none() {
+                        record.video.channel_id = meta.channel_id.clone();
+                    }
+                    if record.video.duration.is_none() {
+                        record.video.duration = duration;
+                    }
+                    if record.video.views.is_none() {
+                        record.video.views = meta.views;
+                    }
+                    record.meta = Some(*meta);
+                    if let Some(thumbnail) = thumbnail {
+                        record.thumbnail = Some(thumbnail);
+                    }
+                    self.save_downloads();
+                }
+            }
+            DownloadEvent::Progress { id, progress } => {
+                if self.state.downloads.contains(&id) {
+                    self.state
+                        .download_status
+                        .insert(id, DownloadStatus::Downloading(progress));
+                }
+            }
+            DownloadEvent::Merging { id } => {
+                if self.state.downloads.contains(&id) {
+                    self.state
+                        .download_status
+                        .insert(id, DownloadStatus::Merging);
+                }
+            }
+            DownloadEvent::Finished {
+                id,
+                path,
+                bytes,
+                thumbnail,
+                subtitles,
+            } => {
+                self.state.download_status.remove(&id);
+                if let Some(record) = self.state.downloads.get_mut(&id) {
+                    record.state = DownloadState::Finished {
+                        path,
+                        bytes,
+                        finished_at: util::now(),
+                    };
+                    if let Some(thumbnail) = thumbnail {
+                        record.thumbnail = Some(thumbnail);
+                    }
+                    record.subtitles = subtitles;
+                    if self.state.view != View::Downloads {
+                        self.state.downloads_unseen = true;
+                    }
+                    self.save_downloads();
+                }
+            }
+            DownloadEvent::Failed { id, error } => {
+                self.state.download_status.remove(&id);
+                if let Some(record) = self.state.downloads.get_mut(&id) {
+                    record.state = DownloadState::Failed { error };
+                    self.save_downloads();
+                }
+            }
+            DownloadEvent::Paused { id } => {
+                self.state.download_status.remove(&id);
+                if let Some(record) = self.state.downloads.get_mut(&id)
+                    && !record.state.terminal()
+                {
+                    record.state = DownloadState::Paused;
+                    self.save_downloads();
+                }
+            }
+            // The action already removed the old record. A new download can
+            // have been queued before this acknowledgement reaches the app.
+            DownloadEvent::Cancelled { .. } => {}
+        }
+    }
+
+    pub(super) fn download_single(&mut self, video: Video, quality: Option<DownloadQuality>) {
+        let quality = self.state.effective_download_quality(quality);
+        if self.enqueue_download(video, quality) {
+            self.save_downloads();
+        }
+    }
+
+    pub(super) fn request_download_all(
+        &mut self,
+        videos: Vec<Video>,
+        quality: Option<DownloadQuality>,
+    ) {
+        if !self.state.settings.downloads.enabled {
+            return;
+        }
+        let batch = self.state.prepare_download_batch(videos, quality);
+        if batch.videos.is_empty() {
+            return;
+        }
+        self.state.pending_download_all = Some(batch);
+    }
+
+    pub(super) fn confirm_download_all(&mut self) {
+        let Some(batch) = self.state.pending_download_all.take() else {
+            return;
+        };
+        let mut added = false;
+        for video in batch.videos {
+            added |= self.enqueue_download(video, batch.quality);
+        }
+        if added {
+            self.save_downloads();
+        }
+        self.state.selection.clear();
+    }
+
+    pub(super) fn pause_download(&mut self, id: String) {
+        self.backend
+            .send(Command::DownloadControl(DownloadControl::Pause(id.clone())));
+        if !self.state.download_status.contains_key(&id)
+            && let Some(record) = self.state.downloads.get_mut(&id)
+            && matches!(record.state, DownloadState::Queued)
+        {
+            record.state = DownloadState::Paused;
+            self.save_downloads();
+        }
+    }
+
+    pub(super) fn resume_download(&mut self, id: String) {
+        if !self.state.settings.downloads.enabled {
+            return;
+        }
+        let Some(record) = self.state.downloads.get_mut(&id) else {
+            return;
+        };
+        if !matches!(record.state, DownloadState::Paused) {
+            return;
+        }
+        record.state = DownloadState::Queued;
+        let snapshot = record.clone();
+        let job = self.state.make_download_job(&snapshot);
+        self.backend.send(Command::Download(Box::new(job)));
+        self.save_downloads();
+    }
+
+    pub(super) fn cancel_download(&mut self, id: String) {
+        self.state.download_status.remove(&id);
+        let removed = self.state.downloads.remove(&id).is_some();
+        self.backend
+            .send(Command::DownloadControl(DownloadControl::Cancel(id)));
+        if removed {
+            self.save_downloads();
+        }
+    }
+
+    pub(super) fn retry_download(&mut self, id: String) {
+        if !self.state.settings.downloads.enabled {
+            return;
+        }
+        let Some(record) = self.state.downloads.get_mut(&id) else {
+            return;
+        };
+        if !matches!(record.state, DownloadState::Failed { .. }) {
+            return;
+        }
+        record.state = DownloadState::Queued;
+        let snapshot = record.clone();
+        let job = self.state.make_download_job(&snapshot);
+        self.backend.send(Command::Download(Box::new(job)));
+        self.save_downloads();
+    }
+
+    pub(super) fn remove_download(&mut self, id: String, delete_file: bool) {
+        let was_active = self.state.download_status.remove(&id).is_some();
+        let Some(record) = self.state.downloads.remove(&id) else {
+            return;
+        };
+        if was_active || matches!(record.state, DownloadState::Queued | DownloadState::Paused) {
+            self.backend
+                .send(Command::DownloadControl(DownloadControl::Cancel(id)));
+        }
+        if delete_file {
+            let mut files = Vec::new();
+            if let DownloadState::Finished { path, .. } = record.state {
+                files.push(path);
+            }
+            files.extend(record.subtitles);
+            if let Some(thumb) = record.thumbnail {
+                files.push(thumb);
+            }
+            if !files.is_empty() {
+                self.backend.send(Command::DeleteDownloadFiles(files));
+            }
+        }
+        self.save_downloads();
+    }
+
+    pub(super) fn move_download(&mut self, id: String, to: usize) {
+        if let Some(order) = self.state.move_download(&id, to) {
+            self.save_downloads();
+            self.backend
+                .send(Command::DownloadControl(DownloadControl::Reorder(order)));
+        }
+    }
+
+    pub(super) fn pause_all_downloads(&mut self) {
+        self.backend
+            .send(Command::DownloadControl(DownloadControl::PauseAll));
+        let mut changed = false;
+        for record in &mut self.state.downloads.items {
+            if matches!(record.state, DownloadState::Queued)
+                && !self.state.download_status.contains_key(&record.id)
+            {
+                record.state = DownloadState::Paused;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_downloads();
+        }
+    }
+
+    pub(super) fn resume_all_downloads(&mut self) {
+        if !self.state.settings.downloads.enabled {
+            return;
+        }
+        let mut to_send = Vec::new();
+        for record in &mut self.state.downloads.items {
+            if matches!(record.state, DownloadState::Paused) {
+                record.state = DownloadState::Queued;
+                to_send.push(record.clone());
+            }
+        }
+        if !to_send.is_empty() {
+            for record in to_send {
+                let job = self.state.make_download_job(&record);
+                self.backend.send(Command::Download(Box::new(job)));
+            }
+            self.save_downloads();
+        }
+    }
+
+    pub(super) fn clear_finished_downloads(&mut self) {
+        if self.state.downloads.clear_finished() > 0 {
+            self.save_downloads();
+        }
+    }
+
+    pub(super) fn play_download(&mut self, id: &str) {
+        if let Some(video) = self
+            .state
+            .downloads
+            .get(id)
+            .map(|record| record.video.clone())
+        {
+            self.open(video);
+        }
+    }
+
+    pub(super) fn show_download_in_folder(&self, id: &str) {
+        if let Some(path) = self.state.downloads.finished(id) {
+            self.backend.send(Command::ShowInFolder(path.to_path_buf()));
+        }
+    }
+
+    pub(super) fn open_downloads_folder(&self) {
+        self.backend.send(Command::ShowInFolder(
+            self.state.settings.downloads.folder(),
+        ));
+    }
+
+    pub(super) fn set_downloads_enabled(&mut self, enabled: bool) {
+        if enabled {
+            if !self.state.settings.downloads.notice_accepted {
+                self.state.downloads_notice_open = true;
+                return;
+            }
+            self.state.settings.downloads.enabled = true;
+            self.save_settings();
+            self.startup_downloads();
+        } else {
+            self.state.settings.downloads.enabled = false;
+            self.state.downloads_notice_open = false;
+            self.state.pending_download_all = None;
+            self.save_settings();
+            self.pause_all_downloads();
+        }
+    }
+
+    pub(super) fn accept_downloads_notice(&mut self) {
+        self.state.settings.downloads.notice_accepted = true;
+        self.state.settings.downloads.enabled = true;
+        self.state.downloads_notice_open = false;
+        self.save_settings();
+        self.startup_downloads();
+    }
+
+    pub(super) fn pick_download_folder(&self) {
+        let current = self.state.settings.downloads.folder();
+        let mut dialog = rfd::AsyncFileDialog::new();
+        if current.is_dir() {
+            dialog = dialog.set_directory(&current);
+        }
+        let picked = Box::pin(dialog.pick_folder());
+        self.backend.send(Command::PickDownloadFolder(picked));
+    }
+
+    pub(super) fn set_download_quality(&mut self, quality: DownloadQuality) {
+        self.state.settings.downloads.quality = quality.supported();
+        self.save_settings();
+    }
+
+    pub(super) fn set_download_parallel(&mut self, count: u8) {
+        let clamped = count.clamp(1, 3);
+        self.state.settings.downloads.parallel = clamped;
+        self.save_settings();
+        self.backend
+            .send(Command::DownloadControl(DownloadControl::SetParallel(
+                clamped,
+            )));
+    }
+
+    pub(super) fn set_download_notify(&mut self, notify: bool) {
+        self.state.settings.downloads.notify = notify;
+        self.save_settings();
+    }
+
+    pub(super) fn set_download_subtitles(&mut self, save: bool) {
+        self.state.settings.downloads.save_subtitles = save;
+        self.save_settings();
+    }
+
+    pub(super) fn set_download_speed_limit(&mut self, limit: DownloadSpeedLimit) {
+        self.state.settings.downloads.speed_limit = limit;
+        self.save_settings();
+        self.backend
+            .send(Command::DownloadControl(DownloadControl::SetSpeedLimit(
+                limit,
+            )));
+    }
+
+    pub(super) fn visit_downloads(&mut self, ctx: &egui::Context) {
+        self.state.downloads_unseen = false;
+        self.state.downloads_popup_open = false;
+        self.apply(ctx, Action::Navigate(View::Downloads));
+    }
+}
