@@ -2376,3 +2376,284 @@ msgstr "Réessayez pour vérifier la connexion."
 
 msgid "Checking whether YouTube requests can resume…"
 msgstr "Vérification de la reprise possible des requêtes à YouTube…"
+
+msgid "Select"
+msgstr "Sélectionner"
+
+msgid "{count} selected"
+msgstr "{count} sélectionnés"
+
+msgid "Added to Watch later"
+msgstr "Ajouté à « À regarder plus tard »"
+msgid "Best up to 1080p"
+msgstr "Meilleure jusqu’à 1080p"
+
+msgid "Best up to 720p"
+msgstr "Meilleure jusqu’à 720p"
+
+msgid "Best up to 480p"
+msgstr "Meilleure jusqu’à 480p"
+
+msgid "360p (single file)"
+msgstr "360p (fichier unique)"
+
+msgid "Install yt-dlp to download videos."
+msgstr "Installez yt-dlp pour télécharger des vidéos."
+
+msgid "Install ffmpeg to merge video and audio."
+msgstr "Installez ffmpeg pour fusionner la vidéo et l’audio."
+
+msgid "YouTube asked to verify that you are not a bot."
+msgstr "YouTube a demandé de vérifier que vous n’êtes pas un robot."
+
+msgid "YouTube is limiting requests."
+msgstr "YouTube limite les requêtes."
+
+msgid "This video is not available signed out."
+msgstr "Cette vidéo n’est pas disponible hors connexion à un compte."
+
+msgid "This video is unavailable."
+msgstr "Cette vidéo n’est pas disponible."
+
+msgid "YouTube refused the download."
+msgstr "YouTube a refusé le téléchargement."
+
+msgid "Could not get the media streams. Try updating yt-dlp."
+msgstr "Impossible d’obtenir les flux multimédias. Essayez de mettre à jour yt-dlp."
+
+msgid "There is not enough free disk space."
+msgstr "L’espace disque disponible est insuffisant."
+
+msgid "Could not write to the download folder."
+msgstr "Impossible d’écrire dans le dossier de téléchargements."
+
+msgid "The connection failed during the download."
+msgstr "La connexion a échoué pendant le téléchargement."
+
+msgid "The download was interrupted."
+msgstr "Le téléchargement a été interrompu."
+
+msgid "Could not download this video."
+msgstr "Impossible de télécharger cette vidéo."
+
+msgid "Download finished"
+msgstr "Téléchargement terminé"
+
+msgid "Could not delete the downloaded file."
+msgstr "Impossible de supprimer le fichier téléchargé."
+
+msgid "Could not open the download folder."
+msgstr "Impossible d’ouvrir le dossier de téléchargements."
+
+msgid "Downloads"
+msgstr "Téléchargements"
+
+msgid "Download"
+msgstr "Télécharger"
+
+msgid "Downloaded"
+msgstr "Téléchargé"
+
+msgid "Downloaded ✓"
+msgstr "Téléchargé ✓"
+
+msgid "Download this video"
+msgstr "Télécharger cette vidéo"
+
+msgid "Download all"
+msgstr "Tout télécharger"
+
+msgid "Download all ({count})"
+msgstr "Tout télécharger ({count})"
+
+msgid "Downloads · Waiting for YouTube"
+msgstr "Téléchargements · En attente de YouTube"
+
+msgid "{count} downloading · {percent} · {eta}"
+msgstr "{count} en cours · {percent} · {eta}"
+
+msgid "{count} downloading · {percent}"
+msgstr "{count} en cours · {percent}"
+
+msgid "Downloading {percent}%"
+msgstr "Téléchargement {percent}%"
+
+msgid "Downloading…"
+msgstr "Téléchargement…"
+
+msgid "Downloading"
+msgstr "En cours"
+
+msgid "Queued"
+msgstr "En file d’attente"
+
+msgid "Waiting"
+msgstr "En attente"
+
+msgid "Waiting for YouTube"
+msgstr "En attente de YouTube"
+
+msgid "Paused"
+msgstr "En pause"
+
+msgid "Finished"
+msgstr "Terminés"
+
+msgid "Failed"
+msgstr "Échecs"
+
+msgid "Merging…"
+msgstr "Fusion…"
+
+msgid "Merging streams…"
+msgstr "Fusion des flux…"
+
+msgid "Resume"
+msgstr "Reprendre"
+
+msgid "Pause all"
+msgstr "Tout mettre en pause"
+
+msgid "Resume all"
+msgstr "Tout reprendre"
+
+msgid "Clear finished"
+msgstr "Effacer les terminés"
+
+msgid "See all downloads"
+msgstr "Voir tous les téléchargements"
+
+msgid "No downloads yet"
+msgstr "Aucun téléchargement pour le moment"
+
+msgid "Open folder"
+msgstr "Ouvrir le dossier"
+
+msgid "Change"
+msgstr "Modifier"
+
+msgid "Show in folder"
+msgstr "Afficher dans le dossier"
+
+msgid "Remove from list"
+msgstr "Retirer de la liste"
+
+msgid "Delete file"
+msgstr "Supprimer le fichier"
+
+msgid "Watch"
+msgstr "Regarder"
+
+msgid "Try now"
+msgstr "Essayer maintenant"
+
+msgid "Enable downloads"
+msgstr "Activer les téléchargements"
+
+msgid "I understand"
+msgstr "J’ai compris"
+
+msgid "Download only what you have the right to keep: your own uploads, Creative Commons or public-domain videos. YouTube's terms do not allow downloading other content."
+msgstr "Ne téléchargez que ce que vous avez le droit de conserver : vos propres vidéos, des contenus Creative Commons ou du domaine public. Les conditions de YouTube n’autorisent pas le téléchargement d’autres contenus."
+
+msgid "{count} videos will be queued in {quality} and download one at a time."
+msgstr "{count} vidéos seront mises en file d’attente en {quality} et téléchargées une par une."
+
+msgid "{count} videos will be queued in {quality} ({parallel} at a time)."
+msgstr "{count} vidéos seront mises en file d’attente en {quality} ({parallel} à la fois)."
+
+msgid "ffmpeg was not found. Only 360p (single file) and Audio only downloads are available."
+msgstr "ffmpeg est introuvable. Seuls les téléchargements en 360p (fichier unique) et Audio uniquement sont disponibles."
+
+msgid "Download videos from their watch page or card menu."
+msgstr "Téléchargez des vidéos depuis leur page de lecture ou le menu de la carte."
+
+msgid "Enable downloads in Settings to save videos."
+msgstr "Activez les téléchargements dans Paramètres pour enregistrer des vidéos."
+
+msgid "Offline: showing saved details"
+msgstr "Hors ligne : affichage des détails enregistrés"
+
+msgid "{downloaded} of {total}"
+msgstr "{downloaded} sur {total}"
+
+msgid "{hours} h {minutes} min left"
+msgstr "{hours} h {minutes} min restantes"
+
+msgid "{minutes} min left"
+msgstr "{minutes} min restantes"
+
+msgid "{seconds} s left"
+msgstr "{seconds} s restantes"
+
+msgid "Save local copies of videos for offline playback. Downloads always run signed out."
+msgstr "Enregistrez des copies locales des vidéos pour les lire hors ligne. Les téléchargements s’exécutent toujours sans compte."
+
+msgid "Download folder"
+msgstr "Dossier de téléchargements"
+
+msgid "Default quality"
+msgstr "Qualité par défaut"
+
+msgid "Used by card menus and Download all. Video resolutions above 360p require ffmpeg."
+msgstr "Utilisée par les menus de cartes et Tout télécharger. Les résolutions supérieures à 360p nécessitent ffmpeg."
+
+msgid "Simultaneous downloads"
+msgstr "Téléchargements simultanés"
+
+msgid "How many videos download at once. Keeping this at 1 reduces the chance of YouTube rate limits."
+msgstr "Nombre de vidéos téléchargées en même temps. Laisser sur 1 réduit le risque de limitation par YouTube."
+
+msgid "Notify when finished"
+msgstr "Notifier à la fin"
+
+msgid "Show a desktop notification when a download finishes."
+msgstr "Afficher une notification système lorsqu’un téléchargement est terminé."
+
+msgid "yt-dlp: found"
+msgstr "yt-dlp : trouvé"
+
+msgid "yt-dlp: missing"
+msgstr "yt-dlp : introuvable"
+
+msgid "ffmpeg: found"
+msgstr "ffmpeg : trouvé"
+
+msgid "ffmpeg: missing (needed for 480p, 720p and 1080p downloads)"
+msgstr "ffmpeg : introuvable (nécessaire pour les téléchargements en 480p, 720p et 1080p)"
+
+msgid "Checking yt-dlp and ffmpeg…"
+msgstr "Vérification de yt-dlp et ffmpeg…"
+
+msgid "Required tools"
+msgstr "Outils requis"
+
+msgid "Open Downloads"
+msgstr "Ouvrir Téléchargements"
+
+msgid "Move to top"
+msgstr "Déplacer en haut"
+
+msgid "Save subtitles"
+msgstr "Enregistrer les sous-titres"
+
+msgid "Download captions in your player languages and the original track. Embedded with ffmpeg, or saved as sidecar .vtt files without it."
+msgstr "Télécharger les sous-titres dans les langues du lecteur et la piste d'origine. Intégrés avec ffmpeg, ou enregistrés en fichiers .vtt séparés sans lui."
+
+msgid "Speed limit"
+msgstr "Limite de vitesse"
+
+msgid "Total download bandwidth cap divided across simultaneous downloads. Applies to jobs started afterwards."
+msgstr "Plafond total de bande passante réparti entre les téléchargements simultanés. S'applique aux téléchargements démarrés ensuite."
+
+msgid "1 MB/s"
+msgstr "1 Mo/s"
+
+msgid "2 MB/s"
+msgstr "2 Mo/s"
+
+msgid "5 MB/s"
+msgstr "5 Mo/s"
+
+msgid "10 MB/s"
+msgstr "10 Mo/s"
