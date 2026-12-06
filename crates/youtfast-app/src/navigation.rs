@@ -70,7 +70,7 @@ impl Location {
         self.view == View::Watch && self.watching.as_ref().is_some_and(|v| v.id == id)
     }
 
-    fn restore(self, s: &mut State) -> Option<Video> {
+    pub(super) fn restore(self, s: &mut State) -> Option<Video> {
         fn settled<T>(v: Listing<T>) -> Listing<T> {
             if matches!(v, Listing::Loading) {
                 Listing::Idle
@@ -108,6 +108,7 @@ impl Location {
         s.cursor = self.cursor;
         s.cursor_active = self.cursor_active;
         s.cursor_moved = false;
+        s.selection.clear();
         let watching = self.watching.filter(|_| self.view == View::Watch);
         if watching.is_some() {
             s.up_next = self.up_next;

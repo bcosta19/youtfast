@@ -31,6 +31,7 @@ use youtfast_youtube::innertube;
 use youtfast_youtube::ytdlp;
 
 pub use action::Action;
+pub use selection::Selection;
 pub use watch::failure_message;
 pub use youtfast_backend::YouTubeRequestStatus;
 
@@ -581,6 +582,8 @@ pub struct State {
     pub sync_port_draft: String,
     /// Reachable local VPN and LAN addresses for this computer.
     pub sync_addresses: Vec<youtfast_storage::sync::LocalSyncAddress>,
+    /// In-memory multi-select state for the active video listing; never persisted.
+    pub selection: Selection,
 }
 
 /// Maximum number of recent searches kept in memory for the command palette.
@@ -2276,9 +2279,13 @@ impl App {
                 self.state.search_query = text.to_owned();
                 self.state.record_recent_search(text);
                 self.state.view = View::Results;
+                self.state.selection.clear();
                 self.load_explicitly(View::Results);
             }
-            Action::Open(video) => self.open(video),
+            Action::Open(video) => {
+                self.state.selection.clear();
+                self.open(video);
+            }
             Action::OpenVideoTab(video) => self.state.video_tabs.add(video),
             Action::SelectVideoTab(id) => {
                 if let Some(video) = self.state.video_tabs.video(&id).cloned() {
@@ -2362,6 +2369,7 @@ impl App {
                 }
                 self.leave_video(ctx);
                 self.state.view = view;
+                self.state.selection.clear();
                 if view == View::Notifications {
                     self.mark_notifications_visited();
                 }
@@ -2378,6 +2386,7 @@ impl App {
                 self.open_page(ctx, View::Playlist, Page::Playlist { id, name });
             }
             Action::Refresh => {
+                self.state.selection.clear();
                 self.load_explicitly(self.state.view);
                 // On the watch page, Refresh also re-requests the details.
                 if self.state.view == View::Watch
@@ -2388,23 +2397,28 @@ impl App {
             }
             Action::SetSearchOptions(options) => {
                 self.state.search_options = options;
+                self.state.selection.clear();
                 self.load_explicitly(View::Results);
             }
             Action::SetChannelOrder(order) => {
                 self.state.channel_order = order;
+                self.state.selection.clear();
                 self.load(View::Channel, true);
             }
             Action::SetHistoryQuery(query) => {
                 self.state.history_query = query;
                 self.state.reset_cursor();
+                self.state.selection.clear();
             }
             Action::SetWatchLaterQuery(query) => {
                 self.state.watch_later_query = query;
                 self.state.reset_cursor();
+                self.state.selection.clear();
             }
             Action::SetLikedQuery(query) => {
                 self.state.liked_query = query;
                 self.state.reset_cursor();
+                self.state.selection.clear();
             }
             Action::SetPlaylistsQuery(query) => {
                 self.state.playlists_query = query;
@@ -2495,15 +2509,18 @@ impl App {
                 self.state.settings.history_sync = sync;
                 self.state.history_filter = youtfast_logic::history::HistoryFilter::All;
                 self.state.reset_cursor();
+                self.state.selection.clear();
                 self.save_settings();
             }
             Action::SetHistoryFilter(filter) => {
                 self.state.history_filter = filter;
                 self.state.reset_cursor();
+                self.state.selection.clear();
                 self.load(View::History, false);
             }
             Action::SetSource(source) => {
                 self.state.source = source;
+                self.state.selection.clear();
                 self.load(self.state.view, false);
             }
             Action::TogglePause => {
@@ -2754,6 +2771,7 @@ impl App {
             Action::SetRecommendations(preferences) => self.set_recommendations(ctx, preferences),
             Action::SetFeedFilter(filter) => {
                 self.state.feed_filter = filter;
+                self.state.selection.clear();
                 self.load_visible_for_you();
             }
             Action::CopyLink(url) => {
@@ -2947,6 +2965,7 @@ impl App {
             Action::SetHideWatched(hide) => {
                 if self.state.settings.hide_watched != hide {
                     self.state.settings.hide_watched = hide;
+                    self.state.selection.clear();
                     self.save_settings();
                 }
             }
@@ -2968,6 +2987,19 @@ impl App {
             Action::SetDeviceSyncPort(port) => self.set_device_sync_port(port),
             Action::SetDeviceSyncEvery(minutes) => self.set_device_sync_every(minutes),
             Action::SyncDevicesNow => self.sync_devices_now(true),
+            Action::ToggleSelectionMode => {
+                if self.state.supports_selection_view() {
+                    self.state.selection.toggle_mode(self.state.view);
+                }
+            }
+            Action::ExitSelectionMode => self.state.selection.clear(),
+            Action::ClearSelection => self.state.selection.clear_items(),
+            Action::SelectVideo { id, index, range } => {
+                self.state.select_video(&id, index, range);
+            }
+            Action::SelectAllVideos => self.state.select_all_videos(),
+            Action::EnqueueSelected => self.enqueue_selected(),
+            Action::AddSelectedToWatchLater => self.add_selected_to_watch_later(),
         }
     }
 
@@ -3153,7 +3185,15 @@ impl eframe::App for App {
         let key = (self.state.view, navigation::cursor_key(&self.state));
         if key != self.cursor_key {
             self.state.reset_cursor();
+            self.state.selection.clear();
             self.cursor_key = key;
+        } else if self
+            .state
+            .selection
+            .view
+            .is_some_and(|view| view != self.state.view)
+        {
+            self.state.selection.clear();
         }
         self.playback_tick(ctx);
         self.prefetch_playlist();
@@ -3271,6 +3311,7 @@ mod navigation;
 mod notifications;
 pub mod now_playing;
 pub mod player;
+mod selection;
 mod themes;
 mod video_actions;
 mod watch;

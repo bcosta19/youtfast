@@ -1504,6 +1504,7 @@ impl App {
         if self.state.watching.is_some() && self.state.view != View::Watch {
             self.push_location();
             self.state.view = View::Watch;
+            self.state.selection.clear();
         }
         self.state.mini_closed = false;
         self.state.watch_scroll_to_video = true;

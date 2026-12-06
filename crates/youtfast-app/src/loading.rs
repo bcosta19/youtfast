@@ -648,6 +648,9 @@ impl App {
 
     fn request_with_intent(&mut self, allow_probe: bool, slot: Slot, request: Request) {
         let state = &mut self.state;
+        if state.slot_replaces_selection(slot) {
+            state.selection.clear();
+        }
         // A fresh first page drops the list's continuation too.
         match slot {
             Slot::Search => {
@@ -875,6 +878,10 @@ impl App {
             };
         }
         let state = &mut self.state;
+        let is_continuation = matches!(result, Ok(Payload::More { .. }));
+        if !is_continuation && state.slot_replaces_selection(slot) {
+            state.selection.clear();
+        }
         let mut feed_page = None;
         match (slot, result) {
             (Slot::Search, result) => state.fill_search(result),
@@ -1230,6 +1237,7 @@ impl App {
         self.leave_video(ctx);
         self.state.page = Some(page);
         self.state.view = view;
+        self.state.selection.clear();
         self.load(view, false);
     }
 
@@ -1239,6 +1247,7 @@ impl App {
             return;
         }
         self.state.channel_tab = tab;
+        self.state.selection.clear();
         self.state.page_more = None;
         self.state.page_more_state = Fetch::Idle;
         // The current tab's list reloads; the other tab keeps what

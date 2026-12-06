@@ -695,6 +695,24 @@ impl eframe::App for Demo {
                 }
                 Action::SetHideWatched(hide) => {
                     self.state.settings.hide_watched = hide;
+                    self.state.selection.clear();
+                }
+                Action::ToggleSelectionMode => {
+                    if self.state.supports_selection_view() {
+                        self.state.selection.toggle_mode(self.state.view);
+                    }
+                }
+                Action::ExitSelectionMode => self.state.selection.clear(),
+                Action::ClearSelection => self.state.selection.clear_items(),
+                Action::SelectVideo { id, index, range } => {
+                    self.state.select_video(&id, index, range);
+                }
+                Action::SelectAllVideos => self.state.select_all_videos(),
+                Action::EnqueueSelected => {
+                    self.state.enqueue_selected();
+                }
+                Action::AddSelectedToWatchLater => {
+                    self.state.add_selected_to_watch_later();
                 }
                 _ => {}
             }

@@ -300,4 +300,22 @@ pub enum Action {
     SetDeviceSyncEvery(u32),
     /// Immediately triggers a manual peer library sync.
     SyncDevicesNow,
+    /// Enters or exits multi-select mode in the current video listing.
+    ToggleSelectionMode,
+    /// Leaves multi-select mode and clears selected videos.
+    ExitSelectionMode,
+    /// Clears selected videos while staying in selection mode.
+    ClearSelection,
+    /// Toggles one video in the current listing, or selects a range when `range` is true.
+    SelectVideo {
+        id: String,
+        index: usize,
+        range: bool,
+    },
+    /// Selects every loaded video row in the current listing (`Ctrl+A` / `Cmd+A`).
+    SelectAllVideos,
+    /// Adds all selected videos to the playback queue in selection order.
+    EnqueueSelected,
+    /// Adds all selected videos to this device's Watch later.
+    AddSelectedToWatchLater,
 }

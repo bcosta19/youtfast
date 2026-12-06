@@ -25,6 +25,7 @@ impl State {
         egui::Popup::close_all(ctx);
         ctx.request_repaint();
         self.reset_cursor();
+        self.selection.clear();
         self.account_subscriptions = Listing::Idle;
         self.subscriptions_more = None;
         self.subscriptions_more_state = Fetch::Idle;
