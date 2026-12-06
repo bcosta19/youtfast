@@ -774,6 +774,8 @@ mod tests {
                 .0,
             ),
             settings_saves: Arc::new(watch::channel(crate::PendingWrite::default()).0),
+            downloads_saves: Arc::new(watch::channel(crate::PendingWrite::default()).0),
+            downloads_cmd: tokio::sync::mpsc::unbounded_channel().0,
             account_writes: Arc::default(),
             loads: Arc::default(),
             rss: Arc::default(),

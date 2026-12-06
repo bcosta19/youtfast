@@ -3,14 +3,19 @@
 //! carry.
 
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use youtfast_core::download::{
+    DownloadError, DownloadProgress, DownloadQuality, DownloadSpeedLimit, DownloadTools,
+};
 use youtfast_core::model::{
     Channel, ChannelAbout, ChannelHeader, ChannelMeta, HistoryRow, PageItems, PlaylistSummary,
     Rating, SaveTarget, Video,
 };
+use youtfast_storage::downloads::{Downloads, OfflineMeta};
 use youtfast_storage::library::{Account, Import, Library};
 use youtfast_storage::settings::Settings;
 use youtfast_youtube::innertube;
@@ -222,6 +227,76 @@ pub enum Payload {
     },
 }
 
+/// One queued or active signed-out media download.
+#[derive(Clone, Debug)]
+pub struct DownloadJob {
+    pub id: String,
+    pub video: Video,
+    pub quality: DownloadQuality,
+    pub folder: PathBuf,
+    pub notify: bool,
+    pub language: youtfast_i18n::Locale,
+    /// Whether to save subtitles (embedded with ffmpeg, else sidecar `.vtt`).
+    pub subtitles: bool,
+    /// Preferred caption base language codes; original track is always included.
+    pub subtitle_languages: Vec<String>,
+}
+
+/// Queue and transfer controls handled by the backend download manager.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DownloadControl {
+    Pause(String),
+    Cancel(String),
+    RetryNow,
+    SetParallel(u8),
+    SetSpeedLimit(DownloadSpeedLimit),
+    Reorder(Vec<String>),
+    PauseAll,
+}
+
+/// Lifecycle and progress updates for device-local downloads.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DownloadEvent {
+    Waiting {
+        id: String,
+    },
+    Started {
+        id: String,
+    },
+    Meta {
+        id: String,
+        meta: Box<OfflineMeta>,
+        title: Option<String>,
+        channel: Option<String>,
+        duration: Option<f64>,
+        thumbnail: Option<PathBuf>,
+    },
+    Progress {
+        id: String,
+        progress: DownloadProgress,
+    },
+    Merging {
+        id: String,
+    },
+    Finished {
+        id: String,
+        path: PathBuf,
+        bytes: u64,
+        thumbnail: Option<PathBuf>,
+        subtitles: Vec<PathBuf>,
+    },
+    Failed {
+        id: String,
+        error: DownloadError,
+    },
+    Paused {
+        id: String,
+    },
+    Cancelled {
+        id: String,
+    },
+}
+
 /// Which comment list a [`Command::LoadComments`] fills.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CommentsKey {
@@ -376,6 +451,22 @@ pub enum Command {
         generation: u64,
         manual: bool,
     },
+    /// Queue one video for signed-out local downloading.
+    Download(Box<DownloadJob>),
+    /// Pause, cancel, retry, or reconfigure the download queue.
+    DownloadControl(DownloadControl),
+    /// Check whether `yt-dlp` and `ffmpeg` are available on `PATH`.
+    CheckDownloadTools,
+    /// Persist the latest downloads snapshot through its `SaveGate`.
+    SaveDownloads(Box<Downloads>),
+    /// Delete a downloaded media or auxiliary file off the UI thread.
+    DeleteDownloadFile(PathBuf),
+    /// Delete a downloaded media file and its sidecar subtitle files off the UI thread.
+    DeleteDownloadFiles(Vec<PathBuf>),
+    /// Reveal a downloaded file or open the download folder in the file manager.
+    ShowInFolder(PathBuf),
+    /// Await a native folder picker opened on the UI thread.
+    PickDownloadFolder(Picked),
 }
 
 /// How a new account proves itself.
@@ -537,6 +628,12 @@ pub enum Event {
         generation: u64,
         addresses: Vec<youtfast_storage::sync::LocalSyncAddress>,
     },
+    /// Progress or state transition for a device-local download.
+    Download(DownloadEvent),
+    /// Availability of `yt-dlp` and `ffmpeg` for downloads.
+    DownloadTools(DownloadTools),
+    /// A download destination folder chosen by the user.
+    DownloadFolderPicked(PathBuf),
 }
 
 impl Command {
@@ -563,6 +660,7 @@ impl Command {
                     | Self::SaveLibrary(_)
                     | Self::SyncLibrarySnapshot(_)
                     | Self::SaveSettings(_)
+                    | Self::SaveDownloads(_)
                     | Self::SetAlertsEvery(_)
                     | Self::SetUpdateSchedule(_)
                     | Self::ConfigureDeviceSync { .. }
@@ -637,6 +735,9 @@ impl Event {
                     | Self::DeviceSyncIncoming { .. }
                     | Self::DeviceSyncCompleted { .. }
                     | Self::DeviceSyncAddresses { .. }
+                    | Self::Download(_)
+                    | Self::DownloadTools(_)
+                    | Self::DownloadFolderPicked(_)
             )
     }
 }

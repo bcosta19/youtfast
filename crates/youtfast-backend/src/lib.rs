@@ -16,6 +16,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use youtfast_core::model::{AccountSource, PageItems, Video};
+use youtfast_storage::downloads::Downloads;
 use youtfast_storage::library::Account;
 use youtfast_storage::library::Library;
 use youtfast_storage::paths::Dirs;
@@ -24,13 +25,14 @@ use youtfast_storage::{account, backup, paths, takeout};
 use youtfast_youtube::backoff::{RequestGate, RequestIntent, RequestPermit};
 use youtfast_youtube::innertube::{self, Client};
 
+mod downloads;
 mod protocol;
 mod recommendation_cache;
 mod recommendation_requests;
 mod sync;
 pub use protocol::{
-    Command, CommentsKey, DeArrowConsent, Event, ForYouRequest, Payload, Request, SignInMethod,
-    Slot, TopicSearchConsent,
+    Command, CommentsKey, DeArrowConsent, DownloadControl, DownloadEvent, DownloadJob, Event,
+    ForYouRequest, Payload, Request, SignInMethod, Slot, TopicSearchConsent,
 };
 use recommendation_cache::{CandidateKey, RecommendationCache};
 use recommendation_requests::RecommendationRequests;
@@ -84,8 +86,10 @@ pub struct Backend {
     waker: egui::Context,
     library_saves: Arc<watch::Sender<PendingWrite<Library>>>,
     settings_saves: Arc<watch::Sender<PendingWrite<Settings>>>,
+    downloads_saves: Arc<watch::Sender<PendingWrite<Downloads>>>,
     library_gate: Arc<SaveGate>,
     settings_gate: Arc<SaveGate>,
+    downloads_gate: Arc<SaveGate>,
 }
 
 /// What every task on the runtime shares.
@@ -104,6 +108,8 @@ struct Context {
     /// them in turn (see [`writer`]).
     library_saves: Arc<watch::Sender<PendingWrite<Library>>>,
     settings_saves: Arc<watch::Sender<PendingWrite<Settings>>>,
+    downloads_saves: Arc<watch::Sender<PendingWrite<Downloads>>>,
+    downloads_cmd: async_mpsc::UnboundedSender<downloads::ManagerCommand>,
     /// Held by each change to the account, so they reach YouTube in the
     /// order they were made.
     account_writes: Arc<tokio::sync::Mutex<()>>,
@@ -154,10 +160,14 @@ impl Backend {
             .build()?;
         let (library_saves, library_snapshots) = watch::channel(PendingWrite::default());
         let (settings_saves, settings_snapshots) = watch::channel(PendingWrite::default());
+        let (downloads_saves, downloads_snapshots) = watch::channel(PendingWrite::default());
+        let (downloads_cmd, downloads_rx) = async_mpsc::unbounded_channel();
         let library_gate = Arc::new(SaveGate::default());
         let settings_gate = Arc::new(SaveGate::default());
+        let downloads_gate = Arc::new(SaveGate::default());
         let writer_library_gate = library_gate.clone();
         let writer_settings_gate = settings_gate.clone();
+        let writer_downloads_gate = downloads_gate.clone();
         let mut context = Context {
             rp: innertube::client()?,
             dirs,
@@ -168,6 +178,8 @@ impl Backend {
             update_timer: Arc::new(tokio::sync::Mutex::new(None)),
             library_saves: Arc::new(library_saves),
             settings_saves: Arc::new(settings_saves),
+            downloads_saves: Arc::new(downloads_saves),
+            downloads_cmd,
             account_writes: Arc::new(tokio::sync::Mutex::new(())),
             loads: Arc::new(std::sync::Mutex::new(HashMap::new())),
             rss: Arc::new(std::sync::Mutex::new(HashMap::new())),
@@ -190,8 +202,10 @@ impl Backend {
             waker: context.waker.clone(),
             library_saves: context.library_saves.clone(),
             settings_saves: context.settings_saves.clone(),
+            downloads_saves: context.downloads_saves.clone(),
             library_gate,
             settings_gate,
+            downloads_gate,
         };
         std::thread::Builder::new()
             .name("youtfast-backend".into())
@@ -227,6 +241,27 @@ impl Backend {
                         writer_settings_gate,
                         Settings::save,
                     ));
+                    tokio::spawn(writer(
+                        context.clone(),
+                        "downloads",
+                        context.dirs.downloads(),
+                        downloads_snapshots,
+                        writer_downloads_gate,
+                        Downloads::save,
+                    ));
+                    {
+                        let dl_context = context.clone();
+                        let dl_config = downloads::ManagerConfig::production(
+                            context.dirs.clone(),
+                            context.rp.gate().clone(),
+                        );
+                        tokio::spawn(downloads::run_manager(
+                            downloads_rx,
+                            dl_config,
+                            Arc::new(downloads::RealRunner),
+                            move |event| dl_context.send(event),
+                        ));
+                    }
                     let mut youtube_status = context.rp.gate().subscribe();
                     let youtube_context = context.clone();
                     tokio::spawn(async move {
@@ -322,6 +357,15 @@ impl Backend {
         }
     }
 
+    pub fn save_downloads_final(&self, downloads: &Downloads, dirs: &Dirs) {
+        if let Err(error) = self
+            .downloads_gate
+            .write(true, || downloads.save(&dirs.downloads()))
+        {
+            log::error!("could not save the downloads: {error}");
+        }
+    }
+
     pub fn send(&self, command: Command) {
         let command = match command {
             Command::SaveLibrary(library) => {
@@ -341,6 +385,13 @@ impl Backend {
                 self.settings_saves.send_modify(|slot| {
                     slot.save_seq = slot.save_seq.wrapping_add(1);
                     slot.value = Some(*settings);
+                });
+                return;
+            }
+            Command::SaveDownloads(downloads) => {
+                self.downloads_saves.send_modify(|slot| {
+                    slot.save_seq = slot.save_seq.wrapping_add(1);
+                    slot.value = Some(*downloads);
                 });
                 return;
             }
@@ -936,6 +987,53 @@ async fn handle(command: Command, context: Context) {
                 slot.value = Some(*settings);
             });
         }
+        Command::SaveDownloads(downloads) => {
+            context.downloads_saves.send_modify(|slot| {
+                slot.save_seq = slot.save_seq.wrapping_add(1);
+                slot.value = Some(*downloads);
+            });
+        }
+        Command::Download(job) => {
+            let _ = context
+                .downloads_cmd
+                .send(downloads::ManagerCommand::Enqueue(job));
+        }
+        Command::DownloadControl(control) => {
+            let _ = context
+                .downloads_cmd
+                .send(downloads::ManagerCommand::Control(control));
+        }
+        Command::CheckDownloadTools => {
+            let _ = context
+                .downloads_cmd
+                .send(downloads::ManagerCommand::CheckTools);
+        }
+        Command::DeleteDownloadFile(path) => {
+            if let Err(message) = downloads::delete_files(vec![path]).await {
+                log::warn!("could not delete a downloaded file");
+                context.send(Event::Notice(message.to_owned()));
+            }
+        }
+        Command::DeleteDownloadFiles(paths) => {
+            if let Err(message) = downloads::delete_files(paths).await {
+                log::warn!("could not delete a downloaded file");
+                context.send(Event::Notice(message.to_owned()));
+            }
+        }
+        Command::ShowInFolder(path) => {
+            let result = tokio::task::spawn_blocking(move || downloads::open_in_folder(&path))
+                .await
+                .unwrap_or(Err("Could not open the download folder."));
+            if let Err(message) = result {
+                log::warn!("could not open the download folder");
+                context.send(Event::Notice(message.to_owned()));
+            }
+        }
+        Command::PickDownloadFolder(picked) => {
+            if let Some(handle) = picked.await {
+                context.send(Event::DownloadFolderPicked(handle.path().to_path_buf()));
+            }
+        }
         Command::LoadBrowserProfiles => {
             let (browsers, profiles) = tokio::task::spawn_blocking(account::discover_browsers)
                 .await
@@ -1058,13 +1156,25 @@ async fn handle(command: Command, context: Context) {
                     // A kept file answers at once: only downloads wait for
                     // a turn, so a page's cached thumbnails never queue
                     // behind its new ones.
+                    let download_thumbs = context.dirs.download_thumbnails();
                     let lookup = if refresh || memory_only {
                         youtfast_youtube::thumbs::CacheLookup::Miss
                     } else {
                         let path = path.clone();
+                        let url_for_saved = url.clone();
+                        let saved_dir = download_thumbs.clone();
                         let _turn = context.thumb_disk_sem.acquire().await;
                         tokio::task::spawn_blocking(move || {
-                            youtfast_youtube::thumbs::lookup_cached(&path)
+                            match youtfast_youtube::thumbs::lookup_cached(&path) {
+                                hit @ youtfast_youtube::thumbs::CacheLookup::Hit(_) => hit,
+                                other => match downloads::lookup_saved_thumbnail(
+                                    &saved_dir,
+                                    &url_for_saved,
+                                ) {
+                                    hit @ youtfast_youtube::thumbs::CacheLookup::Hit(_) => hit,
+                                    _ => other,
+                                },
+                            }
                         })
                         .await
                         .unwrap_or(youtfast_youtube::thumbs::CacheLookup::Miss)
@@ -1079,7 +1189,7 @@ async fn handle(command: Command, context: Context) {
                             let thumb_youtube = context.thumb_youtube.clone();
                             let needs_repair = refresh
                                 || matches!(lookup, youtfast_youtube::thumbs::CacheLookup::Corrupt);
-                            tokio::task::spawn_blocking(move || {
+                            let fetched = tokio::task::spawn_blocking(move || {
                                 thumb_youtube.fetch(&gate, &task, || {
                                     if memory_only {
                                         youtfast_youtube::thumbs::fetch_in_memory(&task)
@@ -1093,7 +1203,24 @@ async fn handle(command: Command, context: Context) {
                                 })
                             })
                             .await
-                            .unwrap_or(Err(youtfast_youtube::thumbs::Failure::Network))
+                            .unwrap_or(Err(youtfast_youtube::thumbs::Failure::Network));
+                            if fetched.is_err() && !memory_only {
+                                let url_for_saved = url.clone();
+                                let saved = tokio::task::spawn_blocking(move || {
+                                    downloads::lookup_saved_thumbnail(
+                                        &download_thumbs,
+                                        &url_for_saved,
+                                    )
+                                })
+                                .await
+                                .unwrap_or(youtfast_youtube::thumbs::CacheLookup::Miss);
+                                match saved {
+                                    youtfast_youtube::thumbs::CacheLookup::Hit(bytes) => Ok(bytes),
+                                    _ => fetched,
+                                }
+                            } else {
+                                fetched
+                            }
                         }
                     };
                     if let Err(reason) = &result {
@@ -2197,8 +2324,10 @@ mod tests {
                 waker: egui::Context::default(),
                 library_saves: Arc::new(watch::channel(PendingWrite::default()).0),
                 settings_saves: Arc::new(watch::channel(PendingWrite::default()).0),
+                downloads_saves: Arc::new(watch::channel(PendingWrite::default()).0),
                 library_gate: Arc::new(SaveGate::default()),
                 settings_gate: Arc::new(SaveGate::default()),
+                downloads_gate: Arc::new(SaveGate::default()),
             },
             outgoing,
             incoming,
@@ -2572,6 +2701,8 @@ mod tests {
             update_timer: Arc::default(),
             library_saves: Arc::new(watch::channel(PendingWrite::default()).0),
             settings_saves: Arc::new(watch::channel(PendingWrite::default()).0),
+            downloads_saves: Arc::new(watch::channel(PendingWrite::default()).0),
+            downloads_cmd: async_mpsc::unbounded_channel().0,
             account_writes: Arc::default(),
             loads: Arc::default(),
             rss: Arc::default(),
