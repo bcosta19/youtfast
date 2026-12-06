@@ -2558,6 +2558,14 @@ msgstr "Retomar tudo"
 msgid "Clear finished"
 msgstr "Limpar concluídos"
 
+msgid "Delete the files for {count} finished download?"
+msgid_plural "Delete the files for {count} finished downloads?"
+msgstr[0] "Excluir os arquivos de {count} download concluído?"
+msgstr[1] "Excluir os arquivos de {count} downloads concluídos?"
+
+msgid "Deleting…"
+msgstr "Excluindo…"
+
 msgid "See all downloads"
 msgstr "Ver todos os downloads"
 

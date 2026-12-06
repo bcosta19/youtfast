@@ -678,13 +678,15 @@ pub async fn run(
         }
     };
 
+    let mut interrupted = false;
     while stdout_open || stderr_open {
         tokio::select! {
             biased;
             changed = cancel.changed() => {
                 if changed.is_err() || *cancel.borrow() {
                     stop_tree(&mut child).await;
-                    return Err(DownloadError::Interrupted);
+                    interrupted = true;
+                    break;
                 }
             }
             line = stdout_lines.next_line(), if stdout_open => {
@@ -700,6 +702,20 @@ pub async fn run(
                 }
             }
         }
+    }
+
+    if interrupted {
+        // A final path can be buffered in stdout when cancellation wins the select.
+        // An inherited pipe must not hold up cleanup indefinitely.
+        if stdout_open {
+            let _ = tokio::time::timeout(Duration::from_secs(1), async {
+                while let Ok(Some(raw)) = stdout_lines.next_line().await {
+                    handle_raw(&raw);
+                }
+            })
+            .await;
+        }
+        return Err(DownloadError::Interrupted);
     }
 
     let status = tokio::select! {

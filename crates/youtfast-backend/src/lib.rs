@@ -41,6 +41,9 @@ use recommendation_cache::{CandidateKey, RecommendationCache};
 use recommendation_requests::RecommendationRequests;
 pub use youtfast_youtube::backoff::Status as YouTubeRequestStatus;
 
+/// Controlled notice for a failed download cleanup.
+pub const DOWNLOAD_DELETE_ERROR: &str = "Could not delete the downloaded file.";
+
 #[derive(Default)]
 struct SaveGate(std::sync::Mutex<bool>);
 
@@ -1011,17 +1014,15 @@ async fn handle(command: Command, context: Context) {
                 .downloads_cmd
                 .send(downloads::ManagerCommand::CheckTools);
         }
-        Command::DeleteDownloadFile(path) => {
-            if let Err(message) = downloads::delete_files(vec![path]).await {
-                log::warn!("could not delete a downloaded file");
-                context.send(Event::Notice(message.to_owned()));
-            }
+        Command::DeleteDownload { id, files, partial } => {
+            let _ = context
+                .downloads_cmd
+                .send(downloads::ManagerCommand::Delete { id, files, partial });
         }
-        Command::DeleteDownloadFiles(paths) => {
-            if let Err(message) = downloads::delete_files(paths).await {
-                log::warn!("could not delete a downloaded file");
-                context.send(Event::Notice(message.to_owned()));
-            }
+        Command::AcknowledgeDownloadOutcome(id) => {
+            let _ = context
+                .downloads_cmd
+                .send(downloads::ManagerCommand::AcknowledgeOutcome(id));
         }
         Command::ShowInFolder(path) => {
             let result = tokio::task::spawn_blocking(move || downloads::open_in_folder(&path))

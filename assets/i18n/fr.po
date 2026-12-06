@@ -2520,6 +2520,14 @@ msgstr "Tout reprendre"
 msgid "Clear finished"
 msgstr "Effacer les terminés"
 
+msgid "Delete the files for {count} finished download?"
+msgid_plural "Delete the files for {count} finished downloads?"
+msgstr[0] "Supprimer les fichiers de {count} téléchargement terminé ?"
+msgstr[1] "Supprimer les fichiers de {count} téléchargements terminés ?"
+
+msgid "Deleting…"
+msgstr "Suppression des fichiers…"
+
 msgid "See all downloads"
 msgstr "Voir tous les téléchargements"
 

@@ -990,6 +990,10 @@ fn download_menu(ui: &mut Ui, state: &State, watching: &Video, actions: &mut Vec
     let palette = &state.palette;
     let button_state = state.download_button_state(&watching.id);
     let (icon, label, style) = match button_state {
+        DownloadButtonState::Deleting => {
+            ui.label(tr(locale, "Deleting…").as_ref());
+            return;
+        }
         DownloadButtonState::None | DownloadButtonState::Failed => (
             Icon::Download,
             tr(locale, "Download").into_owned(),
@@ -1042,6 +1046,7 @@ fn download_menu(ui: &mut Ui, state: &State, watching: &Video, actions: &mut Vec
         .show(|ui| {
             ui.set_min_width(210.0);
             match button_state {
+                DownloadButtonState::Deleting => {}
                 DownloadButtonState::None | DownloadButtonState::Failed => {
                     for quality in DownloadQuality::CHOICES {
                         let enabled = !(quality.needs_ffmpeg() && ffmpeg_missing);

@@ -366,6 +366,9 @@ pub fn video_menu(
         }
         if state.settings.downloads.enabled && !video.live {
             match state.download_button_state(&video.id) {
+                youtfast_app::DownloadButtonState::Deleting => {
+                    ui.add_enabled(false, egui::Button::new(tr(locale, "Deleting…").as_ref()));
+                }
                 youtfast_app::DownloadButtonState::Finished => {
                     ui.add_enabled(
                         false,

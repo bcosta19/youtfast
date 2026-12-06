@@ -36,6 +36,9 @@ pub struct DownloadRecord {
     /// Sidecar subtitle files written next to the video when ffmpeg is unavailable.
     #[serde(default)]
     pub subtitles: Vec<PathBuf>,
+    /// Files discovered during a removal whose cleanup could not finish.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deletion_retry_files: Vec<PathBuf>,
 }
 
 /// Durable states; live progress and waiting for YouTube are transient.
@@ -85,7 +88,7 @@ impl Downloads {
         for item in &mut downloads.items {
             item.quality = item.quality.supported();
         }
-        while downloads.items.len() > MAX_DOWNLOADS && downloads.prune_oldest() {}
+        while downloads.items.len() > MAX_DOWNLOADS && downloads.prune_oldest(|_| false) {}
         Ok(downloads)
     }
 
@@ -118,13 +121,22 @@ impl Downloads {
     }
 
     /// Adds a uniquely identified record without evicting unfinished work.
-    pub fn insert(&mut self, mut item: DownloadRecord) -> bool {
+    pub fn insert(&mut self, item: DownloadRecord) -> bool {
+        self.insert_protecting(item, |_| false)
+    }
+
+    /// Inserts a record while keeping terminal records involved in an active operation.
+    pub fn insert_protecting(
+        &mut self,
+        mut item: DownloadRecord,
+        protected: impl Fn(&DownloadRecord) -> bool,
+    ) -> bool {
         if !is_video_id(&item.id) || item.id != item.video.id || self.contains(&item.id) {
             return false;
         }
         item.quality = item.quality.supported();
         if self.items.len() >= MAX_DOWNLOADS
-            && (self.items.len() > MAX_DOWNLOADS || !self.prune_oldest())
+            && (self.items.len() > MAX_DOWNLOADS || !self.prune_oldest(protected))
         {
             return false;
         }
@@ -183,12 +195,12 @@ impl Downloads {
         )
     }
 
-    fn prune_oldest(&mut self) -> bool {
+    fn prune_oldest(&mut self, protected: impl Fn(&DownloadRecord) -> bool) -> bool {
         let Some(index) = self
             .items
             .iter()
             .enumerate()
-            .filter(|(_, item)| item.state.terminal())
+            .filter(|(_, item)| item.state.terminal() && !protected(item))
             .min_by_key(|(_, item)| item.added_at)
             .map(|(index, _)| index)
         else {
@@ -216,6 +228,7 @@ mod tests {
             meta: None,
             thumbnail: None,
             subtitles: Vec::new(),
+            deletion_retry_files: Vec::new(),
         }
     }
 

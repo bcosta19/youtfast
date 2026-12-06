@@ -293,12 +293,22 @@ pub enum DownloadEvent {
     Failed {
         id: String,
         error: DownloadError,
+        files: Vec<PathBuf>,
     },
     Paused {
         id: String,
     },
     Cancelled {
         id: String,
+    },
+    /// The download manager removed all requested files.
+    Deleted {
+        id: String,
+    },
+    /// Cleanup failed. Keep the reported paths for a subsequent attempt.
+    DeleteFailed {
+        id: String,
+        retry_files: Vec<PathBuf>,
     },
 }
 
@@ -464,10 +474,14 @@ pub enum Command {
     CheckDownloadTools,
     /// Persist the latest downloads snapshot through its `SaveGate`.
     SaveDownloads(Box<Downloads>),
-    /// Delete a downloaded media or auxiliary file off the UI thread.
-    DeleteDownloadFile(PathBuf),
-    /// Delete a downloaded media file and its sidecar subtitle files off the UI thread.
-    DeleteDownloadFiles(Vec<PathBuf>),
+    /// Stop any running job, then delete the files owned by this download.
+    DeleteDownload {
+        id: String,
+        files: Vec<PathBuf>,
+        partial: bool,
+    },
+    /// The app has received the outcome and now tracks its files.
+    AcknowledgeDownloadOutcome(String),
     /// Reveal a downloaded file or open the download folder in the file manager.
     ShowInFolder(PathBuf),
     /// Await a native folder picker opened on the UI thread.
@@ -671,6 +685,8 @@ impl Command {
                     // job, and a cancel precedes a re-download.
                     | Self::Download(_)
                     | Self::DownloadControl(_)
+                    | Self::DeleteDownload { .. }
+                    | Self::AcknowledgeDownloadOutcome(_)
                     | Self::CheckDownloadTools
                     | Self::SetAlertsEvery(_)
                     | Self::SetUpdateSchedule(_)

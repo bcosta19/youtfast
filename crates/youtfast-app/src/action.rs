@@ -359,6 +359,8 @@ pub enum Action {
     ResumeAllDownloads,
     /// Clear all finished records from the Downloads list without deleting files.
     ClearFinishedDownloads,
+    ConfirmClearFinishedDownloads,
+    CancelClearFinishedDownloads,
     /// Open and play a downloaded video.
     PlayDownload(String),
     /// Reveal a downloaded file in the system file manager.

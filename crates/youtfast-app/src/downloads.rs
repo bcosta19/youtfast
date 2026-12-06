@@ -34,6 +34,7 @@ pub enum DownloadButtonState {
     Paused,
     Finished,
     Failed,
+    Deleting,
 }
 
 /// A pending "Download all" batch awaiting user confirmation.
@@ -43,7 +44,151 @@ pub struct PendingDownloadAll {
     pub quality: DownloadQuality,
 }
 
+/// The fixed count and surviving members of a Clear finished confirmation.
+pub struct PendingClearFinished {
+    count: u32,
+    ids: Vec<String>,
+}
+
+enum Removal {
+    Forget,
+    Delete(Command),
+}
+
 impl State {
+    fn can_enqueue(&self, id: &str) -> bool {
+        !self.deleting.contains(id)
+            && self
+                .downloads
+                .get(id)
+                .is_none_or(|record| matches!(record.state, DownloadState::Failed { .. }))
+    }
+
+    fn cancel_download(&mut self, id: &str) -> Option<bool> {
+        if self.deleting.contains(id) {
+            return None;
+        }
+        let had_status = self.download_status.remove(id).is_some();
+        let removed = self.forget_download(id);
+        (removed || had_status).then_some(removed)
+    }
+
+    fn forget_download(&mut self, id: &str) -> bool {
+        if self.downloads.remove(id).is_none() {
+            return false;
+        }
+        if let Some(pending) = &mut self.pending_clear_finished {
+            pending.ids.retain(|member| member != id);
+        }
+        true
+    }
+
+    fn remove_download(&mut self, id: String, delete_file: bool) -> Option<Removal> {
+        if self.deleting.contains(&id) {
+            return None;
+        }
+        let record = self.downloads.get(&id)?;
+        let partial = !matches!(record.state, DownloadState::Finished { .. });
+        if !partial && !delete_file {
+            self.forget_download(&id);
+            return Some(Removal::Forget);
+        }
+        let files = self
+            .downloads
+            .finished(&id)
+            .map(Path::to_path_buf)
+            .into_iter()
+            .chain(record.subtitles.iter().cloned())
+            .chain(record.thumbnail.iter().cloned())
+            .chain(record.deletion_retry_files.iter().cloned())
+            .collect();
+        self.deleting.insert(id.clone());
+        self.download_status.remove(&id);
+        Some(Removal::Delete(Command::DeleteDownload {
+            id,
+            files,
+            partial,
+        }))
+    }
+
+    fn download_deleted(&mut self, id: &str) -> bool {
+        self.deleting.remove(id) && self.forget_download(id)
+    }
+
+    fn download_delete_failed(&mut self, id: &str, retry_files: Vec<PathBuf>) -> bool {
+        if !self.deleting.remove(id) {
+            return false;
+        }
+        if let Some(record) = self.downloads.get_mut(id) {
+            record.deletion_retry_files = retry_files;
+            if matches!(record.state, DownloadState::Queued) {
+                // The manager stopped this job. Leave it paused so removal can be retried.
+                record.state = DownloadState::Paused;
+            }
+        }
+        true
+    }
+
+    fn clear_finished_eligible(&self, record: &DownloadRecord) -> bool {
+        matches!(record.state, DownloadState::Finished { .. })
+            && !self.deleting.contains(&record.id)
+    }
+
+    pub(super) fn request_clear_finished_downloads(&mut self) {
+        if self.view != View::Downloads || self.pending_clear_finished.is_some() {
+            return;
+        }
+        let ids: Vec<_> = self
+            .downloads
+            .items
+            .iter()
+            .filter(|record| self.clear_finished_eligible(record))
+            .map(|record| record.id.clone())
+            .collect();
+        if !ids.is_empty() {
+            self.pending_clear_finished = Some(PendingClearFinished {
+                count: ids.len() as u32,
+                ids,
+            });
+        }
+    }
+
+    /// Returns the number displayed when the current confirmation was opened.
+    pub fn clear_finished_confirmation_count(&self) -> Option<u32> {
+        self.pending_clear_finished
+            .as_ref()
+            .map(|pending| pending.count)
+    }
+
+    pub(super) fn dismiss_clear_finished_downloads(&mut self) {
+        self.pending_clear_finished = None;
+    }
+
+    pub(super) fn dismiss_clear_finished_after_navigation(&mut self) {
+        if self.view != View::Downloads {
+            self.dismiss_clear_finished_downloads();
+        }
+    }
+
+    fn confirm_clear_finished_downloads(&mut self) -> Vec<Command> {
+        self.dismiss_clear_finished_after_navigation();
+        let Some(pending) = self.pending_clear_finished.take() else {
+            return Vec::new();
+        };
+        let mut commands = Vec::new();
+        for id in pending.ids {
+            if self
+                .downloads
+                .get(&id)
+                .is_some_and(|record| self.clear_finished_eligible(record))
+                && let Some(Removal::Delete(command)) = self.remove_download(id, true)
+            {
+                commands.push(command);
+            }
+        }
+        commands
+    }
+
     /// Resolves the quality for a new download, falling back to single-file
     /// when no quality was requested explicitly and ffmpeg is absent.
     pub fn effective_download_quality(
@@ -67,12 +212,7 @@ impl State {
     /// a real video id, not a live or upcoming stream, and not already queued
     /// or saved (a failed download can be retried).
     pub fn batch_download_eligible(&self, video: &Video) -> bool {
-        is_video_id(&video.id)
-            && !video.live
-            && self
-                .downloads
-                .get(&video.id)
-                .is_none_or(|existing| matches!(existing.state, DownloadState::Failed { .. }))
+        is_video_id(&video.id) && !video.live && self.can_enqueue(&video.id)
     }
 
     /// Deduplicates `videos`, drops the ones [`Self::batch_download_eligible`]
@@ -102,6 +242,9 @@ impl State {
 
     /// Returns the finished local media path when it still exists on disk.
     pub fn local_download_file(&self, id: &str) -> Option<PathBuf> {
+        if self.deleting.contains(id) {
+            return None;
+        }
         self.downloads
             .finished(id)
             .filter(|path| path.is_file())
@@ -179,6 +322,9 @@ impl State {
 
     /// Classifies a video's current download state for buttons and context menus.
     pub fn download_button_state(&self, id: &str) -> DownloadButtonState {
+        if self.deleting.contains(id) {
+            return DownloadButtonState::Deleting;
+        }
         if let Some(status) = self.download_status.get(id) {
             return match status {
                 DownloadStatus::Waiting => DownloadButtonState::Waiting,
@@ -253,10 +399,9 @@ impl State {
 
     /// Whether there are any paused downloads that can be resumed.
     pub fn has_resumable_downloads(&self) -> bool {
-        self.downloads
-            .items
-            .iter()
-            .any(|item| matches!(item.state, DownloadState::Paused))
+        self.downloads.items.iter().any(|item| {
+            matches!(item.state, DownloadState::Paused) && !self.deleting.contains(&item.id)
+        })
     }
 
     /// Whether any finished downloads exist to clear.
@@ -264,7 +409,7 @@ impl State {
         self.downloads
             .items
             .iter()
-            .any(|item| matches!(item.state, DownloadState::Finished { .. }))
+            .any(|item| self.clear_finished_eligible(item))
     }
 
     /// Jobs to re-enqueue at startup (or when enabling downloads): only `Queued` records.
@@ -275,7 +420,9 @@ impl State {
         self.downloads
             .items
             .iter()
-            .filter(|record| matches!(record.state, DownloadState::Queued))
+            .filter(|record| {
+                matches!(record.state, DownloadState::Queued) && !self.deleting.contains(&record.id)
+            })
             .map(|record| self.make_download_job(record))
             .collect()
     }
@@ -285,8 +432,11 @@ impl State {
     /// Returns the new queued ID order if anything moved.
     pub fn move_download(&mut self, id: &str, to: usize) -> Option<Vec<String>> {
         let active = &self.download_status;
+        let deleting = &self.deleting;
         self.downloads.reorder_queued(id, to, |record| {
-            matches!(record.state, DownloadState::Queued) && !active.contains_key(&record.id)
+            matches!(record.state, DownloadState::Queued)
+                && !active.contains_key(&record.id)
+                && !deleting.contains(&record.id)
         })
     }
 
@@ -344,16 +494,18 @@ impl App {
     }
 
     fn enqueue_download(&mut self, video: Video, quality: DownloadQuality) -> bool {
-        if !self.state.settings.downloads.enabled || !is_video_id(&video.id) {
+        if !self.state.settings.downloads.enabled
+            || !is_video_id(&video.id)
+            || !self.state.can_enqueue(&video.id)
+        {
             return false;
         }
-        if let Some(existing) = self.state.downloads.get(&video.id) {
-            if matches!(existing.state, DownloadState::Failed { .. }) {
-                self.state.downloads.remove(&video.id);
-            } else {
-                return false;
-            }
-        }
+        let retry_files = self
+            .state
+            .downloads
+            .remove(&video.id)
+            .map(|record| record.deletion_retry_files)
+            .unwrap_or_default();
         let record = DownloadRecord {
             id: video.id.clone(),
             video,
@@ -363,10 +515,18 @@ impl App {
             meta: None,
             thumbnail: None,
             subtitles: Vec::new(),
+            deletion_retry_files: retry_files,
         };
         let job = self.state.make_download_job(&record);
-        if !self.state.downloads.insert(record) {
+        if !self
+            .state
+            .downloads
+            .insert_protecting(record, |item| self.state.deleting.contains(&item.id))
+        {
             return false;
+        }
+        if let Some(pending) = &mut self.state.pending_clear_finished {
+            pending.ids.retain(|id| self.state.downloads.contains(id));
         }
         self.backend.send(Command::Download(Box::new(job)));
         true
@@ -375,7 +535,7 @@ impl App {
     pub(super) fn handle_download_event(&mut self, event: DownloadEvent) {
         match event {
             DownloadEvent::Waiting { id } => {
-                if self.state.downloads.contains(&id) {
+                if !self.state.deleting.contains(&id) && self.state.downloads.contains(&id) {
                     self.state
                         .download_status
                         .insert(id, DownloadStatus::Waiting);
@@ -383,7 +543,7 @@ impl App {
             }
             DownloadEvent::Queued { id } => self.state.release_waiting_download(&id),
             DownloadEvent::Started { id } => {
-                if self.state.downloads.contains(&id) {
+                if !self.state.deleting.contains(&id) && self.state.downloads.contains(&id) {
                     self.state
                         .download_status
                         .insert(id, DownloadStatus::Downloading(DownloadProgress::default()));
@@ -425,14 +585,14 @@ impl App {
                 }
             }
             DownloadEvent::Progress { id, progress } => {
-                if self.state.downloads.contains(&id) {
+                if !self.state.deleting.contains(&id) && self.state.downloads.contains(&id) {
                     self.state
                         .download_status
                         .insert(id, DownloadStatus::Downloading(progress));
                 }
             }
             DownloadEvent::Merging { id } => {
-                if self.state.downloads.contains(&id) {
+                if !self.state.deleting.contains(&id) && self.state.downloads.contains(&id) {
                     self.state
                         .download_status
                         .insert(id, DownloadStatus::Merging);
@@ -445,8 +605,12 @@ impl App {
                 thumbnail,
                 subtitles,
             } => {
+                self.backend
+                    .send(Command::AcknowledgeDownloadOutcome(id.clone()));
                 self.state.download_status.remove(&id);
-                if let Some(record) = self.state.downloads.get_mut(&id) {
+                if !self.state.deleting.contains(&id)
+                    && let Some(record) = self.state.downloads.get_mut(&id)
+                {
                     record.state = DownloadState::Finished {
                         path,
                         bytes,
@@ -462,16 +626,22 @@ impl App {
                     self.save_downloads();
                 }
             }
-            DownloadEvent::Failed { id, error } => {
+            DownloadEvent::Failed { id, error, files } => {
+                self.backend
+                    .send(Command::AcknowledgeDownloadOutcome(id.clone()));
                 self.state.download_status.remove(&id);
-                if let Some(record) = self.state.downloads.get_mut(&id) {
+                if !self.state.deleting.contains(&id)
+                    && let Some(record) = self.state.downloads.get_mut(&id)
+                {
                     record.state = DownloadState::Failed { error };
+                    record.deletion_retry_files.extend(files);
                     self.save_downloads();
                 }
             }
             DownloadEvent::Paused { id } => {
                 self.state.download_status.remove(&id);
-                if let Some(record) = self.state.downloads.get_mut(&id)
+                if !self.state.deleting.contains(&id)
+                    && let Some(record) = self.state.downloads.get_mut(&id)
                     && !record.state.terminal()
                 {
                     record.state = DownloadState::Paused;
@@ -481,6 +651,17 @@ impl App {
             // The action already removed the old record. A new download can
             // have been queued before this acknowledgement reaches the app.
             DownloadEvent::Cancelled { .. } => {}
+            DownloadEvent::Deleted { id } => {
+                if self.state.download_deleted(&id) {
+                    self.save_downloads();
+                }
+            }
+            DownloadEvent::DeleteFailed { id, retry_files } => {
+                if self.state.download_delete_failed(&id, retry_files) {
+                    self.state.notice = Some(youtfast_backend::DOWNLOAD_DELETE_ERROR.to_owned());
+                    self.save_downloads();
+                }
+            }
         }
     }
 
@@ -521,6 +702,9 @@ impl App {
     }
 
     pub(super) fn pause_download(&mut self, id: String) {
+        if self.state.deleting.contains(&id) {
+            return;
+        }
         self.backend
             .send(Command::DownloadControl(DownloadControl::Pause(id.clone())));
         if !self.state.download_status.contains_key(&id)
@@ -533,7 +717,7 @@ impl App {
     }
 
     pub(super) fn resume_download(&mut self, id: String) {
-        if !self.state.settings.downloads.enabled {
+        if !self.state.settings.downloads.enabled || self.state.deleting.contains(&id) {
             return;
         }
         let Some(record) = self.state.downloads.get_mut(&id) else {
@@ -550,8 +734,9 @@ impl App {
     }
 
     pub(super) fn cancel_download(&mut self, id: String) {
-        self.state.download_status.remove(&id);
-        let removed = self.state.downloads.remove(&id).is_some();
+        let Some(removed) = self.state.cancel_download(&id) else {
+            return;
+        };
         self.backend
             .send(Command::DownloadControl(DownloadControl::Cancel(id)));
         if removed {
@@ -560,7 +745,7 @@ impl App {
     }
 
     pub(super) fn retry_download(&mut self, id: String) {
-        if !self.state.settings.downloads.enabled {
+        if !self.state.settings.downloads.enabled || self.state.deleting.contains(&id) {
             return;
         }
         let Some(record) = self.state.downloads.get_mut(&id) else {
@@ -577,28 +762,11 @@ impl App {
     }
 
     pub(super) fn remove_download(&mut self, id: String, delete_file: bool) {
-        let was_active = self.state.download_status.remove(&id).is_some();
-        let Some(record) = self.state.downloads.remove(&id) else {
-            return;
-        };
-        if was_active || matches!(record.state, DownloadState::Queued | DownloadState::Paused) {
-            self.backend
-                .send(Command::DownloadControl(DownloadControl::Cancel(id)));
+        match self.state.remove_download(id, delete_file) {
+            Some(Removal::Forget) => self.save_downloads(),
+            Some(Removal::Delete(command)) => self.backend.send(command),
+            None => {}
         }
-        if delete_file {
-            let mut files = Vec::new();
-            if let DownloadState::Finished { path, .. } = record.state {
-                files.push(path);
-            }
-            files.extend(record.subtitles);
-            if let Some(thumb) = record.thumbnail {
-                files.push(thumb);
-            }
-            if !files.is_empty() {
-                self.backend.send(Command::DeleteDownloadFiles(files));
-            }
-        }
-        self.save_downloads();
     }
 
     pub(super) fn move_download(&mut self, id: String, to: usize) {
@@ -616,6 +784,7 @@ impl App {
         for record in &mut self.state.downloads.items {
             if matches!(record.state, DownloadState::Queued)
                 && !self.state.download_status.contains_key(&record.id)
+                && !self.state.deleting.contains(&record.id)
             {
                 record.state = DownloadState::Paused;
                 changed = true;
@@ -632,7 +801,9 @@ impl App {
         }
         let mut to_send = Vec::new();
         for record in &mut self.state.downloads.items {
-            if matches!(record.state, DownloadState::Paused) {
+            if matches!(record.state, DownloadState::Paused)
+                && !self.state.deleting.contains(&record.id)
+            {
                 record.state = DownloadState::Queued;
                 to_send.push(record.clone());
             }
@@ -647,12 +818,15 @@ impl App {
     }
 
     pub(super) fn clear_finished_downloads(&mut self) {
-        if self.state.downloads.clear_finished() > 0 {
-            self.save_downloads();
+        for command in self.state.confirm_clear_finished_downloads() {
+            self.backend.send(command);
         }
     }
 
     pub(super) fn play_download(&mut self, id: &str) {
+        if self.state.deleting.contains(id) {
+            return;
+        }
         if let Some(video) = self
             .state
             .downloads
@@ -664,7 +838,9 @@ impl App {
     }
 
     pub(super) fn show_download_in_folder(&self, id: &str) {
-        if let Some(path) = self.state.downloads.finished(id) {
+        if !self.state.deleting.contains(id)
+            && let Some(path) = self.state.downloads.finished(id)
+        {
             self.backend.send(Command::ShowInFolder(path.to_path_buf()));
         }
     }
@@ -768,6 +944,182 @@ mod tests {
         v
     }
 
+    fn finished_record(n: usize, path: PathBuf) -> DownloadRecord {
+        record(
+            n,
+            DownloadState::Finished {
+                path,
+                bytes: 1,
+                finished_at: 0,
+            },
+        )
+    }
+
+    #[test]
+    fn unknown_ids_send_no_removal_or_cancel_and_a_status_makes_cancel_known() {
+        let mut state = State::default();
+        let id = "00000000001";
+        assert!(state.remove_download(id.into(), false).is_none());
+        assert!(state.remove_download(id.into(), true).is_none());
+        assert_eq!(state.cancel_download(id), None);
+        state
+            .download_status
+            .insert(id.to_owned(), DownloadStatus::Merging);
+        assert!(state.remove_download(id.into(), false).is_none());
+        assert!(state.download_status.contains_key(id));
+        assert_eq!(state.cancel_download(id), Some(false));
+        assert_eq!(state.cancel_download(id), None);
+        state.downloads.insert(record(1, DownloadState::Paused));
+        assert_eq!(state.cancel_download(id), Some(true));
+        assert!(!state.downloads.contains(id));
+    }
+
+    #[test]
+    fn forgetting_a_finished_record_sends_no_file_deletion() {
+        let mut state = State::default();
+        let item = finished_record(1, "kept.mp4".into());
+        let id = item.id.clone();
+        state.downloads.insert(item);
+        assert!(matches!(
+            state.remove_download(id.clone(), false),
+            Some(Removal::Forget)
+        ));
+        assert!(!state.downloads.contains(&id));
+        assert!(state.deleting.is_empty());
+    }
+
+    #[test]
+    fn deletion_blocks_duplicate_actions_and_a_late_result_cannot_forget_a_replacement() {
+        let mut state = State::default();
+        let item = record(
+            1,
+            DownloadState::Failed {
+                error: youtfast_core::download::DownloadError::Other,
+            },
+        );
+        let id = item.id.clone();
+        state.downloads.insert(item.clone());
+        assert!(matches!(
+            state.remove_download(id.clone(), false),
+            Some(Removal::Delete(Command::DeleteDownload {
+                partial: true,
+                ..
+            }))
+        ));
+        assert_eq!(state.downloads.get(&id), Some(&item));
+        assert!(!state.batch_download_eligible(&item.video));
+        assert!(state.remove_download(id.clone(), true).is_none());
+        assert!(state.cancel_download(&id).is_none());
+        assert_eq!(
+            state.download_button_state(&id),
+            DownloadButtonState::Deleting
+        );
+        assert!(state.download_deleted(&id));
+        assert!(state.batch_download_eligible(&item.video));
+        assert!(state.downloads.insert(record(1, DownloadState::Queued)));
+        assert!(!state.download_deleted(&id));
+        assert!(!state.download_delete_failed(&id, vec!["old.mp4".into()]));
+        assert!(state.downloads.contains(&id));
+    }
+
+    #[test]
+    fn clear_finished_keeps_its_count_and_settles_each_original_member_separately() {
+        let mut state = State {
+            view: View::Downloads,
+            ..Default::default()
+        };
+        for n in 1..=2 {
+            state
+                .downloads
+                .insert(finished_record(n, format!("{n}.mp4").into()));
+        }
+        state.request_clear_finished_downloads();
+        assert_eq!(state.clear_finished_confirmation_count(), Some(2));
+        state
+            .downloads
+            .insert(finished_record(3, "late.mp4".into()));
+        state.request_clear_finished_downloads();
+        assert_eq!(state.clear_finished_confirmation_count(), Some(2));
+        let commands = state.confirm_clear_finished_downloads();
+        assert_eq!(commands.len(), 2);
+        for (command, n) in commands.into_iter().zip(1..=2) {
+            let expected = format!("{n:011}");
+            assert!(
+                matches!(command, Command::DeleteDownload { id, files, partial: false }
+                if id == expected && files == [PathBuf::from(format!("{n}.mp4"))])
+            );
+            assert!(state.downloads.contains(&expected));
+        }
+        assert!(state.download_deleted("00000000001"));
+        let sidecar = PathBuf::from("retry.vtt");
+        assert!(state.download_delete_failed("00000000002", vec![sidecar.clone()]));
+        assert!(state.downloads.contains("00000000002"));
+        assert!(state.downloads.contains("00000000003"));
+        assert!(matches!(state.remove_download("00000000002".into(), true),
+            Some(Removal::Delete(Command::DeleteDownload { files, .. })) if files.contains(&sidecar)));
+    }
+
+    #[test]
+    fn cancelling_clear_finished_or_leaving_downloads_discards_the_snapshot() {
+        let mut state = State {
+            view: View::Downloads,
+            ..Default::default()
+        };
+        state
+            .downloads
+            .insert(finished_record(1, "kept.mp4".into()));
+        state.request_clear_finished_downloads();
+        state.dismiss_clear_finished_downloads();
+        assert!(state.confirm_clear_finished_downloads().is_empty());
+        state.request_clear_finished_downloads();
+        state.view = View::Home;
+        state.dismiss_clear_finished_after_navigation();
+        state.view = View::Downloads;
+        assert!(state.confirm_clear_finished_downloads().is_empty());
+        assert!(state.downloads.contains("00000000001"));
+        assert!(state.deleting.is_empty());
+    }
+
+    #[test]
+    fn a_restarted_finished_record_with_missing_media_can_stream_or_be_deleted() {
+        let mut state = State::default();
+        let fixture = crate::test_support::Fixture::new();
+        let missing = fixture.path("missing.mp4");
+        let path = fixture.path("downloads.json");
+        let item = finished_record(1, missing.clone());
+        let id = item.id.clone();
+        state.downloads.insert(item);
+        assert!(state.remove_download(id.clone(), true).is_some());
+        state.downloads.save(&path).unwrap();
+        let mut restarted = State {
+            downloads: youtfast_storage::downloads::Downloads::load(&path).unwrap(),
+            ..Default::default()
+        };
+        assert!(restarted.deleting.is_empty());
+        assert!(restarted.local_download_file(&id).is_none());
+        assert!(matches!(restarted.remove_download(id, true),
+            Some(Removal::Delete(Command::DeleteDownload { files, partial: false, .. })) if files == [missing]));
+    }
+
+    #[test]
+    fn a_queued_download_is_requeued_after_restart_during_removal() {
+        let mut state = State::default();
+        state.settings.downloads.enabled = true;
+        state.downloads.insert(record(1, DownloadState::Queued));
+        let id = "00000000001";
+        assert!(state.remove_download(id.into(), false).is_some());
+        assert!(state.queued_downloads_to_start().is_empty());
+        let fixture = crate::test_support::Fixture::new();
+        let path = fixture.path("downloads.json");
+        state.downloads.save(&path).unwrap();
+        let mut restarted = State {
+            downloads: youtfast_storage::downloads::Downloads::load(&path).unwrap(),
+            ..Default::default()
+        };
+        restarted.settings.downloads.enabled = true;
+        assert_eq!(restarted.queued_downloads_to_start()[0].id, id);
+    }
+
     fn record(n: usize, state: DownloadState) -> DownloadRecord {
         let v = video(n);
         DownloadRecord {
@@ -779,6 +1131,7 @@ mod tests {
             meta: None,
             thumbnail: None,
             subtitles: Vec::new(),
+            deletion_retry_files: Vec::new(),
         }
     }
 

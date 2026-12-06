@@ -2520,6 +2520,14 @@ msgstr "Alle fortsetzen"
 msgid "Clear finished"
 msgstr "Abgeschlossene entfernen"
 
+msgid "Delete the files for {count} finished download?"
+msgid_plural "Delete the files for {count} finished downloads?"
+msgstr[0] "Dateien von {count} abgeschlossenem Download löschen?"
+msgstr[1] "Dateien von {count} abgeschlossenen Downloads löschen?"
+
+msgid "Deleting…"
+msgstr "Dateien werden gelöscht…"
+
 msgid "See all downloads"
 msgstr "Alle Downloads anzeigen"
 

@@ -545,6 +545,7 @@ mod tests {
             meta: None,
             thumbnail: None,
             subtitles: Vec::new(),
+            deletion_retry_files: Vec::new(),
         });
         state.downloads.insert(DownloadRecord {
             id: videos[1].id.clone(),
@@ -555,6 +556,7 @@ mod tests {
             meta: None,
             thumbnail: None,
             subtitles: Vec::new(),
+            deletion_retry_files: Vec::new(),
         });
         state.select_all_videos();
 

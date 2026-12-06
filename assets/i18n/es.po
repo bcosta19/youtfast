@@ -2520,6 +2520,14 @@ msgstr "Reanudar todo"
 msgid "Clear finished"
 msgstr "Limpiar completados"
 
+msgid "Delete the files for {count} finished download?"
+msgid_plural "Delete the files for {count} finished downloads?"
+msgstr[0] "¿Eliminar los archivos de {count} descarga completada?"
+msgstr[1] "¿Eliminar los archivos de {count} descargas completadas?"
+
+msgid "Deleting…"
+msgstr "Eliminando…"
+
 msgid "See all downloads"
 msgstr "Ver todas las descargas"
 

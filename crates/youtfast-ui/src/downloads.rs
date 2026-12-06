@@ -349,6 +349,10 @@ fn popup_row(ui: &mut Ui, state: &State, record: &DownloadRecord, actions: &mut 
         });
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if state.deleting.contains(&record.id) {
+                ui.label(tr(locale, "Deleting…").as_ref());
+                return;
+            }
             match (status, &record.state) {
                 (Some(_), _) | (None, DownloadState::Queued) => {
                     if widgets::icon_button(ui, Icon::Close, 16.0, tr(locale, "Cancel").as_ref())
@@ -409,7 +413,8 @@ pub(super) fn show(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 Some(state.downloads.items.len()),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if state.has_finished_downloads()
+                if state.clear_finished_confirmation_count().is_none()
+                    && state.has_finished_downloads()
                     && widgets::button(
                         ui,
                         palette,
@@ -445,6 +450,45 @@ pub(super) fn show(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 }
             });
         });
+
+        if let Some(count) = state.clear_finished_confirmation_count() {
+            let question = youtfast_i18n::ngettext(
+                locale,
+                "Delete the files for {count} finished download?",
+                "Delete the files for {count} finished downloads?",
+                count,
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(youtfast_i18n::interpolate(
+                        &question,
+                        &[("count", &count.to_string())],
+                    ))
+                    .color(palette.text),
+                );
+                if widgets::button(
+                    ui,
+                    palette,
+                    &tr(locale, "Delete"),
+                    widgets::ButtonStyle::Primary,
+                )
+                .clicked()
+                {
+                    actions.push(Action::ConfirmClearFinishedDownloads);
+                }
+                if widgets::button(
+                    ui,
+                    palette,
+                    &tr(locale, "Cancel"),
+                    widgets::ButtonStyle::Normal,
+                )
+                .clicked()
+                    || ui.input(|input| input.key_pressed(egui::Key::Escape))
+                {
+                    actions.push(Action::CancelClearFinishedDownloads);
+                }
+            });
+        }
 
         ui.add_space(6.0);
         let folder = state.settings.downloads.folder();
@@ -597,9 +641,12 @@ fn build_section_rows(state: &State) -> Vec<ListRow> {
     let mut paused = Vec::new();
     let mut finished = Vec::new();
     let mut failed = Vec::new();
+    let mut deleting = Vec::new();
 
     for (index, record) in state.downloads.items.iter().enumerate() {
-        if state.download_status.contains_key(&record.id) {
+        if state.deleting.contains(&record.id) {
+            deleting.push(index);
+        } else if state.download_status.contains_key(&record.id) {
             active.push(index);
         } else {
             match record.state {
@@ -621,6 +668,7 @@ fn build_section_rows(state: &State) -> Vec<ListRow> {
         ("Paused", paused, false),
         ("Finished", finished, false),
         ("Failed", failed, false),
+        ("Deleting…", deleting, false),
     ] {
         if !list.is_empty() {
             let len = list.len();
@@ -646,6 +694,7 @@ fn download_page_row(
     let locale = state.settings.language;
     let palette = &state.palette;
     let status = state.download_status.get(&record.id);
+    let deleting = state.deleting.contains(&record.id);
     let reorderable = queued_pos.is_some_and(|(_, len)| len > 1);
 
     let row = Frame::new()
@@ -662,7 +711,10 @@ fn download_page_row(
                         .fit_to_exact_size(THUMB_SIZE)
                         .corner_radius(CornerRadius::same(6)),
                 );
-                if matches!(record.state, DownloadState::Finished { .. }) && thumb.clicked() {
+                if !deleting
+                    && matches!(record.state, DownloadState::Finished { .. })
+                    && thumb.clicked()
+                {
                     actions.push(Action::PlayDownload(record.id.clone()));
                 }
 
@@ -755,17 +807,23 @@ fn download_page_row(
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                    if deleting {
+                        return;
+                    }
                     match (status, &record.state) {
                         (Some(_), _) | (None, DownloadState::Queued) => {
                             if widgets::button(
                                 ui,
                                 palette,
-                                tr(locale, "Cancel").as_ref(),
+                                tr(locale, "Remove").as_ref(),
                                 widgets::ButtonStyle::Normal,
                             )
                             .clicked()
                             {
-                                actions.push(Action::CancelDownload(record.id.clone()));
+                                actions.push(Action::RemoveDownload {
+                                    id: record.id.clone(),
+                                    delete_file: false,
+                                });
                             }
                             if widgets::button(
                                 ui,
@@ -839,12 +897,15 @@ fn download_page_row(
                             if widgets::button(
                                 ui,
                                 palette,
-                                tr(locale, "Cancel").as_ref(),
+                                tr(locale, "Remove").as_ref(),
                                 widgets::ButtonStyle::Normal,
                             )
                             .clicked()
                             {
-                                actions.push(Action::CancelDownload(record.id.clone()));
+                                actions.push(Action::RemoveDownload {
+                                    id: record.id.clone(),
+                                    delete_file: false,
+                                });
                             }
                             if state.settings.downloads.enabled
                                 && widgets::button(
@@ -1307,6 +1368,7 @@ mod tests {
             meta: None,
             thumbnail: None,
             subtitles: Vec::new(),
+            deletion_retry_files: Vec::new(),
         }
     }
 
