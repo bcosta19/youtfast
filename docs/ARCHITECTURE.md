@@ -424,9 +424,11 @@ a one-time notice) and completely independent of signed-in accounts:
   `RequestIntent::Background` permits from the process-wide `RequestGate` (only
   an explicit `RetryNow` may probe with `RequestIntent::UserInitiated`), mark
   success on the first downloading progress line, and re-queue at the front
-  while pausing the circuit on `BotCheck` or `RateLimited`. Pausing leaves
-  `.part` files in `downloads_partial(id)` for resumption; cancelling deletes
-  them. Progress events are throttled to at most four per second per job.
+  while pausing the circuit on `BotCheck` or `RateLimited`. Pausing and
+  cancelling stop yt-dlp with every process it started (its own process group
+  on Unix, `taskkill /T` on Windows), so an `ffmpeg` merge or a one-file
+  build's downloader cannot keep writing. Pausing leaves `.part` files in
+  `downloads_partial(id)` for resumption; cancelling deletes them. Progress events are throttled to at most four per second per job.
   `Event::Download`, `Event::DownloadTools`, and `Event::DownloadFolderPicked`
   are on `Event::current`'s account-independent allowlist.
 - **Persistence & offline playback**: `downloads.json` uses `load_json`,

@@ -575,6 +575,43 @@ fn configure_hidden(cmd: &mut Command) {
     let _ = cmd;
 }
 
+/// Puts yt-dlp at the head of a process group of its own on Unix, so
+/// [`stop_tree`] reaches what it starts: the ffmpeg merge, and the real
+/// downloader behind a PyInstaller one-file `yt-dlp` launcher.
+fn own_process_group(cmd: &mut Command) {
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(not(unix))]
+    let _ = cmd;
+}
+
+/// Stops yt-dlp and every process it started, then reaps it. Killing only
+/// yt-dlp would leave them writing into the partial directory that a resume
+/// reuses and a cancel deletes.
+async fn stop_tree(child: &mut tokio::process::Child) {
+    #[cfg(unix)]
+    if let Some(group) = child
+        .id()
+        .and_then(|id| i32::try_from(id).ok())
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    }
+    #[cfg(windows)]
+    if let Some(pid) = child.id() {
+        let mut taskkill = Command::new("taskkill");
+        taskkill
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        configure_hidden(&mut taskkill);
+        let _ = taskkill.status().await;
+    }
+    let _ = child.kill().await;
+    let _ = child.wait().await;
+}
+
 /// Runs `yt-dlp` for one video, streaming parsed lines to `on_line`.
 ///
 /// Cancellation via `cancel` sending `true` terminates the child process and
@@ -612,6 +649,7 @@ pub async fn run(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     configure_hidden(&mut command);
+    own_process_group(&mut command);
 
     let mut child = command.spawn().map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => DownloadError::YtdlpMissing,
@@ -645,8 +683,7 @@ pub async fn run(
             biased;
             changed = cancel.changed() => {
                 if changed.is_err() || *cancel.borrow() {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
+                    stop_tree(&mut child).await;
                     return Err(DownloadError::Interrupted);
                 }
             }
@@ -669,8 +706,7 @@ pub async fn run(
         biased;
         changed = cancel.changed() => {
             if changed.is_err() || *cancel.borrow() {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
+                stop_tree(&mut child).await;
                 return Err(DownloadError::Interrupted);
             }
             child.wait().await.map_err(|_| DownloadError::Other)?
@@ -739,6 +775,52 @@ async fn probe_tool(program: &str, flag: &str) -> bool {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Whether a process is gone or only waiting to be reaped.
+    #[cfg(target_os = "linux")]
+    fn exited(pid: u32) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+            stat.rsplit_once(')')
+                .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn stopping_a_download_stops_the_processes_yt_dlp_started() {
+        // A stand-in for yt-dlp that starts a long-running helper, as yt-dlp
+        // starts ffmpeg and a one-file launcher starts the real downloader.
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "sleep 30 & echo $!; wait"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true);
+        own_process_group(&mut command);
+        let mut child = command.spawn().expect("sh runs");
+        let stdout = child.stdout.take().expect("piped stdout");
+        let helper: u32 = BufReader::new(stdout)
+            .lines()
+            .next_line()
+            .await
+            .expect("readable stdout")
+            .expect("helper pid line")
+            .trim()
+            .parse()
+            .expect("numeric pid");
+        assert!(!exited(helper));
+
+        stop_tree(&mut child).await;
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !exited(helper) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the helper outlived its stopped parent"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
 
     fn sample_args(quality: DownloadQuality, ffmpeg: bool) -> DownloadArgs {
         DownloadArgs {

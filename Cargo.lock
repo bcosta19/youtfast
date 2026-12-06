@@ -6636,6 +6636,7 @@ dependencies = [
  "rand 0.10.3",
  "reqwest",
  "roxmltree 0.21.2",
+ "rustix 1.1.5",
  "rustls",
  "rustls-platform-verifier",
  "serde",

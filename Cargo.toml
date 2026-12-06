@@ -62,6 +62,10 @@ raw-window-handle = "0.6"
 # The backend runtime: yt-dlp runs as a child process off the UI thread.
 # `time` bounds credential-store calls; a locked keyring must not hang.
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "process", "io-util", "time", "net"] }
+# Already in the tree through zbus, tempfile and the Wayland client: on Unix,
+# stopping a download signals yt-dlp's whole process group, so the ffmpeg
+# merge it started and a one-file build's real downloader stop with it.
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
 # Native discovery of YouTube DIAL TVs, including Samsung AirPlay adverts.
 mdns-sd = { version = "0.21.6", default-features = false, features = ["async"] }
 # Already in the tree through mdns-sd: per-interface SSDP searches.
