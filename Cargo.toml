@@ -73,31 +73,31 @@ if-addrs = "0.15"
 socket2 = "0.6"
 quick-xml = "0.41"
 # The icons! table and the Lucide icons shared with the sibling apps.
-fastframe-icons = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-icons = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # Inter at its four weights (or the platform's interface face), with the
 # installed faces behind it for the scripts Inter lacks, as in the siblings.
-fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # Colour emoji in comments, titles and every other text, in the platform's
 # own style (Apple Color Emoji, Segoe UI Emoji, the desktop's emoji font on
 # Linux), painted over the bundled monochrome Noto Emoji, as in the siblings.
-fastframe-emoji = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-emoji = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # Reads the bundled faces' character maps and metrics in tests. The parser
 # epaint 0.36 already uses, at its version.
 skrifa = "0.44"
 # How the desktop renders text (hinting, coverage), applied to egui's.
-fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # Bundled translations, compiled from gettext catalogs; no runtime files.
-fastframe-i18n = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-i18n = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # Palette files, the shared palettes, and following the Omarchy desktop's
 # theme live.
-fastframe-theme = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-theme = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # One running copy per user; a second launch hands its request over.
-fastframe-instance = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-instance = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # The desktop's media controls: MPRIS on Linux, media keys and panels.
-fastframe-now-playing = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-now-playing = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # The wheel step, the Linux touchpad scale and glide, and the axis a scroll
 # gesture holds.
-fastframe-scroll = { git = "https://github.com/crmne/fastframe", tag = "v0.15.5" }
+fastframe-scroll = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1" }
 # Where the library and caches live (XDG on Linux).
 directories = "6"
 # Google Takeout's RFC 3339 times.
