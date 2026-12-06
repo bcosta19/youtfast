@@ -230,8 +230,10 @@ where
         if self.active.len() >= self.parallel || self.queue.is_empty() {
             return None;
         }
-        let deadline = self.next_start_at?;
-        (deadline > Instant::now()).then_some(deadline)
+        // A deadline that passed while a command was being handled still
+        // counts: `sleep_until` fires at once and the next job starts, instead
+        // of the loop waiting with no timer until an unrelated event.
+        self.next_start_at
     }
 
     /// Tells the app that jobs shown as waiting for YouTube are plain queued
@@ -765,6 +767,7 @@ mod tests {
 
     struct FakeRunner {
         tools: DownloadTools,
+        tools_delay: Duration,
         script: ScriptFn,
         removed_partials: Arc<Mutex<Vec<PathBuf>>>,
         notified: Arc<Mutex<Vec<String>>>,
@@ -774,6 +777,7 @@ mod tests {
         fn new(tools: DownloadTools, script: ScriptFn) -> Self {
             Self {
                 tools,
+                tools_delay: Duration::ZERO,
                 script,
                 removed_partials: Arc::default(),
                 notified: Arc::default(),
@@ -793,7 +797,11 @@ mod tests {
 
         fn tools(&self) -> ToolsFuture {
             let tools = self.tools;
-            Box::pin(async move { tools })
+            let delay = self.tools_delay;
+            Box::pin(async move {
+                tokio::time::sleep(delay).await;
+                tools
+            })
         }
 
         fn find_thumbnail(&self, _dir: &Path, _id: &str) -> Option<PathBuf> {
@@ -1429,6 +1437,65 @@ mod tests {
             next_download_event(&mut ev_rx).await,
             DownloadEvent::Waiting {
                 id: "00000000001".into()
+            }
+        );
+
+        drop(cmd_tx);
+        handle.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn spacing_deadline_that_passes_during_a_command_still_starts_the_next_job() {
+        fn short_spacing() -> Duration {
+            Duration::from_millis(150)
+        }
+        let mut runner = FakeRunner::new(
+            DownloadTools {
+                ytdlp: true,
+                ffmpeg: true,
+            },
+            Box::new(move |_args, _on_line, mut cancel| {
+                Box::pin(async move {
+                    let _ = cancel.wait_for(|&c| c).await;
+                    Err(DownloadError::Interrupted)
+                })
+            }),
+        );
+        // Each tool check outlasts the spacing, as a slow `yt-dlp --version` can.
+        runner.tools_delay = Duration::from_millis(400);
+        let runner = Arc::new(runner);
+
+        let (cmd_tx, cmd_rx) = async_mpsc::unbounded_channel();
+        let (ev_tx, mut ev_rx) = async_mpsc::unbounded_channel();
+        let config = ManagerConfig {
+            dirs: test_dirs(),
+            gate: RequestGate::default(),
+            spacing: short_spacing,
+            progress_interval: Duration::ZERO,
+        };
+        let handle = tokio::spawn(run_manager(cmd_rx, config, runner, move |ev| {
+            let _ = ev_tx.send(ev);
+        }));
+
+        cmd_tx
+            .send(ManagerCommand::Control(DownloadControl::SetParallel(2)))
+            .unwrap();
+        cmd_tx.send(ManagerCommand::Enqueue(job(1))).unwrap();
+        cmd_tx.send(ManagerCommand::Enqueue(job(2))).unwrap();
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Started {
+                id: "00000000001".into()
+            }
+        );
+        // Job 2 waits for the spacing; the check keeps the manager busy past it.
+        cmd_tx.send(ManagerCommand::CheckTools).unwrap();
+
+        // Job 1 never finishes on its own, so job 2 can only start from the timer.
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Started {
+                id: "00000000002".into()
             }
         );
 
