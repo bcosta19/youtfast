@@ -296,6 +296,37 @@ impl State {
         self.offline_details = false;
     }
 
+    /// Opening a video from the list on screen makes that list the one
+    /// playing: its rows play next, and a playlist keeps its continuation.
+    fn play_from_list(&mut self, video: &Video) {
+        self.playing_playlist = match &self.page {
+            Some(Page::Playlist { id, .. }) if self.view == View::Playlist => Some(id.clone()),
+            _ => None,
+        };
+        self.playing_more = if self.playing_playlist.is_some() {
+            self.page_more.clone()
+        } else {
+            None
+        };
+        self.playing_more_state = Fetch::Idle;
+        self.up_next = visible_videos(self, video);
+    }
+
+    /// Leaves what belonged to the video watched before `id`.
+    fn start_watching(&mut self, id: &str) {
+        // What plays now leaves the queue.
+        self.queue.retain(|queued| queued.id != id);
+        self.autoplay = None;
+        self.playback_loop = false;
+        self.mini_closed = false;
+        self.watch_scroll_to_video = true;
+        self.watch_restore_scroll = None;
+        self.player_menu = crate::PlayerMenu::Closed;
+        self.segments.clear();
+        self.segments_loaded = false;
+        self.skipped.clear();
+    }
+
     /// A failed details request: a downloaded video's saved details stand
     /// in for it, else the failure shows.
     fn details_failed(&mut self, error: String) {
@@ -1058,35 +1089,13 @@ impl App {
             OpenOrigin::List => {
                 if self.state.view != View::Watch {
                     self.playing_generation += 1;
-                    self.state.playing_playlist = match &self.state.page {
-                        Some(Page::Playlist { id, .. }) if self.state.view == View::Playlist => {
-                            Some(id.clone())
-                        }
-                        _ => None,
-                    };
-                    self.state.playing_more = if self.state.playing_playlist.is_some() {
-                        self.state.page_more.clone()
-                    } else {
-                        None
-                    };
-                    self.state.playing_more_state = Fetch::Idle;
-                    self.state.up_next = visible_videos(&self.state, &video);
+                    self.state.play_from_list(&video);
                     self.push_location();
                 }
                 self.state.playing_waiting = None;
             }
         }
-        // What plays now leaves the queue.
-        self.state.queue.retain(|queued| queued.id != video.id);
-        self.state.autoplay = None;
-        self.state.playback_loop = false;
-        self.state.mini_closed = false;
-        self.state.watch_scroll_to_video = true;
-        self.state.watch_restore_scroll = None;
-        self.state.player_menu = crate::PlayerMenu::Closed;
-        self.state.segments.clear();
-        self.state.segments_loaded = false;
-        self.state.skipped.clear();
+        self.state.start_watching(&video.id);
         let target_audio_only = if promoted_warm {
             self.player.as_ref().is_some_and(Mpv::audio_only)
         } else {
@@ -1821,6 +1830,77 @@ fn visible_videos(state: &State, opening: &Video) -> Vec<Video> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_video_opened_from_a_playlist_plays_that_playlist_with_its_continuation() {
+        let rows: Vec<Video> = (1..=3)
+            .map(|n| Video::from_id(format!("0000000000{n}")))
+            .collect();
+        let mut state = State {
+            view: View::Playlist,
+            page: Some(Page::Playlist {
+                id: "PLsynthetic".into(),
+                name: "Synthetic".into(),
+            }),
+            page_videos: Listing::Ready(rows.clone()),
+            page_more: Some(youtfast_youtube::innertube::More {
+                ctoken: "more".into(),
+                endpoint: youtfast_youtube::innertube::ContinuationEndpoint::Search,
+                visitor_data: None,
+                authenticated: false,
+                ours: false,
+                owner: None,
+            }),
+            playing_more_state: Fetch::Failed("old".into()),
+            ..State::default()
+        };
+        state.play_from_list(&rows[0]);
+        assert_eq!(state.playing_playlist.as_deref(), Some("PLsynthetic"));
+        assert_eq!(
+            state.playing_more.as_ref().map(|more| more.ctoken.as_str()),
+            Some("more")
+        );
+        assert!(matches!(state.playing_more_state, Fetch::Idle));
+        assert_eq!(state.up_next, rows);
+
+        // The same rows on a channel page are not a playlist to continue.
+        state.view = View::Channel;
+        state.play_from_list(&rows[0]);
+        assert_eq!(state.playing_playlist, None);
+        assert!(state.playing_more.is_none());
+        assert_eq!(state.up_next, rows);
+    }
+
+    #[test]
+    fn watching_a_video_takes_it_out_of_the_queue_and_forgets_the_last_ones_state() {
+        let mut state = State {
+            queue: vec![
+                Video::from_id("00000000001".into()),
+                Video::from_id("00000000002".into()),
+            ],
+            playback_loop: true,
+            mini_closed: true,
+            watch_scroll_to_video: false,
+            ..State::default()
+        };
+        state.segments_loaded = true;
+        state.skipped.insert(0);
+        state.start_watching("00000000001");
+        assert_eq!(
+            state
+                .queue
+                .iter()
+                .map(|video| video.id.as_str())
+                .collect::<Vec<_>>(),
+            ["00000000002"]
+        );
+        assert!(!state.playback_loop);
+        assert!(!state.mini_closed);
+        assert!(state.watch_scroll_to_video);
+        assert!(!state.segments_loaded);
+        assert!(state.skipped.is_empty());
+        assert!(state.autoplay.is_none());
+    }
 
     #[test]
     fn failed_details_fall_back_to_a_downloaded_videos_saved_details() {
