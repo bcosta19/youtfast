@@ -57,6 +57,14 @@ pub(crate) trait DownloadRunner: Send + Sync + 'static {
         }
     }
 
+    fn remove_files(&self, paths: Vec<PathBuf>) -> impl Future<Output = ()> + Send {
+        async move {
+            if delete_files(paths).await.is_err() {
+                log::warn!("a cancelled download's finished files could not be deleted");
+            }
+        }
+    }
+
     fn notify_finished(&self, title: String, language: youtfast_i18n::Locale) {
         tokio::task::spawn_blocking(move || {
             let summary = youtfast_i18n::gettext(language, "Download finished");
@@ -358,24 +366,29 @@ where
             return;
         };
         match (outcome, active.cancel_kind, active.requeue) {
-            (_, Some(CancelKind::Cancel), Some(requeued)) => {
+            // yt-dlp finished before the cancel reached it. The app already
+            // dropped the record, so the saved files would stay untracked.
+            (
+                JobOutcome::Finished {
+                    path,
+                    thumbnail,
+                    subtitles,
+                    ..
+                },
+                Some(CancelKind::Cancel),
+                None,
+            ) => {
                 self.runner
                     .remove_partial(self.config.dirs.downloads_partial(&id))
                     .await;
-                self.queue.push_back(requeued);
-            }
-            (_, Some(CancelKind::Pause), Some(requeued)) => {
-                self.queue.push_back(requeued);
-            }
-            (_, Some(CancelKind::Pause), None) => {
-                (self.emit)(Event::Download(DownloadEvent::Paused { id }));
-            }
-            (_, Some(CancelKind::Cancel), None) => {
-                self.runner
-                    .remove_partial(self.config.dirs.downloads_partial(&id))
-                    .await;
+                let mut files = vec![path];
+                files.extend(subtitles);
+                files.extend(thumbnail);
+                self.runner.remove_files(files).await;
                 (self.emit)(Event::Download(DownloadEvent::Cancelled { id }));
             }
+            // A finished download wins over a pause that came too late, and
+            // over a cancel followed by a new download of the same video.
             (
                 JobOutcome::Finished {
                     id,
@@ -384,7 +397,7 @@ where
                     thumbnail,
                     subtitles,
                 },
-                None,
+                _,
                 _,
             ) => {
                 self.runner
@@ -403,6 +416,24 @@ where
                 if notify {
                     self.runner.notify_finished(title, language);
                 }
+            }
+            (_, Some(CancelKind::Cancel), Some(requeued)) => {
+                self.runner
+                    .remove_partial(self.config.dirs.downloads_partial(&id))
+                    .await;
+                self.queue.push_back(requeued);
+            }
+            (_, Some(CancelKind::Pause), Some(requeued)) => {
+                self.queue.push_back(requeued);
+            }
+            (_, Some(CancelKind::Pause), None) => {
+                (self.emit)(Event::Download(DownloadEvent::Paused { id }));
+            }
+            (_, Some(CancelKind::Cancel), None) => {
+                self.runner
+                    .remove_partial(self.config.dirs.downloads_partial(&id))
+                    .await;
+                (self.emit)(Event::Download(DownloadEvent::Cancelled { id }));
             }
             (JobOutcome::RateLimited { id }, None, _) => {
                 self.queue.push_front(active.job);
@@ -770,6 +801,7 @@ mod tests {
         tools_delay: Duration,
         script: ScriptFn,
         removed_partials: Arc<Mutex<Vec<PathBuf>>>,
+        removed_files: Arc<Mutex<Vec<PathBuf>>>,
         notified: Arc<Mutex<Vec<String>>>,
     }
 
@@ -780,6 +812,7 @@ mod tests {
                 tools_delay: Duration::ZERO,
                 script,
                 removed_partials: Arc::default(),
+                removed_files: Arc::default(),
                 notified: Arc::default(),
             }
         }
@@ -814,6 +847,10 @@ mod tests {
 
         async fn remove_partial(&self, dir: PathBuf) {
             self.removed_partials.lock().unwrap().push(dir);
+        }
+
+        async fn remove_files(&self, paths: Vec<PathBuf>) {
+            self.removed_files.lock().unwrap().extend(paths);
         }
 
         fn notify_finished(&self, title: String, _language: youtfast_i18n::Locale) {
@@ -1497,6 +1534,88 @@ mod tests {
             DownloadEvent::Started {
                 id: "00000000002".into()
             }
+        );
+
+        drop(cmd_tx);
+        handle.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_download_that_finishes_as_it_is_stopped_is_kept_or_deleted() {
+        // yt-dlp moves the final file into place just as the stop arrives.
+        let runner = Arc::new(FakeRunner::new(
+            DownloadTools {
+                ytdlp: true,
+                ffmpeg: false,
+            },
+            Box::new(move |args, _on_line, mut cancel| {
+                Box::pin(async move {
+                    let _ = cancel.wait_for(|&c| c).await;
+                    Ok(DownloadOutput {
+                        path: args.home.join(format!("{}.m4a", args.id)),
+                        subtitles: vec![args.home.join(format!("{}.en.vtt", args.id))],
+                    })
+                })
+            }),
+        ));
+        let removed = runner.removed_files.clone();
+
+        let (cmd_tx, cmd_rx) = async_mpsc::unbounded_channel();
+        let (ev_tx, mut ev_rx) = async_mpsc::unbounded_channel();
+        let config = ManagerConfig {
+            dirs: test_dirs(),
+            gate: RequestGate::default(),
+            spacing: zero_spacing,
+            progress_interval: Duration::ZERO,
+        };
+        let handle = tokio::spawn(run_manager(cmd_rx, config, runner, move |ev| {
+            let _ = ev_tx.send(ev);
+        }));
+
+        // A late pause: the record keeps the finished file instead of Paused.
+        cmd_tx.send(ManagerCommand::Enqueue(job(1))).unwrap();
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Started {
+                id: "00000000001".into()
+            }
+        );
+        cmd_tx
+            .send(ManagerCommand::Control(DownloadControl::Pause(
+                "00000000001".into(),
+            )))
+            .unwrap();
+        assert!(matches!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Finished { id, .. } if id == "00000000001"
+        ));
+        assert!(removed.lock().unwrap().is_empty());
+
+        // A late cancel: the app forgot the record, so its files are deleted.
+        cmd_tx.send(ManagerCommand::Enqueue(job(2))).unwrap();
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Started {
+                id: "00000000002".into()
+            }
+        );
+        cmd_tx
+            .send(ManagerCommand::Control(DownloadControl::Cancel(
+                "00000000002".into(),
+            )))
+            .unwrap();
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Cancelled {
+                id: "00000000002".into()
+            }
+        );
+        assert_eq!(
+            *removed.lock().unwrap(),
+            [
+                PathBuf::from("/downloads/00000000002.m4a"),
+                PathBuf::from("/downloads/00000000002.en.vtt"),
+            ]
         );
 
         drop(cmd_tx);
