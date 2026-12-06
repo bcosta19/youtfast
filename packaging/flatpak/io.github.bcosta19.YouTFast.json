@@ -12,7 +12,8 @@
     "--socket=pulseaudio",
     "--share=network",
     "--talk-name=org.freedesktop.secrets",
-    "--own-name=org.mpris.MediaPlayer2.youtfast"
+    "--own-name=org.mpris.MediaPlayer2.youtfast",
+    "--filesystem=xdg-videos/YouTFast:create"
   ],
   "cleanup": [
     "*.a",
