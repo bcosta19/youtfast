@@ -1,11 +1,12 @@
 //! The choices kept between runs: video quality and volume. One JSON file,
 //! written atomically off the interface thread.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use youtfast_appearance::theme::{CustomTheme, Palette};
+use youtfast_core::download::{DownloadQuality, DownloadSpeedLimit};
 use youtfast_core::model::{Quality, SponsorCategories};
 
 fn on() -> bool {
@@ -672,8 +673,64 @@ fn recommendation_text_keeps_multibyte_characters_up_to_the_editor_limit() {
     assert_eq!(sanitized.muted, text);
 }
 
+/// Device-local options for saving media.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DownloadSettings {
+    pub enabled: bool,
+    pub notice_accepted: bool,
+    pub folder: Option<PathBuf>,
+    pub quality: DownloadQuality,
+    pub parallel: u8,
+    pub notify: bool,
+    /// Save subtitles alongside (without ffmpeg) or embedded in (with ffmpeg) the video.
+    pub save_subtitles: bool,
+    /// Total download bandwidth limit across simultaneous jobs.
+    pub speed_limit: DownloadSpeedLimit,
+}
+
+impl Default for DownloadSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            notice_accepted: false,
+            folder: None,
+            quality: DownloadQuality::default(),
+            parallel: 1,
+            notify: true,
+            save_subtitles: false,
+            speed_limit: DownloadSpeedLimit::Off,
+        }
+    }
+}
+
+impl DownloadSettings {
+    /// Resolves the configured folder, or the user's platform Videos folder.
+    pub fn folder(&self) -> PathBuf {
+        if let Some(folder) = &self.folder {
+            return folder.clone();
+        }
+        let videos = directories::UserDirs::new().map_or_else(
+            || PathBuf::from("Videos"),
+            |dirs| {
+                dirs.video_dir()
+                    .map_or_else(|| dirs.home_dir().join("Videos"), Path::to_owned)
+            },
+        );
+        videos.join("YouTFast")
+    }
+
+    fn sanitize(&mut self) {
+        self.enabled &= self.notice_accepted;
+        self.parallel = self.parallel.clamp(1, 3);
+        self.quality = self.quality.supported();
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
+    #[serde(default)]
+    pub downloads: DownloadSettings,
     #[serde(default)]
     pub recommendations: Recommendations,
     #[serde(default)]
@@ -953,6 +1010,7 @@ pub fn clamp_alerts_every(minutes: u32) -> u32 {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            downloads: DownloadSettings::default(),
             device_sync: DeviceSync::default(),
             recommendations: Recommendations::default(),
             language: youtfast_i18n::Locale::default(),
@@ -996,7 +1054,9 @@ impl Settings {
     /// Reads the settings. A missing file is the defaults; an unreadable
     /// one is moved aside rather than overwritten by the next save.
     pub fn load(path: &Path) -> std::io::Result<Self> {
-        crate::paths::load_json(path, "settings")
+        let mut settings: Self = crate::paths::load_json(path, "settings")?;
+        settings.downloads.sanitize();
+        Ok(settings)
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -1058,6 +1118,20 @@ impl Settings {
             ThemeChoice::Light => Palette::for_style(style, false),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn download_settings_are_opt_in_and_keep_defaults_for_older_files() {
+    let old: Settings = serde_json::from_str(r#"{"volume":42}"#).unwrap();
+    assert_eq!(old.volume, 42.0);
+    assert_eq!(old.downloads, DownloadSettings::default());
+    let mut partial: Settings =
+        serde_json::from_str(r#"{"downloads":{"enabled":true,"parallel":200}}"#).unwrap();
+    partial.downloads.sanitize();
+    assert!(!partial.downloads.enabled);
+    assert_eq!(partial.downloads.parallel, 3);
+    assert!(partial.downloads.notify);
 }
 
 #[cfg(test)]
@@ -1687,5 +1761,24 @@ mod tests {
         };
         let json = serde_json::to_string(&settings).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
+    }
+
+    #[test]
+    fn download_settings_phase2_fields_default_and_round_trip() {
+        let old: DownloadSettings = serde_json::from_str(
+            r#"{"enabled":true,"notice_accepted":true,"parallel":2,"notify":true}"#,
+        )
+        .unwrap();
+        assert!(!old.save_subtitles);
+        assert_eq!(old.speed_limit, DownloadSpeedLimit::Off);
+
+        let unknown: DownloadSpeedLimit = serde_json::from_str("\"99\"").unwrap();
+        assert_eq!(unknown, DownloadSpeedLimit::Off);
+
+        for choice in DownloadSpeedLimit::CHOICES {
+            let json = serde_json::to_string(&choice).unwrap();
+            let decoded: DownloadSpeedLimit = serde_json::from_str(&json).unwrap();
+            assert_eq!(decoded, choice);
+        }
     }
 }
