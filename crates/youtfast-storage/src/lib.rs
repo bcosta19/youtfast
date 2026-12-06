@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod backup;
+pub mod downloads;
 pub mod library;
 pub mod paths;
 pub mod settings;

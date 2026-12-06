@@ -48,6 +48,21 @@ impl Dirs {
         self.config.join("settings.json")
     }
 
+    /// Where the restartable downloads queue is stored.
+    pub fn downloads(&self) -> PathBuf {
+        self.data.join("downloads.json")
+    }
+
+    /// yt-dlp's restartable working directory. `id` must be a validated video ID.
+    pub fn downloads_partial(&self, id: &str) -> PathBuf {
+        self.cache.join("downloads").join("partial").join(id)
+    }
+
+    /// Device-local pictures that remain available without a connection.
+    pub fn download_thumbnails(&self) -> PathBuf {
+        self.data.join("downloads").join("thumbnails")
+    }
+
     /// Resolves the selected parent without following the final entry for writes,
     /// and rejects any export that would replace a managed save file.
     pub fn export_path(&self, selected: &Path) -> Result<PathBuf, &'static str> {
@@ -66,7 +81,7 @@ impl Dirs {
 
         let target = canonical_entry(selected)?;
         let existing = target.canonicalize().ok();
-        for managed in [self.library(), self.settings()] {
+        for managed in [self.library(), self.settings(), self.downloads()] {
             let managed = canonical_entry(&managed)?;
             if target == managed
                 || (cfg!(any(target_os = "macos", windows))
@@ -260,6 +275,7 @@ mod tests {
 
         assert!(dirs.export_path(&dirs.library()).is_err());
         assert!(dirs.export_path(&dirs.settings()).is_err());
+        assert!(dirs.export_path(&dirs.downloads()).is_err());
         assert!(
             dirs.export_path(&dirs.data.join("../config/settings.json"))
                 .is_err()
