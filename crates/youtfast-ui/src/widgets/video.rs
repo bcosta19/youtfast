@@ -436,6 +436,58 @@ pub(crate) fn video_accessible_label(state: &State, video: &Video, locale: Local
     }
 }
 
+/// Paints the selection checkbox and selected highlight overlay on a video card/row.
+/// Performs only an O(1) `HashSet` lookup (zero allocations).
+pub(crate) fn paint_selection_overlay(
+    ui: &mut Ui,
+    response: &Response,
+    state: &State,
+    video: &Video,
+) {
+    let checked = state.selection.contains(&video.id);
+    let spec = style_spec(ui);
+    if checked {
+        let radius = CornerRadius::same(spec.card_radius);
+        ui.painter().rect_filled(
+            response.rect,
+            radius,
+            state.palette.accent.gamma_multiply(0.08),
+        );
+        ui.painter().rect_stroke(
+            response.rect,
+            radius,
+            Stroke::new(2.0, state.palette.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let cb_rect = Rect::from_min_size(
+        response.rect.left_top() + vec2(12.0, 12.0),
+        vec2(22.0, 22.0),
+    );
+    let cb_radius = CornerRadius::same(5);
+    if checked {
+        ui.painter()
+            .rect_filled(cb_rect, cb_radius, state.palette.accent);
+        Icon::Check.image(state.palette.on_accent, 14.0).paint_at(
+            ui,
+            Rect::from_center_size(cb_rect.center(), vec2(14.0, 14.0)),
+        );
+    } else {
+        let hover = hover_fade(ui, response);
+        ui.painter().rect_filled(
+            cb_rect,
+            cb_radius,
+            Color32::from_black_alpha((165.0 + 45.0 * hover) as u8),
+        );
+        ui.painter().rect_stroke(
+            cb_rect,
+            cb_radius,
+            Stroke::new(1.5, Color32::from_white_alpha((200.0 + 55.0 * hover) as u8)),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 /// Shared card/row actions. Child hit targets never also open the video.
 pub fn video_interactions(
     ui: &mut Ui,
@@ -444,12 +496,55 @@ pub fn video_interactions(
     video: &Video,
     actions: &mut Vec<Action>,
 ) {
+    video_interactions_at(ui, response, state, video, None, actions);
+}
+
+/// Shared card/row actions with optional listing row `index` for multi-select.
+pub fn video_interactions_at(
+    ui: &mut Ui,
+    response: &Response,
+    state: &State,
+    video: &Video,
+    index: Option<usize>,
+    actions: &mut Vec<Action>,
+) {
     let locale = state.settings.language;
 
-    let mut handled = false;
     if !ui.is_rect_visible(response.rect) {
         return;
     }
+    let selecting = state.is_selecting();
+    if selecting {
+        // Consume any stashed link rects so they never leak to the next card.
+        let _ = take_link_rects(response.id);
+        if let Some(index) = index {
+            let checked = state.selection.contains(&video.id);
+            response.widget_info(|| {
+                let label = video_accessible_label(state, video, locale);
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::Checkbox,
+                    ui.is_enabled(),
+                    checked,
+                    label,
+                )
+            });
+            paint_selection_overlay(ui, response, state, video);
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+            if response.clicked() {
+                let range = ui.input(|i| i.modifiers.shift);
+                actions.push(Action::SelectVideo {
+                    id: video.id.clone(),
+                    index,
+                    range,
+                });
+            }
+        }
+        return;
+    }
+
+    let mut handled = false;
     response.widget_info(|| {
         let label = video_accessible_label(state, video, locale);
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)

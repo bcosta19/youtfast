@@ -4,14 +4,15 @@
 //! states in its place. Also the page frame the list pages share: the
 //! page padding and the bold page title.
 
-use egui::{Align, Layout, RichText, Ui};
+use egui::{Align, CornerRadius, Layout, RichText, Stroke, Ui, vec2};
 use youtfast_i18n::{format as trf, gettext as tr};
 
 use super::widgets;
 use youtfast_app::Action;
 use youtfast_app::State;
+use youtfast_appearance::icons::Icon;
 use youtfast_appearance::theme;
-use youtfast_core::model::{Listing, Video};
+use youtfast_core::model::{Listing, Video, View};
 
 /// A page's central panel with DESIGN.md's padding: 24 px at the sides,
 /// 16 px at the top.
@@ -46,6 +47,89 @@ pub fn title(ui: &mut Ui, state: &State, title: &str, count: Option<usize>) {
     ui.add_space(12.0);
 }
 
+/// Toggle chip that enters or leaves multi-select mode in a video listing header.
+pub fn select_toggle(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
+    let locale = state.settings.language;
+    if widgets::toggle_chip(
+        ui,
+        &state.palette,
+        tr(locale, "Select").as_ref(),
+        state.is_selecting(),
+    )
+    .clicked()
+    {
+        actions.push(Action::ToggleSelectionMode);
+    }
+}
+
+/// Top selection bar shown above a video listing while multi-select is active.
+/// Returns immediately with zero allocations when selection mode is inactive.
+pub fn selection_bar(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
+    if !state.is_selecting() {
+        return;
+    }
+    let locale = state.settings.language;
+    let palette = &state.palette;
+    let count = state.selection.len();
+    let count_str = count.to_string();
+    let selected_label = trf(locale, "{count} selected", &[("count", &count_str)]);
+
+    egui::Frame::new()
+        .fill(palette.panel)
+        .corner_radius(CornerRadius::same(theme::RADIUS + 2))
+        .stroke(Stroke::new(1.0, palette.accent.gamma_multiply(0.45)))
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                ui.label(
+                    RichText::new(selected_label)
+                        .font(theme::semibold(13.5))
+                        .color(palette.text),
+                );
+                ui.add_enabled_ui(count > 0, |ui| {
+                    if widgets::button(
+                        ui,
+                        palette,
+                        tr(locale, "Add to queue").as_ref(),
+                        widgets::ButtonStyle::Normal,
+                    )
+                    .clicked()
+                    {
+                        actions.push(Action::EnqueueSelected);
+                    }
+                    if widgets::button(
+                        ui,
+                        palette,
+                        tr(locale, "Watch later").as_ref(),
+                        widgets::ButtonStyle::Normal,
+                    )
+                    .clicked()
+                    {
+                        actions.push(Action::AddSelectedToWatchLater);
+                    }
+                    if widgets::button(
+                        ui,
+                        palette,
+                        tr(locale, "Clear").as_ref(),
+                        widgets::ButtonStyle::Normal,
+                    )
+                    .clicked()
+                    {
+                        actions.push(Action::ClearSelection);
+                    }
+                });
+                if widgets::icon_button(ui, Icon::Close, 16.0, tr(locale, "Cancel").as_ref())
+                    .clicked()
+                {
+                    actions.push(Action::ExitSelectionMode);
+                }
+            });
+        });
+    ui.add_space(10.0);
+}
+
 pub fn show(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
     let locale = state.settings.language;
 
@@ -57,12 +141,27 @@ pub fn show(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             return;
         }
         let listing = &state.results;
-        title(
-            ui,
-            state,
-            tr(locale, "Search results").as_ref(),
-            Some(listing.items().len()),
-        );
+        let has_videos = !listing.items().is_empty();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(tr(locale, "Search results").as_ref())
+                    .font(theme::bold(24.0))
+                    .color(state.palette.text),
+            );
+            ui.label(
+                RichText::new(youtfast_core::util::thousands(listing.items().len() as u64))
+                    .font(theme::regular(14.0))
+                    .color(state.palette.secondary),
+            );
+            if has_videos {
+                ui.add_space(8.0);
+                select_toggle(ui, state, actions);
+            }
+        });
+        ui.add_space(12.0);
+        if has_videos {
+            selection_bar(ui, state, actions);
+        }
         match listing {
             Listing::Idle => {}
             Listing::Loading => loading(ui, state, "results"),
@@ -136,7 +235,10 @@ fn rows<'a>(
                     if selected && state.cursor_moved {
                         response.clone().scroll_to_me(None);
                     }
-                    widgets::video_interactions(ui, &response, state, video, actions);
+                    let selectable = (state.view != View::Watch).then_some(index);
+                    widgets::video_interactions_at(
+                        ui, &response, state, video, selectable, actions,
+                    );
                 },
             );
             if more {
@@ -219,7 +321,7 @@ pub fn video_menu(
 ) {
     let locale = state.settings.language;
 
-    if response.middle_clicked() {
+    if !state.is_selecting() && response.middle_clicked() {
         actions.push(Action::OpenVideoTab(video.clone()));
     }
     response.context_menu(|ui| {
@@ -931,5 +1033,53 @@ mod tests {
         }
         assert!(seen, "the selected row never reached the viewport");
         assert!(footer, "the continuation footer never reached the viewport");
+    }
+
+    #[test]
+    fn selection_mode_toggles_cards_instead_of_opening_and_shows_top_bar() {
+        let mut videos = vec![
+            Video::from_id("sel00000001".into()),
+            Video::from_id("sel00000002".into()),
+        ];
+        videos[0].title = "First selectable video".into();
+        videos[1].title = "Second selectable video".into();
+        let mut state = State {
+            view: View::Results,
+            results: Listing::Ready(videos),
+            ..Default::default()
+        };
+
+        // Clicking Select in the header toggles selection mode.
+        assert_eq!(
+            click_label(&state, "Select", None, show),
+            [Action::ToggleSelectionMode]
+        );
+
+        // Enter selection mode and select the first row: top bar appears and clicking a card
+        // emits SelectVideo instead of Open.
+        state.selection.enter(View::Results);
+        let actions = click_label(&state, "First selectable video", Some("0 selected"), show);
+        assert_eq!(
+            actions,
+            [Action::SelectVideo {
+                id: "sel00000001".into(),
+                index: 0,
+                range: false,
+            }]
+        );
+
+        state.select_video("sel00000001", 0, false);
+        assert_eq!(
+            click_label(&state, "Add to queue", Some("1 selected"), show),
+            [Action::EnqueueSelected]
+        );
+        assert_eq!(
+            click_label(&state, "Watch later", Some("1 selected"), show),
+            [Action::AddSelectedToWatchLater]
+        );
+        assert_eq!(
+            click_label(&state, "Clear", Some("1 selected"), show),
+            [Action::ClearSelection]
+        );
     }
 }

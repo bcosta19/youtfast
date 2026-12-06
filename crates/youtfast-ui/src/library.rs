@@ -141,6 +141,9 @@ pub(super) fn library_video_toolbar(
     {
         actions.push(Action::Open((*first).clone()));
     }
+    if !visible.is_empty() {
+        results::select_toggle(ui, state, actions);
+    }
     let total_secs: f64 = visible.iter().filter_map(|v| v.duration).sum();
     let count_text = if !current_query.trim().is_empty() {
         Some(widgets::compact_count_label(
@@ -222,7 +225,14 @@ pub(super) fn video_card_grid(
                             if selected && state.cursor_moved {
                                 response.clone().scroll_to_me(None);
                             }
-                            widgets::video_interactions(ui, &response, state, video, actions);
+                            widgets::video_interactions_at(
+                                ui,
+                                &response,
+                                state,
+                                video,
+                                Some(index),
+                                actions,
+                            );
                         }
                     });
                     ui.add_space(gap);

@@ -69,6 +69,9 @@ pub fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             {
                 actions.push(Action::ClearHistory);
             }
+            if !cache.entries.is_empty() {
+                results::select_toggle(ui, state, actions);
+            }
             if in_progress > 0 {
                 toolbar_summary(
                     ui,
@@ -82,6 +85,9 @@ pub fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 );
             }
         });
+        if !cache.entries.is_empty() {
+            results::selection_bar(ui, state, actions);
+        }
         if account {
             match &state.account_history {
                 Listing::Loading => results::loading(ui, state, "history"),
@@ -312,7 +318,14 @@ fn history_row(
                         selected,
                         locale,
                     );
-                    widgets::video_interactions(ui, &response, state, video, actions);
+                    widgets::video_interactions_at(
+                        ui,
+                        &response,
+                        state,
+                        video,
+                        Some(index),
+                        actions,
+                    );
                 },
             );
             if row.device.is_some() {

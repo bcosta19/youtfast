@@ -130,6 +130,14 @@ pub(super) fn handle(
             }
             return;
         }
+        if state.is_selecting()
+            && let Some(first) = consume_once(input, egui::Modifiers::COMMAND, Key::A)
+        {
+            if first {
+                actions.push(Action::SelectAllVideos);
+            }
+            return;
+        }
         let chapter_modifier = if cfg!(target_os = "macos") {
             input.modifiers.alt
         } else {
@@ -233,11 +241,18 @@ pub(super) fn handle(
                     state.cursor_active = true;
                     state.cursor_moved = true;
                 }
-                if !focused
-                    && input.key_pressed(Key::Enter)
-                    && let Some(action) = open_at(state, state.cursor)
-                {
-                    actions.push(action);
+                if !focused && input.key_pressed(Key::Enter) {
+                    if state.is_selecting() {
+                        if let Some(Action::Open(video)) = open_at(state, state.cursor) {
+                            actions.push(Action::SelectVideo {
+                                id: video.id,
+                                index: state.cursor,
+                                range: input.modifiers.shift,
+                            });
+                        }
+                    } else if let Some(action) = open_at(state, state.cursor) {
+                        actions.push(action);
+                    }
                 }
             }
             if state.view == View::Channel && !focused {
@@ -270,7 +285,9 @@ pub(super) fn handle(
                 actions.push(Action::SwitchAccount(accounts[at].id));
             }
             if input.consume_key(egui::Modifiers::NONE, Key::Escape) {
-                actions.push(if state.pip_open {
+                actions.push(if state.is_selecting() {
+                    Action::ExitSelectionMode
+                } else if state.pip_open {
                     Action::ClosePip
                 } else if playing {
                     Action::CloseMiniPlayer
@@ -912,5 +929,45 @@ mod tests {
         // Pressing Ctrl/Cmd+K again closes the palette.
         assert!(run_key(&ctx, &mut state, Key::K, egui::Modifiers::COMMAND).is_empty());
         assert!(!state.palette_open);
+    }
+
+    #[test]
+    fn selection_mode_handles_ctrl_a_escape_and_disables_enter_open() {
+        let mut state = State {
+            view: View::Results,
+            results: Listing::Ready(vec![
+                youtfast_core::model::Video::from_id("aaa00000001".into()),
+                youtfast_core::model::Video::from_id("bbb00000002".into()),
+            ]),
+            pip_open: true,
+            ..State::default()
+        };
+        // Outside selection mode, Ctrl+A does nothing.
+        assert!(press(&mut state, Key::A, egui::Modifiers::COMMAND).is_empty());
+
+        // Inside selection mode, Ctrl/Cmd+A selects all loaded rows.
+        state.selection.enter(View::Results);
+        assert_eq!(
+            press(&mut state, Key::A, egui::Modifiers::COMMAND),
+            vec![Action::SelectAllVideos]
+        );
+
+        // Escape exits selection mode before closing PiP or navigating back.
+        assert_eq!(
+            press(&mut state, Key::Escape, egui::Modifiers::NONE),
+            vec![Action::ExitSelectionMode]
+        );
+
+        // Enter selects the cursor row rather than opening the video.
+        state.cursor = 1;
+        state.cursor_active = true;
+        assert_eq!(
+            press(&mut state, Key::Enter, egui::Modifiers::NONE),
+            vec![Action::SelectVideo {
+                id: "bbb00000002".into(),
+                index: 1,
+                range: false,
+            }]
+        );
     }
 }

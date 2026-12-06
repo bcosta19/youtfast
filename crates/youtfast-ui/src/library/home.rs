@@ -28,7 +28,7 @@ pub fn home(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             && !state.signed_in()
             && state.account != AccountState::SigningIn;
         if follows_nothing && state.feed_filter != FeedFilter::ForYou {
-            feed_chips(ui, state, actions);
+            feed_chips(ui, state, false, actions);
             results::centered(ui, |ui| {
                 ui.label(
                     RichText::new(tr(locale, "Your feed is empty").as_ref())
@@ -71,7 +71,7 @@ pub fn home(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
 
 /// Home's chips: All, Today while the feed has dates, Unwatched, and Live
 /// while it has a live stream.
-fn feed_chips(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
+fn feed_chips(ui: &mut Ui, state: &State, can_select: bool, actions: &mut Vec<Action>) {
     let locale = state.settings.language;
 
     let live = state.feed.items().iter().any(|video| video.live);
@@ -112,6 +112,9 @@ fn feed_chips(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
         {
             actions.push(Action::SetHideWatched(!state.settings.hide_watched));
         }
+        if can_select {
+            results::select_toggle(ui, state, actions);
+        }
     });
     ui.add_space(16.0);
 }
@@ -139,9 +142,12 @@ pub(super) fn feed_grid(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             tr(locale, "Nothing from your subscriptions yet").as_ref(),
         ),
         Listing::Ready(_) => {
-            feed_chips(ui, state, actions);
-            let today = youtfast_core::util::Today::at(youtfast_core::util::now());
             let videos = state.visible_feed();
+            feed_chips(ui, state, !videos.is_empty(), actions);
+            if !videos.is_empty() {
+                results::selection_bar(ui, state, actions);
+            }
+            let today = youtfast_core::util::Today::at(youtfast_core::util::now());
             let buckets: Vec<_> = videos
                 .iter()
                 .map(|video| today.bucket(video.published_at))
@@ -226,7 +232,9 @@ pub(super) fn feed_grid(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
 fn for_you(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
     let locale = state.settings.language;
 
-    feed_chips(ui, state, actions);
+    let can_select =
+        matches!(&state.for_you, Listing::Ready(_)) && !state.visible_feed().is_empty();
+    feed_chips(ui, state, can_select, actions);
     recommendation_controls(ui, state, actions);
     match &state.for_you {
         Listing::Idle => {}
@@ -258,6 +266,9 @@ fn for_you(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             );
             ui.add_space(12.0);
             let videos = state.visible_feed();
+            if !videos.is_empty() {
+                results::selection_bar(ui, state, actions);
+            }
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .show(ui, |ui| {
@@ -988,7 +999,7 @@ fn feed_card(
     if index == videos.len() - 1 && ui.is_rect_visible(response.rect) {
         actions.push(Action::PrefetchMore);
     }
-    widgets::video_interactions(ui, &response, state, video, actions);
+    widgets::video_interactions_at(ui, &response, state, video, Some(index), actions);
 }
 
 const SHORT_CARD_WIDTH: f32 = 156.0;
@@ -1334,7 +1345,7 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 600.0))),
                 ..Default::default()
             },
-            |ui| feed_chips(ui, &state, &mut Vec::new()),
+            |ui| feed_chips(ui, &state, false, &mut Vec::new()),
         );
         for shape in &output.shapes {
             if let egui::Shape::Text(text) = &shape.shape
@@ -1361,7 +1372,7 @@ mod tests {
                     ],
                     ..Default::default()
                 },
-                |ui| feed_chips(ui, &state, &mut actions),
+                |ui| feed_chips(ui, &state, false, &mut actions),
             );
             out.textures_delta.clear();
         }

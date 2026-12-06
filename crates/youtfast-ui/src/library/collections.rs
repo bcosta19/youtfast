@@ -32,6 +32,9 @@ pub fn watch_later(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 actions,
             );
         });
+        if !visible.is_empty() {
+            results::selection_bar(ui, state, actions);
+        }
         match state.source() {
             Source::Account => match &state.account_watch_later {
                 Listing::Idle => {}
@@ -96,6 +99,9 @@ pub fn liked(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             );
         });
         ui.add_space(12.0);
+        if !visible.is_empty() {
+            results::selection_bar(ui, state, actions);
+        }
         match &state.liked {
             Listing::Idle => {}
             Listing::Loading => results::loading(ui, state, "videos"),
@@ -452,16 +458,18 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    if !state.page_videos.items().is_empty()
-                        && widgets::button(
+                    if !state.page_videos.items().is_empty() {
+                        if widgets::button(
                             ui,
                             &state.palette,
                             tr(locale, "Play all").as_ref(),
                             widgets::ButtonStyle::Primary,
                         )
                         .clicked()
-                    {
-                        actions.push(Action::PlayPlaylist);
+                        {
+                            actions.push(Action::PlayPlaylist);
+                        }
+                        results::select_toggle(ui, state, actions);
                     }
                     if is_local {
                         if renaming {
@@ -575,6 +583,9 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             d.insert_temp(delete_confirm_id, deleting);
         });
         ui.add_space(16.0);
+        if !state.page_videos.items().is_empty() {
+            results::selection_bar(ui, state, actions);
+        }
         match &state.page_videos {
             Listing::Ready(videos) => {
                 egui::ScrollArea::vertical()
@@ -629,8 +640,13 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                                                 },
                                             )
                                             .inner;
-                                        widgets::video_interactions(
-                                            ui, &response, state, video, actions,
+                                        widgets::video_interactions_at(
+                                            ui,
+                                            &response,
+                                            state,
+                                            video,
+                                            Some(index),
+                                            actions,
                                         );
                                         ui.add_enabled_ui(index > 0, |ui| {
                                             if widgets::icon_button(
@@ -688,8 +704,13 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                                         state.is_cursor(index) || playing,
                                         locale,
                                     );
-                                    widgets::video_interactions(
-                                        ui, &response, state, video, actions,
+                                    widgets::video_interactions_at(
+                                        ui,
+                                        &response,
+                                        state,
+                                        video,
+                                        Some(index),
+                                        actions,
                                     );
                                 }
                             },

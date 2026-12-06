@@ -104,6 +104,7 @@ pub fn show(ui: &mut Ui, state: &State, channel: &Channel, actions: &mut Vec<Act
                 ui.add_space(16.0);
                 tab_bar(ui, state, actions);
                 ui.add_space(16.0);
+                let has_videos = !state.page_videos.items().is_empty();
                 if matches!(
                     state.channel_tab,
                     ChannelTab::Videos | ChannelTab::Shorts | ChannelTab::Live
@@ -121,13 +122,26 @@ pub fn show(ui: &mut Ui, state: &State, channel: &Channel, actions: &mut Vec<Act
                                 actions.push(Action::SetChannelOrder(order));
                             }
                         }
+                        if has_videos {
+                            results::select_toggle(ui, state, actions);
+                        }
+                    });
+                    ui.add_space(12.0);
+                } else if matches!(state.channel_tab, ChannelTab::Search(_)) && has_videos {
+                    ui.horizontal(|ui| {
+                        results::select_toggle(ui, state, actions);
                     });
                     ui.add_space(12.0);
                 }
                 match &state.channel_tab {
                     ChannelTab::About => about(ui, state, actions),
                     ChannelTab::Playlists => playlists(ui, state, actions),
-                    tab => videos(ui, state, tab, actions),
+                    tab => {
+                        if has_videos {
+                            results::selection_bar(ui, state, actions);
+                        }
+                        videos(ui, state, tab, actions);
+                    }
                 }
             });
     });
@@ -365,7 +379,14 @@ fn videos(ui: &mut Ui, state: &State, tab: &ChannelTab, actions: &mut Vec<Action
                         if index == videos.len() - 1 && ui.is_rect_visible(response.rect) {
                             actions.push(Action::PrefetchMore);
                         }
-                        widgets::video_interactions(ui, &response, state, video, actions);
+                        widgets::video_interactions_at(
+                            ui,
+                            &response,
+                            state,
+                            video,
+                            Some(index),
+                            actions,
+                        );
                     }
                 });
             });
