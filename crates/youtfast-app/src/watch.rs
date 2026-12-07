@@ -658,11 +658,10 @@ impl App {
         self.playback_tick = now;
         let events = player.poll();
         // yt-dlp's answer is there once a video has loaded.
-        let json = events
-            .iter()
-            .any(|event| matches!(event, mpv::Event::Loaded(_)))
-            .then(|| player.ytdl_json())
-            .flatten();
+        let json = events.iter().find_map(|event| match event {
+            mpv::Event::Loaded(load) => player.take_ytdl_json(*load),
+            _ => None,
+        });
         for event in events {
             match event {
                 mpv::Event::Started => {

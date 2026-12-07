@@ -127,7 +127,9 @@ A failed retry also ends in the playback error. Bot checks and rate limits
 never trigger the signed-in fallback. `account::ytdl_browser` supplies
 the browser/profile and Linux keyring selection; account cookies are not
 attached to normal extraction. Updating yt-dlp can fix extraction without an
-application release. `ytdlp::ytdl_loaded` reads the hook's extraction JSON.
+application release. On the matching `Loaded` event, the app takes the hook's
+extraction JSON and removes the libmpv property before `ytdlp::ytdl_loaded`
+parses the owned result. Warm players need not retain the raw extraction.
 YouTube refuses a stream with HTTP 403 until its `available_at`; the ytdl hook
 of libmpv 0.42+ waits for it, and `STREAM_OPTIONS` (mpv's `stream-lavf-o`) has
 ffmpeg retry the 403 for up to about 11 seconds on older libmpv

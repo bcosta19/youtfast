@@ -606,12 +606,12 @@ impl Mpv {
     }
 
     /// Opens pre-extracted direct stream URLs without invoking `ytdl_hook`.
-    /// Clears any stale `ytdl_hook` JSON so [`Mpv::ytdl_json`] will not report
+    /// Clears any stale `ytdl_hook` JSON so [`Mpv::take_ytdl_json`] will not report
     /// the previous video's metadata after this load finishes.
     pub fn load_direct(&mut self, spec: &DirectLoad<'_>) -> Result<(), Error> {
         self.current = None;
         self.signed_in = false;
-        let _ = self.command(&["del", "user-data/mpv/ytdl/json-subprocess-result"]);
+        self.clear_ytdl_result();
         let options = direct_load_options(spec);
         self.load_with(spec.primary_url, &options)?;
         self.status.direct_stream = true;
@@ -688,7 +688,7 @@ impl Mpv {
         self.replace(&["stop"])?;
         // Release ytdl_hook's cached extraction JSON (often several megabytes)
         // when no video is open. Missing properties on older mpv builds are harmless.
-        let _ = self.command(&["del", "user-data/mpv/ytdl/json-subprocess-result"]);
+        self.clear_ytdl_result();
         self.stop_pending = true;
         self.status.video_aspect = 0.0;
         // Nothing left for a signed-in retry to reload.
@@ -899,16 +899,23 @@ impl Mpv {
         self.cookies_from_browser = browser;
     }
 
-    /// yt-dlp's answer for the current video, as mpv's ytdl hook received
-    /// it: the video's metadata, with every format it offers. Available
-    /// from [`Event::Loaded`] until the video is replaced.
-    pub fn ytdl_json(&self) -> Option<String> {
+    fn clear_ytdl_result(&self) {
+        let _ = self.command(&["del", "user-data/mpv/ytdl/json-subprocess-result"]);
+    }
+
+    /// Take the hook's extraction result once, on its matching `Loaded` event.
+    pub fn take_ytdl_json(&self, load: LoadId) -> Option<String> {
+        if load != self.load_id {
+            return None;
+        }
         if let Some(stdout) = self.get_property("user-data/mpv/ytdl/json-subprocess-result/stdout")
         {
+            self.clear_ytdl_result();
             return Some(unquoted(stdout));
         }
         // Read as a whole, the result is JSON with yt-dlp's output inside.
         let result = self.get_property("user-data/mpv/ytdl/json-subprocess-result")?;
+        self.clear_ytdl_result();
         let result: serde_json::Value = serde_json::from_str(&result).ok()?;
         result.get("stdout")?.as_str().map(str::to_owned)
     }
@@ -1820,6 +1827,55 @@ mod tests {
         assert!(player.status().paused);
     }
 
+    /// Run alone in a fresh test process; sample before reading the property again.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "local libmpv extraction-result memory measurement"]
+    fn ytdl_retention_probe() {
+        let _turn = instance_turn();
+        let player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();
+        let stdout = "user-data/mpv/ytdl/json-subprocess-result/stdout";
+        let json = format!(
+            r#"{{"id":"fixture","description":"{}"}}"#,
+            "x".repeat(4 << 20)
+        );
+        let bytes = json.len();
+        player.set_property(stdout, &json).unwrap();
+        drop(json);
+        let taken = player.take_ytdl_json(player.load_id()).unwrap();
+        assert_eq!(taken.len(), bytes);
+        let start = std::time::Instant::now();
+        let parsed: serde_json::Value = serde_json::from_str(&taken).unwrap();
+        let parse_us = start.elapsed().as_micros();
+        assert_eq!(parsed["id"], "fixture");
+        drop((taken, parsed));
+        let mem = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap();
+        let retained_bytes = player.get_property(stdout).map_or(0, |s| s.len());
+        for field in ["Rss:", "Pss:"] {
+            println!("{}", mem.lines().find(|l| l.starts_with(field)).unwrap());
+        }
+        println!("stdout_bytes={bytes} retained_bytes={retained_bytes} parse_us={parse_us}");
+    }
+
+    #[test]
+    fn ytdl_result_is_consumed_once_and_only_for_its_load() {
+        let _turn = instance_turn();
+        let player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();
+        let load = player.load_id();
+        for json in [r#"{"id":"first"}"#, r#"{"id":"second"}"#] {
+            player
+                .set_property("user-data/mpv/ytdl/json-subprocess-result/stdout", json)
+                .unwrap();
+            assert!(
+                player
+                    .take_ytdl_json(LoadId(load.0.wrapping_sub(1)))
+                    .is_none()
+            );
+            assert_eq!(player.take_ytdl_json(load).as_deref(), Some(json));
+            assert!(player.take_ytdl_json(load).is_none());
+        }
+    }
+
     #[test]
     fn stop_clears_ytdl_user_data_and_marks_idle() {
         let _turn = instance_turn();
@@ -1831,7 +1887,11 @@ mod tests {
                 r#"{"id":"abc"}"#,
             )
             .unwrap();
-        assert_eq!(player.ytdl_json().as_deref(), Some(r#"{"id":"abc"}"#));
+        assert!(
+            player
+                .get_property("user-data/mpv/ytdl/json-subprocess-result")
+                .is_some()
+        );
 
         player.stop().unwrap();
         let mut reached_idle = false;
@@ -1843,7 +1903,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(reached_idle, "stop did not confirm Event::Idle");
-        assert!(player.ytdl_json().is_none());
+        assert!(
+            player
+                .get_property("user-data/mpv/ytdl/json-subprocess-result")
+                .is_none()
+        );
         assert!(player.status().idle);
     }
 
