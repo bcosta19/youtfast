@@ -117,11 +117,11 @@ miniaturas da comunidade enviam o ID de cada vídeo diretamente para
 Todas as respostas e miniaturas do DeArrow ficam apenas em um cache limitado em
 memória e nunca são salvas em disco.
 
-Configurações → Reprodução → Buffer de vídeo escolhe entre o cache padrão do
-demuxer do mpv (**Maior — 150 MiB / 50 MiB**, o padrão, que carrega vários
-minutos adiantados para conexões instáveis e avanços/recuos instantâneos) e
-**Menor — 50 MiB / 20 MiB** (para manter o uso de RAM em torno de ~200 MB e gastar
-menos dados ao pular vídeos cedo).
+Configurações → Reprodução → Buffer de vídeo escolhe entre dois limites de cache
+do demuxer: **Maior — até 60s (150 / 50 MiB)** (o padrão, que carrega até 60
+segundos à frente para conexões instáveis e avanços/recuos próximos imediatos) e
+**Menor — até 30s (50 / 20 MiB)** (para consumir menos RAM e dados ao pular vídeos
+cedo).
 O modo apenas áudio (`Shift+A` ou o botão de fones de ouvido nos controles do
 player) transmite e decodifica
 apenas a faixa de áudio (`ba/b` e `vid=no`) do vídeo atual, voltando ao vídeo

@@ -66,6 +66,20 @@ impl WarmSlot {
     }
 }
 
+pub(super) fn apply_playback_buffer(
+    player: &Mpv,
+    buffer: youtfast_storage::settings::PlaybackBuffer,
+) {
+    let (ahead, back) = buffer.limits();
+    if let Err(error) = player.set_buffer_limits(ahead, back) {
+        log::warn!("could not apply playback buffer limits: {error}");
+    }
+    let (cache_secs, hysteresis_secs) = buffer.cache_window();
+    if let Err(error) = player.set_cache_window(cache_secs, hysteresis_secs) {
+        log::warn!("could not apply playback cache window: {error}");
+    }
+}
+
 fn prepare_slot_for_warm(player: &Mpv, surface: Option<&VideoSurface>) {
     if let Some(surface) = surface {
         surface.set_viewport(None);
@@ -1182,10 +1196,7 @@ impl App {
         self.speed_channel_applied = !video.live && video.channel_id.is_some();
         let looping = self.state.playback_loop || self.state.loops_short(&video);
         if let Some(player) = &mut self.player {
-            let (ahead, back) = self.state.settings.playback_buffer.limits();
-            if let Err(error) = player.set_buffer_limits(ahead, back) {
-                log::warn!("mpv: {error}");
-            }
+            apply_playback_buffer(player, self.state.settings.playback_buffer);
             if let Err(error) = player.set_volume(self.state.settings.volume) {
                 log::warn!("mpv: {error}");
             }
@@ -1755,10 +1766,7 @@ fn new_warm_player(
         settings.volume,
         player::caption_languages(settings),
     )?;
-    let (ahead, back) = settings.playback_buffer.limits();
-    if let Err(error) = player.set_buffer_limits(ahead, back) {
-        log::warn!("mpv: {error}");
-    }
+    apply_playback_buffer(&player, settings.playback_buffer);
     player.set_cookies_from_browser(browser.map(str::to_owned));
     Ok(player)
 }

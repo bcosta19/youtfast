@@ -105,10 +105,10 @@ thumbnails send each video's ID directly to `dearrow-thumb.ajay.app` and fall
 back to YouTube's thumbnail when unavailable. All DeArrow responses and
 thumbnails stay in a bounded in-memory cache only and are never saved to disk.
 
-Settings → Playback → Video buffer chooses between mpv's standard demuxer cache
-(**Large — 150 MiB / 50 MiB**, the default, buffering several minutes ahead for
-unstable connections and instant seeking) and **Small — 50 MiB / 20 MiB** (to
-keep RAM usage around ~200 MB and use less data when skipping videos early).
+Settings → Playback → Video buffer chooses between two demuxer cache budgets:
+**Large — up to 60s (150 / 50 MiB)** (the default, buffering up to 60 seconds
+ahead for unstable connections and quick nearby seeks) and **Small — up to 30s
+(50 / 20 MiB)** (for lower RAM and data usage when skipping videos early).
 Audio-only mode (`Shift+A` or the headphones button in the player's controls)
 streams and decodes
 only the audio track (`ba/b` and `vid=no`) for the current video, resetting to

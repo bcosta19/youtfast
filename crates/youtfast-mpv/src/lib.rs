@@ -439,7 +439,7 @@ impl Mpv {
         let raw_options = raw_options(max_resolution, &captions);
         let volume = volume.clamp(0.0, 100.0);
         let initial_volume = volume_text(volume);
-        let options: [(&CStr, &str); 15] = [
+        let options: [(&CStr, &str); 17] = [
             (c"vo", "libmpv"),
             (c"hwdec", "auto-safe"),
             (c"ytdl", "yes"),
@@ -454,10 +454,13 @@ impl Mpv {
             (c"terminal", "no"),
             // The name PipeWire and PulseAudio show in their mixers.
             (c"audio-client-name", "YouTFast"),
-            // mpv's default demuxer cache: 150 MiB ahead and 50 MiB behind;
+            // Default demuxer cache: up to 60s ahead (refilling below 30s),
+            // capped at 150 MiB ahead and 50 MiB behind;
             // Settings::playback_buffer can switch this to the compact cap.
             (c"demuxer-max-bytes", "150MiB"),
             (c"demuxer-max-back-bytes", "50MiB"),
+            (c"cache-secs", "60"),
+            (c"demuxer-hysteresis-secs", "30"),
             (c"volume", &initial_volume),
         ];
         for (name, value) in options {
@@ -804,6 +807,20 @@ impl Mpv {
     pub fn set_buffer_limits(&self, ahead: &str, back: &str) -> Result<(), Error> {
         self.set_property("demuxer-max-bytes", ahead)?;
         self.set_property("demuxer-max-back-bytes", back)
+    }
+
+    /// Bounds how many seconds ahead mpv prefetches (`cache-secs`) and the
+    /// remaining-buffer floor before prefetching resumes
+    /// (`demuxer-hysteresis-secs`).
+    pub fn set_cache_window(&self, cache_secs: u32, hysteresis_secs: u32) -> Result<(), Error> {
+        let cache = cache_secs.to_string();
+        let hysteresis = hysteresis_secs.to_string();
+        self.set_property("cache-secs", &cache)?;
+        if let Err(error) = self.set_property("demuxer-hysteresis-secs", &hysteresis) {
+            // Older libmpv releases may lack hysteresis; cache-secs still holds.
+            log::debug!("mpv rejected demuxer-hysteresis-secs: {error}");
+        }
+        Ok(())
     }
 
     /// Bounds the streams of the next video loaded to `resolution` (720 for
@@ -1645,7 +1662,12 @@ mod tests {
                 .and_then(|v| v.parse::<u64>().ok()),
             Some(50 * 1024 * 1024),
         );
+        assert_eq!(player.get_double(c"cache-secs"), Some(60.0));
+        if let Some(hysteresis) = player.get_double(c"demuxer-hysteresis-secs") {
+            assert_eq!(hysteresis, 30.0);
+        }
         player.set_buffer_limits("50MiB", "20MiB").unwrap();
+        player.set_cache_window(30, 15).unwrap();
         assert_eq!(
             player
                 .get_property("demuxer-max-bytes")
@@ -1658,6 +1680,10 @@ mod tests {
                 .and_then(|v| v.parse::<u64>().ok()),
             Some(20 * 1024 * 1024),
         );
+        assert_eq!(player.get_double(c"cache-secs"), Some(30.0));
+        if let Some(hysteresis) = player.get_double(c"demuxer-hysteresis-secs") {
+            assert_eq!(hysteresis, 15.0);
+        }
     }
 
     use std::io::{Read, Write};

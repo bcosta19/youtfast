@@ -1922,10 +1922,7 @@ impl App {
             player::caption_languages(&state.settings),
         ) {
             Ok(player) => {
-                let (ahead, back) = state.settings.playback_buffer.limits();
-                if let Err(error) = player.set_buffer_limits(ahead, back) {
-                    log::warn!("could not apply playback buffer limits: {error}");
-                }
+                watch::apply_playback_buffer(&player, state.settings.playback_buffer);
                 let surface = gl_proc_address.clone().map(|get_proc_address| {
                     VideoSurface::new(
                         player.handle(),
@@ -2407,10 +2404,7 @@ impl App {
             Action::SetPlaybackBuffer(buffer) => {
                 self.state.settings.playback_buffer = buffer;
                 if let Some(player) = &self.player {
-                    let (ahead, back) = buffer.limits();
-                    if let Err(error) = player.set_buffer_limits(ahead, back) {
-                        log::warn!("could not set playback buffer limits: {error}");
-                    }
+                    watch::apply_playback_buffer(player, buffer);
                 }
                 self.save_settings();
             }

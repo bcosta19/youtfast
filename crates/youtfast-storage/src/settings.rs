@@ -78,10 +78,10 @@ pub enum HistorySync {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaybackBuffer {
-    /// mpv's default: 150 MiB ahead and 50 MiB behind.
+    /// Up to 60s ahead (refilling below 30s), capped at 150 MiB ahead and 50 MiB behind.
     #[default]
     Standard,
-    /// Reduced cache: 50 MiB ahead and 20 MiB behind.
+    /// Up to 30s ahead (refilling below 15s), capped at 50 MiB ahead and 20 MiB behind.
     Compact,
 }
 
@@ -91,6 +91,18 @@ impl PlaybackBuffer {
         match self {
             Self::Standard => ("150MiB", "50MiB"),
             Self::Compact => ("50MiB", "20MiB"),
+        }
+    }
+
+    /// `(cache-secs, demuxer-hysteresis-secs)` for mpv.
+    ///
+    /// Bounds forward prefetch by time alongside [`Self::limits`] so ordinary
+    /// bitrates do not immediately fill the byte cap, while hysteresis keeps
+    /// refilling in bursts above a safe remaining-buffer floor.
+    pub fn cache_window(self) -> (u32, u32) {
+        match self {
+            Self::Standard => (60, 30),
+            Self::Compact => (30, 15),
         }
     }
 }
@@ -747,8 +759,8 @@ pub struct Settings {
     /// Applies only while signed in; older files keep separate histories.
     #[serde(default)]
     pub history_sync: HistorySync,
-    /// How much video mpv keeps buffered in memory; older files use mpv's
-    /// default (150 MiB ahead, 50 MiB behind).
+    /// How much video mpv keeps buffered in memory; defaults to Standard
+    /// (up to 60s ahead, capped at 150 MiB ahead and 50 MiB behind).
     #[serde(default)]
     pub playback_buffer: PlaybackBuffer,
     /// The most a video may stream at.
@@ -1190,6 +1202,10 @@ mod tests {
             let json = serde_json::to_string(&settings).unwrap();
             assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
         }
+        assert_eq!(PlaybackBuffer::Standard.limits(), ("150MiB", "50MiB"));
+        assert_eq!(PlaybackBuffer::Standard.cache_window(), (60, 30));
+        assert_eq!(PlaybackBuffer::Compact.limits(), ("50MiB", "20MiB"));
+        assert_eq!(PlaybackBuffer::Compact.cache_window(), (30, 15));
         for playback_buffer in [PlaybackBuffer::Standard, PlaybackBuffer::Compact] {
             let settings = Settings {
                 playback_buffer,

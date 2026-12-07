@@ -118,11 +118,11 @@ direttamente a `dearrow-thumb.ajay.app` e tornano alla miniatura di YouTube se
 non disponibili. Tutte le risposte e le miniature DeArrow restano solo in una
 cache limitata in memoria e non vengono mai salvate su disco.
 
-Impostazioni → Riproduzione → Buffer video sceglie tra la cache standard del demuxer
-di mpv (**Grande — 150 MiB / 50 MiB**, il valore predefinito, che bufferizza diversi
-minuti in anticipo per le connessioni instabili e le ricerche istantanee) e
-**Piccolo — 50 MiB / 20 MiB** (per mantenere l'uso della RAM intorno a ~200 MB e
-consumare meno dati quando salti presto i video).
+Impostazioni → Riproduzione → Buffer video sceglie tra due limiti della cache del
+demuxer: **Grande — fino a 60 s (150 / 50 MiB)** (il valore predefinito, che
+precarica fino a 60 secondi in anticipo per le connessioni instabili e le ricerche
+vicine rapide) e **Piccolo — fino a 30 s (50 / 20 MiB)** (per ridurre l'uso di RAM
+e dati quando salti presto i video).
 La modalità Solo audio (`Shift+A` o il pulsante delle cuffie nei controlli del player)
 scarica e decodifica
 solo la traccia audio (`ba/b` e `vid=no`) del video corrente e torna al video

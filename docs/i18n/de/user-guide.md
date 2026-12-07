@@ -123,11 +123,11 @@ keines verfügbar ist. Alle DeArrow-Antworten und -Vorschaubilder bleiben
 ausschließlich in einem begrenzten Arbeitsspeicher-Cache und werden nie auf der
 Festplatte gespeichert.
 
-Einstellungen → Wiedergabe → Videopuffer wählt zwischen dem Standard-Demuxer-Cache
-von mpv (**Groß — 150 MiB / 50 MiB**, die Voreinstellung, die für instabile
-Verbindungen und sofortiges Spulen mehrere Minuten im Voraus puffert) und
-**Klein — 50 MiB / 20 MiB** (um den RAM-Verbrauch bei etwa ~200 MB zu halten und
-weniger Daten zu verbrauchen, wenn Videos früh übersprungen werden).
+Einstellungen → Wiedergabe → Videopuffer wählt zwischen zwei Demuxer-Cache-Budgets:
+**Groß — bis zu 60 s (150 / 50 MiB)** (die Voreinstellung, die bis zu 60 Sekunden
+im Voraus puffert, für instabile Verbindungen und schnelles Spulen in der Nähe) und
+**Klein — bis zu 30 s (50 / 20 MiB)** (für geringeren RAM- und Datenverbrauch,
+wenn Videos früh übersprungen werden).
 Der Nur-Audio-Modus (`Shift+A` oder die Kopfhörer-Schaltfläche in der
 Player-Steuerung) streamt und dekodiert
 nur die Tonspur (`ba/b` und `vid=no`) des aktuellen Videos und kehrt beim Öffnen

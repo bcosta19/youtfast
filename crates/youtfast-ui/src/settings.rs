@@ -715,14 +715,8 @@ mod tests {
             let mut state = State::default();
             state.settings.language = locale;
             for (buffer, label) in [
-                (
-                    PlaybackBuffer::Standard,
-                    "Large — 150 MiB / 50 MiB (mpv default)",
-                ),
-                (
-                    PlaybackBuffer::Compact,
-                    "Small — 50 MiB / 20 MiB (less RAM)",
-                ),
+                (PlaybackBuffer::Standard, "Large — up to 60s (150 / 50 MiB)"),
+                (PlaybackBuffer::Compact, "Small — up to 30s (50 / 20 MiB)"),
             ] {
                 state.settings.playback_buffer = buffer;
                 assert_clear(&ctx, &tr(locale, label), |ui| {

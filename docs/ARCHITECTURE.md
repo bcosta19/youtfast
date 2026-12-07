@@ -153,7 +153,7 @@ stateDiagram-v2
 | Player/render invariant | Implementation |
 |---|---|
 | Quality | `mpv::FORMAT` follows the selected quality; Auto is bounded to 1080p |
-| Buffer budget | Standard: 150 MiB ahead / 50 MiB behind; Compact: 50 / 20 MiB, selected by `Settings::playback_buffer` |
+| Buffer budget | Standard: up to 60s ahead (`demuxer-hysteresis-secs=30`), capped at 150 MiB ahead / 50 MiB behind; Compact: up to 30s ahead (`demuxer-hysteresis-secs=15`), capped at 50 / 20 MiB, selected by `Settings::playback_buffer` |
 | Memory reclamation | On Linux/glibc, `memory::configure_allocator` bounds per-thread arenas and `M_MMAP_THRESHOLD` (128 KiB), `Mpv` clears `ytdl_hook` JSON on `stop`, emits `Event::Idle` and calls `malloc_trim(0)` on file end / confirmed idle, and `VideoSurface::release_if_idle` deletes the offscreen FBO and runs a `MPV_RENDER_PARAM_SKIP_RENDERING` render pass on the GL thread after mpv confirms idle so `vo_libmpv` frees its internal video textures |
 | GL lifetime | Create lazily with the GL context current; fast local video loads wait for the first render callback before opening the file; free in `App::on_exit` before mpv; dropping a surface never frees GL objects without a context |
 | Scrolling | Keep the framebuffer at the full video's physical size; restore egui's scissor before blitting |

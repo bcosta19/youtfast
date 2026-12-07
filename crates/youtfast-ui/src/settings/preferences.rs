@@ -91,22 +91,16 @@ pub(super) fn playback(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             }
             ui.add_space(12.0);
             let buffer_choices = [
-                (
-                    PlaybackBuffer::Standard,
-                    "Large — 150 MiB / 50 MiB (mpv default)",
-                ),
-                (
-                    PlaybackBuffer::Compact,
-                    "Small — 50 MiB / 20 MiB (less RAM)",
-                ),
+                (PlaybackBuffer::Standard, "Large — up to 60s (150 / 50 MiB)"),
+                (PlaybackBuffer::Compact, "Small — up to 30s (50 / 20 MiB)"),
             ];
             let current_buffer = state.settings.playback_buffer;
             let buffer_description = match current_buffer {
                 PlaybackBuffer::Standard => {
-                    "Large (150 MiB ahead, 50 MiB back) buffers several minutes ahead for unstable connections and instant seeking, using more RAM (~300–650 MB) and bandwidth if you skip videos early. Small (50 MiB / 20 MiB) uses less RAM (~200 MB) and data, but holds only ~15–90s ahead."
+                    "Large buffers up to 60s ahead (capped at 150 MiB ahead, 50 MiB back) for smoother playback on unstable connections and quick nearby seeks. Small buffers up to 30s ahead (50 / 20 MiB) for lower RAM and data use."
                 }
                 PlaybackBuffer::Compact => {
-                    "Small (50 MiB ahead, 20 MiB back) keeps RAM usage low (~200 MB) and wastes less data when skipping videos, but holds only ~15–90s ahead and re-downloads when seeking far back. Large (150 MiB / 50 MiB) buffers several minutes ahead using more RAM (~300–650 MB)."
+                    "Small buffers up to 30s ahead (capped at 50 MiB ahead, 20 MiB back) to keep RAM and data usage low when skipping videos, re-downloading sooner on longer seeks. Large buffers up to 60s ahead (150 / 50 MiB)."
                 }
             };
             let buffer_width = combo_width(
@@ -1190,13 +1184,13 @@ mod tests {
         for (buffer, expected_selected, expected_tradeoff) in [
             (
                 PlaybackBuffer::Standard,
-                "Large — 150 MiB / 50 MiB (mpv default)",
-                "Large (150 MiB ahead, 50 MiB back) buffers several minutes ahead for unstable connections and instant seeking, using more RAM (~300–650 MB) and bandwidth if you skip videos early. Small (50 MiB / 20 MiB) uses less RAM (~200 MB) and data, but holds only ~15–90s ahead.",
+                "Large — up to 60s (150 / 50 MiB)",
+                "Large buffers up to 60s ahead (capped at 150 MiB ahead, 50 MiB back) for smoother playback on unstable connections and quick nearby seeks. Small buffers up to 30s ahead (50 / 20 MiB) for lower RAM and data use.",
             ),
             (
                 PlaybackBuffer::Compact,
-                "Small — 50 MiB / 20 MiB (less RAM)",
-                "Small (50 MiB ahead, 20 MiB back) keeps RAM usage low (~200 MB) and wastes less data when skipping videos, but holds only ~15–90s ahead and re-downloads when seeking far back. Large (150 MiB / 50 MiB) buffers several minutes ahead using more RAM (~300–650 MB).",
+                "Small — up to 30s (50 / 20 MiB)",
+                "Small buffers up to 30s ahead (capped at 50 MiB ahead, 20 MiB back) to keep RAM and data usage low when skipping videos, re-downloading sooner on longer seeks. Large buffers up to 60s ahead (150 / 50 MiB).",
             ),
         ] {
             let ctx = egui::Context::default();

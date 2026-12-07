@@ -124,12 +124,11 @@ communauté envoient l'ID de chaque vidéo directement à
 n'est disponible. Toutes les réponses et miniatures DeArrow restent uniquement
 dans un cache borné en mémoire et ne sont jamais enregistrées sur le disque.
 
-Paramètres → Lecture → Tampon vidéo permet de choisir entre le cache de
-démultiplexage standard de mpv (**Grand — 150 Mio / 50 Mio**, par défaut, qui
-met plusieurs minutes en mémoire tampon pour les connexions instables et la
-navigation instantanée) et **Petit — 50 Mio / 20 Mio** (pour maintenir
-l'utilisation de la RAM autour de ~200 Mo et consommer moins de données en
-changeant vite de vidéo).
+Paramètres → Lecture → Tampon vidéo permet de choisir entre deux budgets de
+cache de démultiplexage : **Grand — jusqu'à 60 s (150 / 50 Mio)** (par défaut,
+qui met jusqu'à 60 secondes d'avance en tampon pour les connexions instables et
+les sauts proches rapides) et **Petit — jusqu'à 30 s (50 / 20 Mio)** (pour
+consommer moins de RAM et de données en changeant vite de vidéo).
 Le mode audio seul (`Shift+A` ou le bouton casque dans les commandes du lecteur)
 diffuse et décode
 uniquement la piste audio (`ba/b` et `vid=no`) de la vidéo actuelle, et revient
