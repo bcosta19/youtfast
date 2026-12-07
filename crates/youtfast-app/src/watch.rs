@@ -37,6 +37,9 @@ impl WarmSlot {
             surface.set_viewport(None);
             surface.forget();
         }
+        if let Err(error) = self.player.set_background(true) {
+            log::warn!("mpv: {error}");
+        }
         if let Err(error) = self.player.stop() {
             log::warn!("mpv: {error}");
         }
@@ -80,9 +83,12 @@ pub(super) fn apply_playback_buffer(
     }
 }
 
-fn prepare_slot_for_warm(player: &Mpv, surface: Option<&VideoSurface>) {
+fn prepare_slot_for_warm(player: &mut Mpv, surface: Option<&VideoSurface>) {
     if let Some(surface) = surface {
         surface.set_viewport(None);
+    }
+    if let Err(error) = player.set_background(true) {
+        log::warn!("mpv: {error}");
     }
     if let Err(error) = player.set_paused(true) {
         log::warn!("mpv: {error}");
@@ -1009,10 +1015,10 @@ impl App {
         if warm_hit {
             if can_demote
                 && let Some(playing) = outgoing_id
-                && let Some(outgoing_player) = self.player.take()
+                && let Some(mut outgoing_player) = self.player.take()
             {
                 let outgoing_surface = self.surface.take();
-                prepare_slot_for_warm(&outgoing_player, outgoing_surface.as_ref());
+                prepare_slot_for_warm(&mut outgoing_player, outgoing_surface.as_ref());
                 let outgoing = WarmSlot {
                     player: outgoing_player,
                     surface: outgoing_surface,
@@ -1050,10 +1056,10 @@ impl App {
             }
         } else if can_demote
             && let Some(playing) = outgoing_id
-            && let Some(outgoing_player) = self.player.take()
+            && let Some(mut outgoing_player) = self.player.take()
         {
             let outgoing_surface = self.surface.take();
-            prepare_slot_for_warm(&outgoing_player, outgoing_surface.as_ref());
+            prepare_slot_for_warm(&mut outgoing_player, outgoing_surface.as_ref());
             let outgoing = WarmSlot {
                 player: outgoing_player,
                 surface: outgoing_surface,
@@ -1139,10 +1145,13 @@ impl App {
                 log::warn!("mpv: {error}");
             }
         }
-        if let Some(player) = &mut self.player
-            && let Err(error) = player.set_pip_open(self.state.pip_open)
-        {
-            log::warn!("mpv: {error}");
+        if let Some(player) = &mut self.player {
+            if let Err(error) = player.set_background(false) {
+                log::warn!("mpv: {error}");
+            }
+            if let Err(error) = player.set_pip_open(self.state.pip_open) {
+                log::warn!("mpv: {error}");
+            }
         }
         self.captions_pending = false;
         // A video opened from a link knows only its id; the history may know

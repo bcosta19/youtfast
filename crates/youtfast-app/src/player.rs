@@ -869,32 +869,36 @@ impl App {
     /// Asks for suggestions once the search text has stayed the same a
     /// moment; an empty field or one already searched has none.
     pub(super) fn suggest_tick(&mut self, ctx: &egui::Context) {
-        let query = self.state.query.trim().to_owned();
+        let query = self.state.query.trim();
         if query.is_empty()
-            || youtfast_core::links::video_id_from_link(&query).is_some()
-            || youtfast_core::links::channel_from_link(&query).is_some()
+            || youtfast_core::links::video_id_from_link(query).is_some()
+            || youtfast_core::links::channel_from_link(query).is_some()
         {
             self.state.suggestions.clear();
             self.query_changed = None;
-            self.suggested = query;
+            if self.suggested != query {
+                self.suggested.clear();
+                self.suggested.push_str(query);
+            }
             return;
         }
         if query == self.suggested {
             return;
         }
         match &self.query_changed {
-            Some((text, at)) if *text == query => {
+            Some((text, at)) if text == query => {
                 let waited = at.elapsed();
                 if waited >= SUGGEST_AFTER {
+                    let owned = query.to_owned();
                     self.query_changed = None;
-                    self.suggested = query.clone();
-                    self.backend.send(Command::Suggest(query));
+                    self.suggested.clone_from(&owned);
+                    self.backend.send(Command::Suggest(owned));
                 } else {
                     ctx.request_repaint_after(SUGGEST_AFTER - waited);
                 }
             }
             _ => {
-                self.query_changed = Some((query, Instant::now()));
+                self.query_changed = Some((query.to_owned(), Instant::now()));
                 ctx.request_repaint_after(SUGGEST_AFTER);
             }
         }

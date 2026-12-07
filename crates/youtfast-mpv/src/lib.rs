@@ -400,6 +400,10 @@ pub struct Mpv {
     audio_only: bool,
     /// Mini-player / Picture-in-Picture is active (no main root window frames needed on idle).
     pip_open: bool,
+    /// Resting in the warm/idle pool: unobserve `time-pos` and
+    /// `demuxer-cache-time` so background prefetch does not wake ROOT, while
+    /// discrete events such as `Event::Idle` still arrive.
+    background: bool,
     /// `time-pos` and `demuxer-cache-time` are read on a timer instead of observed:
     /// without observing them per packet/change, mpv does not wake an entire frame
     /// just to nudge the seek/cache bars.
@@ -439,7 +443,7 @@ impl Mpv {
         let raw_options = raw_options(max_resolution, &captions);
         let volume = volume.clamp(0.0, 100.0);
         let initial_volume = volume_text(volume);
-        let options: [(&CStr, &str); 17] = [
+        let options: [(&CStr, &str); 18] = [
             (c"vo", "libmpv"),
             (c"hwdec", "auto-safe"),
             (c"ytdl", "yes"),
@@ -450,6 +454,8 @@ impl Mpv {
             (c"keep-open", "yes"),
             (c"idle", "yes"),
             (c"osc", "no"),
+            // YouTFast renders its own OSD; skip mpv's built-in seek bar.
+            (c"osd-on-seek", "no"),
             (c"input-default-bindings", "no"),
             (c"terminal", "no"),
             // The name PipeWire and PulseAudio show in their mixers.
@@ -570,6 +576,7 @@ impl Mpv {
             at_end: false,
             audio_only: false,
             pip_open: false,
+            background: false,
             position_polled: false,
             stop_pending: false,
             file_started: false,
@@ -757,14 +764,22 @@ impl Mpv {
         let vid = if audio_only { "no" } else { "auto" };
         self.set_property("ytdl-format", format)?;
         self.set_property("vid", vid)?;
-        self.set_position_polled(self.audio_only || self.pip_open)
+        self.set_position_polled(self.audio_only || self.pip_open || self.background)
     }
 
     /// Tells mpv whether Picture-in-Picture is open so `time-pos` and
     /// `demuxer-cache-time` are polled instead of waking every change.
     pub fn set_pip_open(&mut self, pip_open: bool) -> Result<(), Error> {
         self.pip_open = pip_open;
-        self.set_position_polled(self.audio_only || self.pip_open)
+        self.set_position_polled(self.audio_only || self.pip_open || self.background)
+    }
+
+    /// Marks this player as resting in the background warm/idle pool so
+    /// `time-pos` and `demuxer-cache-time` do not wake the root viewport.
+    /// Discrete events (such as `Event::Idle`) keep waking normally.
+    pub fn set_background(&mut self, background: bool) -> Result<(), Error> {
+        self.background = background;
+        self.set_position_polled(self.audio_only || self.pip_open || self.background)
     }
 
     /// Switches `time-pos` and `demuxer-cache-time` between being observed
@@ -1134,7 +1149,7 @@ impl Mpv {
                 _ => {}
             }
         }
-        if self.position_polled && self.playback_events.active {
+        if self.position_polled && !self.background && self.playback_events.active {
             // Also read while paused: a paused seek moves `time-pos`, and
             // nothing else reports it while the property is not observed.
             self.status.position = self.get_double(c"time-pos").unwrap_or(0.0);
@@ -1640,8 +1655,12 @@ mod tests {
         assert!(!player.audio_only());
         player.set_pip_open(true).unwrap();
         assert!(player.position_polled);
+        player.set_background(true).unwrap();
         player.set_pip_open(false).unwrap();
+        assert!(player.position_polled);
+        player.set_background(false).unwrap();
         assert!(!player.position_polled);
+        assert_eq!(player.get_property("osd-on-seek").as_deref(), Some("no"));
         assert_eq!(player.get_flag(c"idle-active"), Some(true));
         assert!(player.get_double(c"volume").is_some());
     }

@@ -533,13 +533,13 @@ fn about_video(
     let locale: Locale = state.settings.language;
     let palette = state.palette;
     // A video opened from a link has no title until mpv reads it.
+    let loading = tr(locale, "Loading…");
     let original_title = Some(watching.title.as_str())
         .filter(|title| !title.is_empty())
         .or_else(|| status.and_then(|status| status.title.as_deref()))
-        .unwrap_or(&tr(locale, "Loading…"))
-        .to_owned();
+        .unwrap_or(&loading);
     let dearrow_title = state.dearrow_title_by_id(&watching.id);
-    let display_title = dearrow_title.unwrap_or(original_title.as_str());
+    let display_title = dearrow_title.unwrap_or(original_title);
     let title_response = ui.label(
         RichText::new(display_title)
             .font(theme::bold(20.0))
@@ -547,12 +547,12 @@ fn about_video(
     );
     if let Some(dearrow) = dearrow_title
         && dearrow != original_title
-        && original_title != tr(locale, "Loading…").as_ref()
+        && original_title != loading.as_ref()
     {
         title_response.on_hover_text(trf(
             locale,
             "Original title: {title}",
-            &[("title", &original_title)],
+            &[("title", original_title)],
         ));
     }
     let members_only = state
