@@ -172,6 +172,11 @@ drawing when the watch page is absent: an undrawn render-API output stalls.
 Closing it pauses playback; desktop Play returns via `App::show_playing`.
 `Settings::scroll_miniplayer` also allows handoff when the inline player scrolls
 completely out of view; returning sets `State::watch_scroll_to_video`.
+When both destinations queue the same surface in one viewport pass, the
+fully clipped callback yields to the visible one before touching mpv or GL.
+Without a visible destination the callback consumes due frames with a timed
+mpv skip, without allocating or drawing a target. On return it redraws the
+retained frame even if paused and the framebuffer size has not changed.
 Pop-out picture-in-picture opens a deferred viewport (requesting always-on-top
 where supported). Wayland compositors can match its `youtfast-pip` app ID.
 Alongside the in-window mini player, `player::pip` uses `eframe`'s `glow` backend;

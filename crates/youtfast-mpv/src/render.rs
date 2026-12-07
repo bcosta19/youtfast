@@ -51,6 +51,8 @@ enum Phase {
     Loaded,
     /// The target holds a picture from the selected file.
     Shown,
+    /// mpv retains a frame from this load, but the target is out of date.
+    NeedsRedraw,
 }
 
 /// Whether the target holds a frame that may be shown for the selected video.
@@ -89,8 +91,14 @@ impl Frame {
     /// resize-only render before the new file loaded) must not make the
     /// target visible.
     fn rendered(&mut self, new_frame: bool) {
-        if self.phase == Phase::Loaded && new_frame {
+        if self.phase == Phase::NeedsRedraw || (self.phase == Phase::Loaded && new_frame) {
             self.phase = Phase::Shown;
+        }
+    }
+
+    fn skipped(&mut self, new_frame: bool) {
+        if self.visible() || (self.phase == Phase::Loaded && new_frame) {
+            self.phase = Phase::NeedsRedraw;
         }
     }
 
@@ -135,6 +143,9 @@ struct Inner {
     get_proc_address: GetProcAddress,
     display: NativeDisplay,
     repaint: Arc<RepaintTarget>,
+    // Paint callbacks execute after layout: even an inline callback queued
+    // before the mini knows whether a visible destination owns this pass.
+    visible_pass: Option<(egui::ViewportId, u64)>,
     render: Option<RenderContext>,
     target: Option<Target>,
     frame: Frame,
@@ -168,6 +179,7 @@ impl VideoSurface {
                 get_proc_address,
                 display,
                 repaint: Arc::new(RepaintTarget::new(repaint)),
+                visible_pass: None,
                 render: None,
                 target: None,
                 frame: Frame::default(),
@@ -194,16 +206,24 @@ impl VideoSurface {
     /// Queues the video into `rect` of the current egui frame.
     pub fn paint(&self, ui: &egui::Ui, rect: egui::Rect) {
         let inner = Arc::clone(&self.inner);
+        let pass = (ui.ctx().viewport_id(), ui.ctx().cumulative_pass_nr());
+        let clip = ui.clip_rect().intersect(ui.ctx().content_rect());
+        let visible = rect.intersect(clip).is_positive();
         {
-            let repaint = Arc::clone(&inner.lock().unwrap_or_else(PoisonError::into_inner).repaint);
-            repaint.set_viewport(Some(ui.ctx().viewport_id()));
+            let mut inner = inner.lock().unwrap_or_else(PoisonError::into_inner);
+            if visible {
+                inner.visible_pass = Some(pass);
+            }
+            inner.repaint.set_viewport(Some(pass.0));
         }
         let callback = egui_glow::CallbackFn::new(move |info, painter| {
             let mut inner = inner.lock().unwrap_or_else(PoisonError::into_inner);
-            inner.draw(&info, painter.gl());
+            inner.draw(&info, painter.gl(), pass, !visible);
         });
         ui.painter().add(egui::PaintCallback {
-            rect,
+            // A fully offscreen viewport can be culled by egui_glow. Queue
+            // the no-draw service callback inside the scroll pane instead.
+            rect: if visible { rect } else { clip },
             callback: Arc::new(callback),
         });
     }
@@ -286,7 +306,7 @@ impl VideoSurface {
                     let previous_draw = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
                     let previous_read = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
                     let _ = ffi::mpv_render_context_update(render.ptr);
-                    if let Err(error) = render.skip_render() {
+                    if let Err(error) = render.skip_render(false) {
                         log::debug!("mpv idle render pass: {error}");
                     }
                     restore(gl, previous_draw, previous_read);
@@ -316,7 +336,7 @@ impl VideoSurface {
     /// renderer can still draw it.
     pub fn waiting_for_frame(&self) -> bool {
         let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        !inner.frame.visible() && !inner.failed
+        matches!(inner.frame.phase, Phase::Waiting | Phase::Loaded) && !inner.failed
     }
 
     /// Frees the renderer and the framebuffer. Call with the GL context
@@ -356,10 +376,44 @@ impl Inner {
         }
     }
 
-    fn draw(&mut self, info: &egui::PaintCallbackInfo, gl: &glow::Context) {
+    fn draw(
+        &mut self,
+        info: &egui::PaintCallbackInfo,
+        gl: &glow::Context,
+        pass: (egui::ViewportId, u64),
+        clipped: bool,
+    ) {
+        if clipped && self.visible_pass == Some(pass) {
+            return;
+        }
         self.pending_renderer_release = false;
         self.ensure_renderer();
         if self.failed {
+            return;
+        }
+        if clipped {
+            let Some(render) = self.render.as_ref() else {
+                return;
+            };
+            // SAFETY: same GL paint callback as the visible render. A skip
+            // consumes mpv's next frame but retains it for a later redraw.
+            unsafe {
+                let frame_due =
+                    ffi::mpv_render_context_update(render.ptr) & ffi::MPV_RENDER_UPDATE_FRAME != 0;
+                if self.frame.allowed() && frame_due {
+                    let first = self.frame.phase == Phase::Loaded
+                        && render
+                            .next_frame_info()
+                            .is_none_or(|f| new_picture(f.flags));
+                    let draw = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
+                    let read = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
+                    match render.skip_render(true) {
+                        Ok(()) => self.frame.skipped(first),
+                        Err(error) => log::warn!("mpv could not skip a frame: {error}"),
+                    }
+                    restore(gl, draw, read);
+                }
+            }
             return;
         }
         // egui's viewport_in_pixels clamps to the screen. A scrolling video
@@ -407,7 +461,8 @@ impl Inner {
 
             let frame_due =
                 ffi::mpv_render_context_update(render.ptr) & ffi::MPV_RENDER_UPDATE_FRAME != 0;
-            if self.frame.allowed() && (frame_due || resized) {
+            let stale = self.frame.phase == Phase::NeedsRedraw;
+            if self.frame.allowed() && (frame_due || resized || stale) {
                 // SAFETY: called from the render callback.
                 let next = render.next_frame_info();
                 if frame_due && next.is_none() && !self.frame_info_missing {
@@ -707,16 +762,15 @@ impl RenderContext {
         }
     }
 
-    /// Runs a no-draw render pass (`MPV_RENDER_PARAM_SKIP_RENDERING`) so
-    /// `vo_libmpv` applies its post-stop reconfiguration and releases internal
-    /// video and scaler textures while idle.
+    /// Consume a frame without drawing. Preserve presentation timing during
+    /// playback; the idle cleanup pass has no frame to present.
     ///
     /// # Safety
     ///
     /// The GL context must be current.
-    unsafe fn skip_render(&self) -> Result<(), Error> {
+    unsafe fn skip_render(&self, timed: bool) -> Result<(), Error> {
         let mut skip: c_int = 1;
-        let mut block: c_int = 0;
+        let mut block = c_int::from(timed);
         let mut params = [
             ffi::mpv_render_param {
                 type_: ffi::MPV_RENDER_PARAM_SKIP_RENDERING,
@@ -734,7 +788,7 @@ impl RenderContext {
         // SAFETY: valid render context and terminated params; context current.
         let code = unsafe { ffi::mpv_render_context_render(self.ptr, params.as_mut_ptr()) };
         if code < 0 {
-            Err(Error::new(code, "flushing idle renderer"))
+            Err(Error::new(code, "skipping video render"))
         } else {
             Ok(())
         }
@@ -816,6 +870,31 @@ mod tests {
                 assert_eq!(info.clip_rect_in_pixels().top_px, (80.0 * scale) as i32);
             }
         }
+    }
+
+    #[test]
+    fn hidden_frames_require_redraw_even_when_paused_but_never_revive_an_old_load() {
+        let mut frame = Frame::default();
+        // Before the new file loads, nothing may be skipped into NeedsRedraw.
+        assert!(!frame.allowed());
+        frame.skipped(true);
+        assert!(!frame.allowed());
+        assert!(!frame.visible());
+
+        frame.allow();
+        frame.skipped(false);
+        frame.rendered(false);
+        assert!(!frame.visible());
+        frame.skipped(true);
+        assert!(!frame.visible());
+        frame.rendered(false);
+        assert!(frame.visible());
+        frame.skipped(false);
+        assert!(!frame.visible());
+        frame.forget();
+        frame.allow();
+        frame.rendered(false);
+        assert!(!frame.visible());
     }
 
     #[test]
