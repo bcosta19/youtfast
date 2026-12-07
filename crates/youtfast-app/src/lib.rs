@@ -3338,14 +3338,17 @@ impl eframe::App for App {
             self.surface.as_ref(),
             &mut actions,
         );
-        if self.state.watching.is_none()
-            && let Some(surface) = &self.surface
-        {
-            surface.release_if_idle(ui);
+        if let Some(surface) = &self.surface {
+            if self.state.audio_only || self.state.player_error.is_some() {
+                surface.discard_picture(ui);
+            } else if self.state.watching.is_none() {
+                surface.release_if_idle(ui);
+            }
         }
         for (kind, slot) in self.warm_pool.slots_mut() {
-            if matches!(kind, SlotKind::Idle) {
-                slot.release_if_idle(ui);
+            match kind {
+                SlotKind::Idle => slot.release_if_idle(ui),
+                SlotKind::Warm(_) => slot.release_target(ui),
             }
         }
         self.theme_transition.paint(ui.ctx());

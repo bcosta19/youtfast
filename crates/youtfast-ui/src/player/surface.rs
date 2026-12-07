@@ -176,7 +176,7 @@ pub(super) fn picture_content(
                 );
             }
         }
-    } else {
+    } else if content.player_error.is_none() {
         if let Some(surface) = surface {
             surface.paint(ui, rect);
         }

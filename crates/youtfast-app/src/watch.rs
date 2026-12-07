@@ -49,6 +49,14 @@ impl WarmSlot {
         }
     }
 
+    /// Releases only the offscreen RGBA8 target while the paused player waits
+    /// in the warm pool, keeping `RenderContext` ready for instant promotion.
+    pub(super) fn release_target(&self, ui: &egui::Ui) {
+        if let Some(surface) = &self.surface {
+            surface.release_target(ui);
+        }
+    }
+
     /// Destroys the OpenGL render context before dropping `Mpv` during `on_exit`.
     pub(super) fn destroy(mut self, gl: Option<&glow::Context>) {
         if let (Some(surface), Some(gl)) = (self.surface.take(), gl) {
@@ -688,7 +696,9 @@ impl App {
                         }
                         self.enable_loaded_captions();
                     }
-                    if let Some(surface) = &self.surface {
+                    if !self.state.audio_only
+                        && let Some(surface) = &self.surface
+                    {
                         surface.allow_frames();
                     }
                 }
@@ -1597,6 +1607,19 @@ impl App {
         if !self.state.playing_local {
             self.reload_playback(false);
         }
+        if !audio_only {
+            self.resume_loaded_picture();
+        }
+    }
+
+    // Local vid switches (and a refused network reload) have no new Loaded event.
+    fn resume_loaded_picture(&self) {
+        if self.state.player_error.is_none()
+            && self.player.as_ref().is_some_and(Mpv::has_loaded_file)
+            && let Some(surface) = &self.surface
+        {
+            surface.allow_frames();
+        }
     }
 
     /// Bounds the streams from now on, and reloads the video being watched
@@ -1633,6 +1656,9 @@ impl App {
         }
         if !self.state.playing_local {
             self.reload_playback(false);
+        }
+        if was_audio_only {
+            self.resume_loaded_picture();
         }
     }
 

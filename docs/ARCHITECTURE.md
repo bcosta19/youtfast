@@ -162,6 +162,11 @@ stateDiagram-v2
 | End of video | `keep-open` makes `eof-reached`, not an end-file event, the playback completion signal |
 | Next video | Queue first, then Up next, then related; playlists keep mixed video and Shorts order, while standalone Shorts loop with `loop-file` |
 
+In audio-only mode or with a playback error (including timeout), the root UI
+invalidates the picture and schedules deletion of the active RGBA8 target on
+the GL thread. Neither state implies mpv is idle. Returning to a loaded local
+video re-arms frames without waiting for another file-loaded event.
+
 The Linux/glibc RSS reclamation probe is ignored in the default test suite:
 its absolute memory thresholds depend on the host allocator and environment.
 Run it explicitly with
@@ -366,7 +371,7 @@ sequenceDiagram
 | Image lifetime | `images::remote` forgets undrawn images after one minute; downloads are bounded by `thumbs::DOWNLOADS`, retry with backoff, and cannot recreate forgotten retry entries |
 | Kept thumbnails | `thumbs::cached` answers without waiting for a download turn |
 | Watch details | `App::details_cache`: latest 50 videos, 30-minute lifetime |
-| Inactive video tabs | `VideoTabs<TabSnapshot>` keeps bounded watch-page state (up to 100 comments, replies, SponsorBlock segments, scroll offset, playback position/pause/audio-only/speed) and in-memory-only signed-out direct HTTPS stream URLs (`ytdlp::StreamUrls`, never persisted or logged). Alongside the active player, `App::warm_pool` (`youtfast_logic::warm_pool::WarmPool`) lazily holds up to 2 warm `(Mpv, VideoSurface)` slots (`K = 3` total), paused with a shrunk 24 / 8 MiB demuxer budget for instant switching; older tabs evict via LRU or after a 5-minute idle TTL to idle reclaimed slots (`stop()` + `release_if_idle`) and reload through cached stream URLs with one-shot `yt-dlp` fallback. Account and quality changes evict warm slots, and `App::on_exit` destroys every warm surface with the GL context current before dropping its `Mpv` |
+| Inactive video tabs | `VideoTabs<TabSnapshot>` keeps bounded watch-page state (up to 100 comments, replies, SponsorBlock segments, scroll offset, playback position/pause/audio-only/speed) and in-memory-only signed-out direct HTTPS stream URLs (`ytdlp::StreamUrls`, never persisted or logged). Alongside the active player, `App::warm_pool` (`youtfast_logic::warm_pool::WarmPool`) lazily holds up to 2 warm `(Mpv, VideoSurface)` slots (`K = 3` total), paused with a shrunk 24 / 8 MiB demuxer budget and their offscreen RGBA8 framebuffer deleted on the GL thread (`VideoSurface::release_target`, keeping `RenderContext` alive so promotion redraws immediately even while paused); older tabs evict via LRU or after a 5-minute idle TTL to idle reclaimed slots (`stop()` + `release_if_idle`) and reload through cached stream URLs with one-shot `yt-dlp` fallback. Account and quality changes evict warm slots, and `App::on_exit` destroys every warm surface with the GL context current before dropping its `Mpv` |
 | Channel metadata | `State::channel_info`: handles, counts, bio snippets and verified flags enriched in memory from InnerTube channel/search/header responses; cleared on account changes |
 
 Local address identification waits for a 500 ms pause in sync configuration

@@ -102,6 +102,13 @@ impl Frame {
         }
     }
 
+    /// The offscreen target was deleted while mpv keeps its frame (warm slot).
+    fn target_released(&mut self) {
+        if self.phase == Phase::Shown {
+            self.phase = Phase::NeedsRedraw;
+        }
+    }
+
     fn visible(&self) -> bool {
         self.phase == Phase::Shown
     }
@@ -274,6 +281,57 @@ impl VideoSurface {
         repaint.request_root();
     }
 
+    /// Deletes only the offscreen RGBA8 framebuffer on the GL thread while a
+    /// paused player rests in the warm pool. Keeps the mpv `RenderContext`
+    /// alive and preserves the loaded frame state so promoting the tab back
+    /// redraws immediately on the next paint, even while paused. No-op once
+    /// the target is already gone.
+    pub fn release_target(&self, ui: &egui::Ui) {
+        let has_target = self
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .target
+            .is_some();
+        if !has_target {
+            return;
+        }
+        let pass = (ui.ctx().viewport_id(), ui.ctx().cumulative_pass_nr());
+        let inner = Arc::clone(&self.inner);
+        let callback = egui_glow::CallbackFn::new(move |_info, painter| {
+            let mut inner = inner.lock().unwrap_or_else(PoisonError::into_inner);
+            if inner.visible_pass == Some(pass) {
+                return;
+            }
+            if let Some(old) = inner.target.take() {
+                // SAFETY: called from the egui_glow paint callback with the GL
+                // context current.
+                unsafe { old.delete(painter.gl()) };
+                inner.frame.target_released();
+            }
+        });
+        let rect = egui::Rect::from_min_size(ui.ctx().content_rect().min, egui::vec2(1.0, 1.0));
+        ui.painter().add(egui::PaintCallback {
+            rect,
+            callback: Arc::new(callback),
+        });
+    }
+
+    /// Error, timeout or audio-only presentation: invalidate the picture
+    /// and delete its target on the GL thread. This does not signal mpv idle.
+    pub fn discard_picture(&self, ui: &egui::Ui) {
+        let needs_cleanup = {
+            let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            if inner.frame.allowed() || inner.target.is_some() {
+                inner.frame.forget();
+            }
+            !inner.frame.allowed() && (inner.target.is_some() || inner.pending_renderer_release)
+        };
+        if needs_cleanup {
+            self.schedule_idle_cleanup(ui);
+        }
+    }
+
     /// When no video is playing, schedules a single lightweight GL pass to
     /// delete the offscreen framebuffer and, once mpv has confirmed idle,
     /// run a `SKIP_RENDERING` pass so `vo_libmpv` releases its internal video
@@ -283,9 +341,12 @@ impl VideoSurface {
             let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
             !inner.frame.allowed() && (inner.target.is_some() || inner.pending_renderer_release)
         };
-        if !needs_cleanup {
-            return;
+        if needs_cleanup {
+            self.schedule_idle_cleanup(ui);
         }
+    }
+
+    fn schedule_idle_cleanup(&self, ui: &egui::Ui) {
         let inner = Arc::clone(&self.inner);
         let callback = egui_glow::CallbackFn::new(move |_info, painter| {
             let mut inner = inner.lock().unwrap_or_else(PoisonError::into_inner);
@@ -895,6 +956,31 @@ mod tests {
         frame.allow();
         frame.rendered(false);
         assert!(!frame.visible());
+    }
+
+    #[test]
+    fn releasing_a_warm_target_redraws_paused_frames_without_reviving_unloaded_state() {
+        let mut frame = Frame::default();
+        // Waiting / Loaded never transition to NeedsRedraw when the target goes away.
+        frame.target_released();
+        assert!(!frame.allowed());
+        assert!(!frame.visible());
+
+        frame.allow();
+        frame.target_released();
+        frame.rendered(false);
+        assert!(!frame.visible());
+
+        // Once shown, dropping only the FBO moves to NeedsRedraw so promotion
+        // redraws immediately even when paused (new_frame = false).
+        frame.rendered(true);
+        assert!(frame.visible());
+        frame.target_released();
+        assert!(frame.allowed());
+        assert!(!frame.visible());
+        assert!(frame.phase == Phase::NeedsRedraw);
+        frame.rendered(false);
+        assert!(frame.visible());
     }
 
     #[test]
