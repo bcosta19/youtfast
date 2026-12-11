@@ -257,6 +257,37 @@ impl State {
             && (force || self.for_you_source != Some(Source::Device))
     }
 
+    /// Defers signed-out Home loads while an account sign-in or startup
+    /// restore is still in flight, keeping the active tab in a loading state
+    /// until `Event::SignedIn` or `Event::SignedOut` triggers the real load.
+    pub(super) fn defer_home_load_for_sign_in(&mut self) -> bool {
+        if self.account != AccountState::SigningIn {
+            return false;
+        }
+        if self.feed_filter == FeedFilter::ForYou && matches!(self.for_you, Listing::Idle) {
+            self.for_you = Listing::Loading;
+        } else if self.feed_filter != FeedFilter::ForYou && matches!(self.feed, Listing::Idle) {
+            self.feed = Listing::Loading;
+        }
+        true
+    }
+
+    /// Holds off on starting the subscription feed while the visible For you
+    /// tab is still loading so startup RSS/Shorts traffic does not compete
+    /// with recommendations.
+    fn should_defer_home_feed(&self) -> bool {
+        self.feed_filter == FeedFilter::ForYou
+            && (matches!(self.for_you, Listing::Loading) || self.for_you_partial)
+    }
+
+    /// Whether Home still needs its background subscription feed once For you
+    /// has settled.
+    fn needs_deferred_home_feed(&self) -> bool {
+        self.view == View::Home
+            && self.account != AccountState::SigningIn
+            && matches!(self.feed, Listing::Idle)
+    }
+
     /// Account recommendations are filtered at display time. Keep their
     /// rows and generation together so an in-flight continuation can land.
     pub(super) fn invalidate_local_for_you(&mut self, generations: &mut HashMap<Slot, u64>) {
@@ -267,6 +298,7 @@ impl State {
         self.for_you = Listing::Idle;
         self.for_you_more = None;
         self.for_you_more_state = Fetch::Idle;
+        self.for_you_partial = false;
         generations.remove(&Slot::ForYou);
     }
 
@@ -342,6 +374,7 @@ impl State {
                 state.for_you = Listing::Loading;
                 state.for_you_more = None;
                 state.for_you_more_state = Fetch::Idle;
+                state.for_you_partial = false;
             }
         }
     }
@@ -536,13 +569,23 @@ impl App {
                 }
             }
             View::Home if force || stale(&state.feed) || stale(&state.for_you) => {
-                if force || (!self.for_you_refresh.pending() && stale(&state.for_you)) {
+                if self.state.defer_home_load_for_sign_in() {
+                    return;
+                }
+                if (force && self.state.feed_filter == FeedFilter::ForYou)
+                    || (!self.for_you_refresh.pending() && stale(&self.state.for_you))
+                {
                     self.load_for_you(
                         force,
                         allow_probe && self.state.feed_filter == FeedFilter::ForYou,
                     );
                 }
-                if !force && !stale(&self.state.feed) {
+                if self.state.should_defer_home_feed() {
+                    return;
+                }
+                if (!force || self.state.feed_filter == FeedFilter::ForYou)
+                    && !stale(&self.state.feed)
+                {
                     self.ask_shelf();
                     return;
                 }
@@ -698,16 +741,26 @@ impl App {
     /// computer's history as the seeds either way, in case it has none.
     fn load_for_you(&mut self, force: bool, allow_probe: bool) {
         let refresh = std::mem::take(&mut self.for_you_refresh);
-        let cache_only = !force && refresh.cache_only == Some(true);
+        let cache_mode = if !force && refresh.cache_only == Some(true) {
+            RecommendationCacheMode::CacheOnly
+        } else if force && allow_probe {
+            RecommendationCacheMode::Refresh
+        } else {
+            RecommendationCacheMode::PreferCache
+        };
         self.revoke_topic_search();
         let state = &self.state;
         let preferences = state.settings.recommendations.clone();
-        let account = !cache_only && state.should_request_account_for_you(force);
+        let account = cache_mode != RecommendationCacheMode::CacheOnly
+            && state.should_request_account_for_you(force);
         let seeds = youtfast_logic::recommend::seeds_for_library(&state.library);
         if seeds.is_empty() && !account && preferences.topic_queries(false).is_empty() {
             self.generations.remove(&Slot::ForYou);
             self.state.for_you = Listing::Ready(Vec::new());
+            self.state.for_you_more = None;
+            self.state.for_you_more_state = Fetch::Idle;
             self.state.for_you_source = Some(Source::Device);
+            self.state.for_you_partial = false;
             return;
         }
         let taste = youtfast_logic::recommend::taste_for_library(&state.library);
@@ -717,7 +770,7 @@ impl App {
             Slot::ForYou,
             Request::ForYou(Box::new(ForYouRequest {
                 account,
-                cache_only,
+                cache_mode,
                 seeds,
                 taste,
                 preferences,
@@ -747,8 +800,8 @@ impl App {
         }
         let source_changed =
             self.state.settings.recommendations.prefer_local != preferences.prefer_local;
-        let cache_only = (self.for_you_refresh.cache_only.is_some()
-            || self.state.for_you_source.is_some())
+        let cache_only = !self.state.for_you_partial
+            && (self.for_you_refresh.cache_only.is_some() || self.state.for_you_source.is_some())
             && self.state.recommendation_edit_is_ranking_only(&preferences);
         self.revoke_topic_search();
         self.state.settings.recommendations = preferences;
@@ -790,11 +843,22 @@ impl App {
 
     pub(super) fn load_visible_for_you(&mut self) {
         if !self.for_you_refresh.pending()
+            && self.state.account != AccountState::SigningIn
             && self.state.view == View::Home
             && self.state.feed_filter == FeedFilter::ForYou
             && matches!(self.state.for_you, Listing::Idle)
         {
             self.load_for_you(false, false);
+        }
+    }
+
+    pub(super) fn load_visible_home_feed(&mut self) {
+        if self.state.view == View::Home
+            && self.state.feed_filter != FeedFilter::ForYou
+            && matches!(self.state.feed, Listing::Idle)
+            && self.state.account != AccountState::SigningIn
+        {
+            self.load_feed(false);
         }
     }
 
@@ -893,7 +957,17 @@ impl App {
             };
         }
         let state = &mut self.state;
-        let is_continuation = matches!(result, Ok(Payload::More { .. }));
+        let is_continuation = matches!(result, Ok(Payload::More { .. }))
+            || (slot == Slot::ForYou
+                && state.for_you_partial
+                && (matches!(
+                    result,
+                    Ok(Payload::ForYou {
+                        partial: false,
+                        from_account: false,
+                        ..
+                    })
+                ) || (result.is_err() && !state.for_you.items().is_empty())));
         if !is_continuation && state.slot_replaces_selection(slot) {
             state.selection.clear();
         }
@@ -1086,16 +1160,39 @@ impl App {
                     videos,
                     more,
                     from_account,
+                    partial,
                 }),
             ) => {
-                state.for_you_more = more;
-                state.for_you_more_state = Fetch::Idle;
-                state.for_you_source = Some(if from_account {
-                    Source::Account
+                if partial {
+                    state.for_you_partial = true;
+                    state.for_you_source = Some(Source::Device);
+                    put(&mut state.for_you, Ok(videos));
                 } else {
-                    Source::Device
-                });
-                put(&mut state.for_you, Ok(videos));
+                    let was_partial = std::mem::take(&mut state.for_you_partial);
+                    let merged_partial =
+                        was_partial && !from_account && !state.for_you.items().is_empty();
+                    let videos = if merged_partial {
+                        merge_partial_for_you(state.for_you.items(), videos)
+                    } else {
+                        videos
+                    };
+                    if merged_partial {
+                        state
+                            .selection
+                            .retain_after_partial_merge(&videos, STABLE_PARTIAL_HEAD);
+                    }
+                    state.for_you_more = more;
+                    state.for_you_more_state = Fetch::Idle;
+                    state.for_you_source = Some(if from_account {
+                        Source::Account
+                    } else {
+                        Source::Device
+                    });
+                    put(&mut state.for_you, Ok(videos));
+                    if state.needs_deferred_home_feed() {
+                        self.load_feed(false);
+                    }
+                }
             }
             (Slot::ForYou, Ok(Payload::More { items, more, .. })) => {
                 state.for_you_more = more;
@@ -1114,8 +1211,17 @@ impl App {
             (Slot::ForYou, Err(error)) => {
                 if matches!(state.for_you_more_state, Fetch::Loading) {
                     state.for_you_more_state = Fetch::Failed(error);
+                } else if std::mem::take(&mut state.for_you_partial)
+                    && !state.for_you.items().is_empty()
+                {
+                    if state.needs_deferred_home_feed() {
+                        self.load_feed(false);
+                    }
                 } else {
                     put(&mut state.for_you, Err(error));
+                    if state.needs_deferred_home_feed() {
+                        self.load_feed(false);
+                    }
                 }
             }
             (Slot::Alerts, Ok(Payload::Feed { videos, .. })) => {
@@ -1316,6 +1422,37 @@ fn merge_shelf(shorts: &mut Vec<Video>, incoming: Vec<Video>) {
             shorts.push(short);
         }
     }
+}
+
+/// Number of leading cards kept pinned when the final local recommendation
+/// batch replaces an early partial batch, avoiding layout jumps under the cursor.
+const STABLE_PARTIAL_HEAD: usize = 10;
+
+/// Merges the final ranked local recommendations onto an already-visible
+/// partial batch while keeping the leading cards in place (refreshing their
+/// metadata when present in `final_videos`) and appending remaining videos.
+fn merge_partial_for_you(existing: &[Video], final_videos: Vec<Video>) -> Vec<Video> {
+    let mut fresh_by_id: HashMap<String, Video> = final_videos
+        .iter()
+        .map(|video| (video.id.clone(), video.clone()))
+        .collect();
+    let mut out = Vec::with_capacity(final_videos.len().max(existing.len()));
+    let mut seen = HashSet::with_capacity(final_videos.len().max(STABLE_PARTIAL_HEAD));
+    for video in existing.iter().take(STABLE_PARTIAL_HEAD) {
+        if seen.insert(video.id.clone()) {
+            out.push(
+                fresh_by_id
+                    .remove(&video.id)
+                    .unwrap_or_else(|| video.clone()),
+            );
+        }
+    }
+    for video in final_videos {
+        if seen.insert(video.id.clone()) {
+            out.push(video);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2193,6 +2330,126 @@ mod tests {
         );
         assert_eq!(shorts.len(), 1);
         assert!(!state.shows_feed_video(&state.shorts.items()[0]));
+    }
+
+    #[test]
+    fn signing_in_defers_home_load_and_marks_active_tab_loading() {
+        let mut state = State {
+            account: AccountState::SigningIn,
+            feed_filter: FeedFilter::ForYou,
+            ..State::default()
+        };
+        assert!(state.defer_home_load_for_sign_in());
+        assert!(matches!(state.for_you, Listing::Loading));
+        assert!(matches!(state.feed, Listing::Idle));
+
+        let mut feed_state = State {
+            account: AccountState::SigningIn,
+            feed_filter: FeedFilter::All,
+            ..State::default()
+        };
+        assert!(feed_state.defer_home_load_for_sign_in());
+        assert!(matches!(feed_state.feed, Listing::Loading));
+        assert!(matches!(feed_state.for_you, Listing::Idle));
+
+        let mut signed_out = State::default();
+        assert!(!signed_out.defer_home_load_for_sign_in());
+        assert!(matches!(signed_out.for_you, Listing::Idle));
+    }
+
+    #[test]
+    fn home_defers_subscription_feed_only_while_visible_for_you_is_loading() {
+        let mut state = State {
+            view: View::Home,
+            feed_filter: FeedFilter::ForYou,
+            for_you: Listing::Loading,
+            feed: Listing::Idle,
+            ..State::default()
+        };
+        assert!(state.should_defer_home_feed());
+        assert!(state.needs_deferred_home_feed());
+
+        state.for_you = Listing::Ready(Vec::new());
+        assert!(!state.should_defer_home_feed());
+        assert!(state.needs_deferred_home_feed());
+
+        state.feed = Listing::Loading;
+        assert!(!state.needs_deferred_home_feed());
+
+        state.for_you = Listing::Loading;
+        state.feed_filter = FeedFilter::All;
+        assert!(!state.should_defer_home_feed());
+
+        state.feed = Listing::Idle;
+        state.account = AccountState::SigningIn;
+        assert!(!state.needs_deferred_home_feed());
+    }
+
+    #[test]
+    fn merge_partial_for_you_pins_visible_head_refreshes_metadata_and_reconciles_selection() {
+        let existing: Vec<Video> = (0..12)
+            .map(|i| Video {
+                title: format!("Stale {i}"),
+                ..Video::from_id(format!("early-{i}"))
+            })
+            .collect();
+        let final_videos = vec![
+            Video::from_id("late-top".into()),
+            Video {
+                title: "Fresh 2".into(),
+                ..Video::from_id("early-2".into())
+            },
+            Video::from_id("early-11".into()),
+            Video::from_id("late-extra".into()),
+        ];
+        let merged = merge_partial_for_you(&existing, final_videos);
+        let ids: Vec<&str> = merged.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "early-0",
+                "early-1",
+                "early-2",
+                "early-3",
+                "early-4",
+                "early-5",
+                "early-6",
+                "early-7",
+                "early-8",
+                "early-9",
+                "late-top",
+                "early-11",
+                "late-extra",
+            ]
+        );
+        assert_eq!(merged[2].title, "Fresh 2");
+
+        let mut selection = Selection::default();
+        selection.toggle(View::Home, "early-2", 2);
+        selection.toggle(View::Home, "early-10", 10);
+        selection.retain_after_partial_merge(&merged, STABLE_PARTIAL_HEAD);
+        assert_eq!(selection.ids(), ["early-2"]);
+        assert!(selection.contains("early-2"));
+        assert!(!selection.contains("early-10"));
+        assert_eq!(selection.anchor, None);
+
+        let mut pinned_anchor = Selection::default();
+        pinned_anchor.toggle(View::Home, "early-2", 2);
+        pinned_anchor.retain_after_partial_merge(&merged, STABLE_PARTIAL_HEAD);
+        assert_eq!(pinned_anchor.anchor, Some(2));
+    }
+
+    #[test]
+    fn home_defers_subscription_feed_while_partial_for_you_is_still_running() {
+        let state = State {
+            view: View::Home,
+            feed_filter: FeedFilter::ForYou,
+            for_you: Listing::Ready(vec![Video::from_id("early".into())]),
+            for_you_partial: true,
+            feed: Listing::Idle,
+            ..State::default()
+        };
+        assert!(state.should_defer_home_feed());
     }
 
     #[test]

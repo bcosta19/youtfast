@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -36,7 +37,8 @@ pub(crate) mod test_support;
 
 pub use protocol::{
     Command, CommentsKey, DeArrowConsent, DownloadControl, DownloadEvent, DownloadJob, Event,
-    ForYouRequest, Payload, Request, SignInMethod, Slot, TopicSearchConsent,
+    ForYouRequest, Payload, RecommendationCacheMode, Request, SignInMethod, Slot,
+    TopicSearchConsent,
 };
 use recommendation_cache::{CandidateKey, RecommendationCache};
 use recommendation_requests::RecommendationRequests;
@@ -283,6 +285,17 @@ impl Backend {
                             }
                         }
                     });
+                    {
+                        // Load persisted public recommendation candidates before
+                        // serving the first startup command so local For you can
+                        // hit cache immediately without blocking the UI thread.
+                        let rec_cache = context.recommendation_cache.clone();
+                        let rec_path = context.dirs.recommendations_cache();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            rec_cache.load_from_disk(&rec_path);
+                        })
+                        .await;
+                    }
                     let mut writes = AccountWrites::default();
                     while let Some((epoch, command)) = incoming.recv().await {
                         if command.changes_session() || matches!(command, Command::RemoveAccount(_))
@@ -291,7 +304,6 @@ impl Backend {
                         }
                         if command.changes_session() {
                             context.epoch = epoch;
-                            context.recommendation_cache.advance_session(epoch);
                             for (_, task) in context.loads.lock().unwrap().drain() {
                                 task.abort();
                             }
@@ -502,6 +514,10 @@ async fn dispatch(ordered: bool, task: impl Future<Output = ()> + Send + 'static
 const LOAD_DEADLINE: Duration = Duration::from_secs(60);
 /// Leave time to rank and deliver the completed candidate batches.
 const RECOMMENDATION_RANK_BUDGET: Duration = Duration::from_secs(1);
+/// Emit one early local recommendation batch once this many non-empty
+/// candidate pages have arrived (matching the first wave of `MAX_IN_FLIGHT`)
+/// while slower lookups are still running.
+const PARTIAL_READY_BATCHES: usize = 3;
 
 /// The deadline of a load. The feed has none: it reads the RSS of every device
 /// subscription, eight at a time, so a cold cache of a large Takeout outgrows
@@ -629,8 +645,19 @@ async fn handle(command: Command, context: Context) {
                 // Watched: a load that never answers still answers the
                 // interface, and so does a panic where builds unwind
                 // (`watched`).
+                let partial_worker = worker.clone();
                 let result = watched(
-                    async move { load(&loader, request, deadline).await },
+                    async move {
+                        load(
+                            &loader,
+                            request,
+                            deadline,
+                            &partial_worker,
+                            slot,
+                            generation,
+                        )
+                        .await
+                    },
                     deadline,
                 )
                 .await;
@@ -1366,7 +1393,6 @@ fn relaxed_topic_search_options(
 }
 
 async fn fetch_recommendation_candidate(
-    rp: Client,
     public: Client,
     requests: Arc<RecommendationRequests>,
     consent: TopicSearchConsent,
@@ -1374,8 +1400,10 @@ async fn fetch_recommendation_candidate(
     latest_start: Instant,
 ) -> Result<Vec<Video>, String> {
     match key {
-        CandidateKey::Seed { id, .. } => requests
-            .fetch(latest_start, innertube::details(&rp, &id))
+        // Seed lookups always use the signed-out client so cached candidate
+        // pages stay public and independent of the active account session.
+        CandidateKey::Seed { id } => requests
+            .fetch(latest_start, innertube::details(&public, &id))
             .await
             .map(|details| details.related),
         CandidateKey::Topic { query, options } => {
@@ -1404,8 +1432,8 @@ async fn fetch_recommendation_candidate(
 #[derive(Clone, Default)]
 struct CandidateLookup {
     cache: Arc<RecommendationCache>,
-    epoch: u64,
-    cache_only: bool,
+    cache_mode: RecommendationCacheMode,
+    fetched_any: Arc<AtomicBool>,
 }
 
 impl CandidateLookup {
@@ -1414,15 +1442,69 @@ impl CandidateLookup {
         key: CandidateKey,
         fetch: impl FnOnce(CandidateKey) -> F,
     ) -> Result<Arc<[Video]>, String> {
-        match self.cache.get(&key) {
-            Some(videos) => Ok(videos),
-            None if self.cache_only => Ok(Arc::from([])),
-            None => {
-                let videos: Arc<[Video]> = fetch(key.clone()).await?.into();
-                self.cache.store(key, Arc::clone(&videos));
-                Ok(videos)
+        if self.cache_mode != RecommendationCacheMode::Refresh {
+            if let Some(videos) = self.cache.get(&key) {
+                return Ok(videos);
+            }
+            if self.cache_mode == RecommendationCacheMode::CacheOnly {
+                return Ok(self.cache.get_stale(&key).unwrap_or_else(|| Arc::from([])));
             }
         }
+        let videos: Arc<[Video]> = fetch(key.clone()).await?.into();
+        self.cache.store(key, Arc::clone(&videos));
+        self.fetched_any.store(true, Ordering::Relaxed);
+        Ok(videos)
+    }
+
+    fn cached_preview(
+        &self,
+        seeds: &[youtfast_logic::recommend::Seed],
+        topic_work: &[(usize, String)],
+        options: innertube::SearchOptions,
+        ranking: &RankingContext<'_>,
+    ) -> Option<Vec<Video>> {
+        let mut history_related = Vec::new();
+        for seed in seeds {
+            let key = CandidateKey::Seed {
+                id: seed.id.clone(),
+            };
+            if let Some(videos) = self.cache.get_stale(&key) {
+                history_related.push((seed.weight, videos));
+            }
+        }
+        let mut topic_batches = Vec::new();
+        if ranking.topic_search_consent.is_current() {
+            for (index, query) in topic_work {
+                let primary_key = CandidateKey::Topic {
+                    query: query.clone(),
+                    options,
+                };
+                let mut chosen = self.cache.get_stale(&primary_key);
+                if let Some(fallback_options) = relaxed_topic_search_options(options)
+                    && !chosen.as_deref().is_some_and(|videos| {
+                        youtfast_logic::recommend::has_eligible_candidates(
+                            videos,
+                            ranking.taste,
+                            ranking.preferences,
+                        )
+                    })
+                    && let Some(fallback) = self.cache.get_stale(&CandidateKey::Topic {
+                        query: query.clone(),
+                        options: fallback_options,
+                    })
+                {
+                    chosen = Some(fallback);
+                }
+                if let Some(videos) = chosen {
+                    topic_batches.push((*index, videos));
+                }
+            }
+        }
+        if history_related.is_empty() && topic_batches.is_empty() {
+            return None;
+        }
+        let videos = rank_snapshot(&history_related, &topic_batches, ranking);
+        (!videos.is_empty()).then_some(videos)
     }
 }
 
@@ -1483,6 +1565,7 @@ where
         preferences,
         topic_search_consent,
         deadline,
+        |_| {},
         fetch,
     )
     .await
@@ -1490,7 +1573,7 @@ where
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "internal helper separating optional YouTube circuit probing from unit-tested recommendation ranking"
+    reason = "internal helper separating optional YouTube circuit probing and partial streaming from unit-tested recommendation ranking"
 )]
 async fn local_recommendations_gated<F, Fut>(
     rp: Option<&Client>,
@@ -1500,6 +1583,7 @@ async fn local_recommendations_gated<F, Fut>(
     preferences: &youtfast_storage::settings::Recommendations,
     topic_search_consent: &TopicSearchConsent,
     deadline: Instant,
+    mut on_partial: impl FnMut(Vec<Video>),
     fetch: F,
 ) -> Result<Vec<Video>, String>
 where
@@ -1523,76 +1607,106 @@ where
     let mut seed_work = seeds;
     let mut precollected = Vec::new();
 
-    if !candidates.cache_only
-        && let Some(rp) = rp
-    {
-        let needs_network = topic_work.iter().any(|(_, query)| {
-            candidates
+    let ranking = RankingContext {
+        taste: &taste,
+        preferences,
+        now,
+        topic_search_consent,
+    };
+
+    let topic_needs_network = |query: &str| {
+        if !ranking.topic_search_consent.is_current() {
+            return false;
+        }
+        if candidates.cache_mode == RecommendationCacheMode::Refresh {
+            return true;
+        }
+        let Some(primary) = candidates.cache.get(&CandidateKey::Topic {
+            query: query.to_owned(),
+            options,
+        }) else {
+            return true;
+        };
+        if let Some(fallback) = relaxed_topic_search_options(options)
+            && !youtfast_logic::recommend::has_eligible_candidates(
+                &primary,
+                ranking.taste,
+                ranking.preferences,
+            )
+        {
+            return candidates
                 .cache
                 .get(&CandidateKey::Topic {
-                    query: query.clone(),
-                    options,
+                    query: query.to_owned(),
+                    options: fallback,
                 })
-                .is_none()
-        }) || seed_work.iter().any(|seed| {
-            candidates
+                .is_none();
+        }
+        false
+    };
+    let seed_needs_network = |id: &str| {
+        candidates.cache_mode == RecommendationCacheMode::Refresh
+            || candidates
                 .cache
-                .get(&CandidateKey::Seed {
-                    epoch: candidates.epoch,
-                    id: seed.id.clone(),
-                })
+                .get(&CandidateKey::Seed { id: id.to_owned() })
                 .is_none()
-        });
-        if needs_network {
-            rp.check_paused().map_err(innertube::text)?;
-            // When the circuit is half-open, probe with one uncached candidate
-            // first and fan out the rest only if the probe succeeds.
-            if rp.gate().status() != YouTubeRequestStatus::Ready {
-                if let Some(pos) = topic_work.iter().position(|(_, query)| {
-                    candidates
-                        .cache
-                        .get(&CandidateKey::Topic {
-                            query: query.clone(),
-                            options,
-                        })
-                        .is_none()
-                }) {
-                    let (index, query) = topic_work.remove(pos);
-                    let videos = search_topic_pages(
-                        candidates,
-                        &query,
-                        options,
-                        topic_search_consent,
-                        |videos| {
-                            youtfast_logic::recommend::has_eligible_candidates(
-                                videos,
-                                &taste,
-                                preferences,
-                            )
-                        },
-                        |key| fetch(key),
-                    )
-                    .await;
-                    rp.check_paused().map_err(innertube::text)?;
-                    precollected.push(LocalCandidateBatch::Topic(index, videos));
-                } else if let Some(pos) = seed_work.iter().position(|seed| {
-                    candidates
-                        .cache
-                        .get(&CandidateKey::Seed {
-                            epoch: candidates.epoch,
-                            id: seed.id.clone(),
-                        })
-                        .is_none()
-                }) {
-                    let seed = seed_work.remove(pos);
-                    let key = CandidateKey::Seed {
-                        epoch: candidates.epoch,
-                        id: seed.id,
-                    };
-                    let related = candidates.get_or_fetch(key, |key| fetch(key)).await;
-                    rp.check_paused().map_err(innertube::text)?;
-                    precollected.push(LocalCandidateBatch::History(seed.weight, related));
-                }
+    };
+
+    let needs_network = match candidates.cache_mode {
+        RecommendationCacheMode::CacheOnly => false,
+        RecommendationCacheMode::Refresh | RecommendationCacheMode::PreferCache => {
+            topic_work
+                .iter()
+                .any(|(_, query)| topic_needs_network(query))
+                || seed_work.iter().any(|seed| seed_needs_network(&seed.id))
+        }
+    };
+
+    let mut preview_emitted = false;
+    if candidates.cache_mode == RecommendationCacheMode::PreferCache
+        && needs_network
+        && let Some(preview) = candidates.cached_preview(&seed_work, &topic_work, options, &ranking)
+    {
+        on_partial(preview);
+        preview_emitted = true;
+    }
+
+    if needs_network && let Some(rp) = rp {
+        rp.check_paused().map_err(innertube::text)?;
+        // When the circuit is half-open, probe with one uncached candidate
+        // first and fan out the rest only if the probe succeeds.
+        if rp.gate().status() != YouTubeRequestStatus::Ready {
+            if let Some(pos) = topic_work
+                .iter()
+                .position(|(_, query)| topic_needs_network(query))
+            {
+                let (index, query) = topic_work.remove(pos);
+                let videos = search_topic_pages(
+                    candidates,
+                    &query,
+                    options,
+                    topic_search_consent,
+                    |videos| {
+                        youtfast_logic::recommend::has_eligible_candidates(
+                            videos,
+                            &taste,
+                            preferences,
+                        )
+                    },
+                    |key| fetch(key),
+                )
+                .await;
+                rp.check_paused().map_err(innertube::text)?;
+                precollected.push(LocalCandidateBatch::Topic(index, videos));
+            } else if let Some(pos) = seed_work
+                .iter()
+                .position(|seed| seed_needs_network(&seed.id))
+            {
+                let seed = seed_work.remove(pos);
+                let key = CandidateKey::Seed { id: seed.id };
+                let related = candidates.get_or_fetch(key, |key| fetch(key)).await;
+                rp.check_paused().map_err(innertube::text)?;
+                precollected.push(LocalCandidateBatch::History(seed.weight, related));
             }
         }
     }
@@ -1626,41 +1740,75 @@ where
         let candidates = candidates.clone();
         let fetch = fetch.clone();
         tasks.spawn(async move {
-            let key = CandidateKey::Seed {
-                epoch: candidates.epoch,
-                id: seed.id,
-            };
+            let key = CandidateKey::Seed { id: seed.id };
             let related = candidates.get_or_fetch(key, |key| fetch(key)).await;
             LocalCandidateBatch::History(seed.weight, related)
         });
     }
 
-    rank_local_candidates(
-        tasks,
-        &taste,
+    rank_local_candidates_with_partial(tasks, &ranking, deadline, preview_emitted, on_partial).await
+}
+
+struct RankingContext<'a> {
+    taste: &'a youtfast_logic::recommend::Taste,
+    preferences: &'a youtfast_storage::settings::Recommendations,
+    now: i64,
+    topic_search_consent: &'a TopicSearchConsent,
+}
+
+fn rank_snapshot(
+    history_related: &[(f64, Arc<[Video]>)],
+    topic_batches: &[(usize, Arc<[Video]>)],
+    ranking: &RankingContext<'_>,
+) -> Vec<Video> {
+    let mut history_sorted = history_related.to_vec();
+    history_sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let topics: Vec<Arc<[Video]>> = if ranking.topic_search_consent.is_current() {
+        let mut sorted = topic_batches.to_vec();
+        sorted.sort_by_key(|(index, _)| *index);
+        sorted.into_iter().map(|(_, videos)| videos).collect()
+    } else {
+        Vec::new()
+    };
+    youtfast_logic::recommend::rank_combined(
+        &history_sorted,
+        &topics,
+        ranking.taste,
+        ranking.preferences,
+        ranking.now,
+    )
+}
+
+#[cfg(test)]
+async fn rank_local_candidates(
+    tasks: tokio::task::JoinSet<LocalCandidateBatch>,
+    taste: &youtfast_logic::recommend::Taste,
+    preferences: &youtfast_storage::settings::Recommendations,
+    now: i64,
+    topic_search_consent: &TopicSearchConsent,
+    deadline: Instant,
+) -> Result<Vec<Video>, String> {
+    let ranking = RankingContext {
+        taste,
         preferences,
         now,
         topic_search_consent,
-        deadline,
-    )
-    .await
+    };
+    rank_local_candidates_with_partial(tasks, &ranking, deadline, false, |_| {}).await
 }
 
-struct LocalCandidates {
-    history_related: Vec<(f64, Arc<[Video]>)>,
-    topics: Vec<Arc<[Video]>>,
-    failure: Option<String>,
-    topic_failure: Option<String>,
-}
-
-async fn collect_local_candidates(
+async fn rank_local_candidates_with_partial(
     mut tasks: tokio::task::JoinSet<LocalCandidateBatch>,
+    ranking: &RankingContext<'_>,
     deadline: Instant,
-) -> LocalCandidates {
+    mut emitted_partial: bool,
+    mut on_partial: impl FnMut(Vec<Video>),
+) -> Result<Vec<Video>, String> {
     let mut failure = None;
     let mut topic_failure = None;
     let mut history_related = Vec::new();
     let mut topic_batches = Vec::new();
+    let mut non_empty_batches = 0usize;
     loop {
         let done = match tokio::time::timeout_at(deadline, tasks.join_next()).await {
             Ok(Some(done)) => done,
@@ -1672,6 +1820,9 @@ async fn collect_local_candidates(
         };
         match done {
             Ok(LocalCandidateBatch::History(weight, Ok(videos))) => {
+                if !videos.is_empty() {
+                    non_empty_batches += 1;
+                }
                 history_related.push((weight, videos));
             }
             Ok(LocalCandidateBatch::History(_, Err(error))) => {
@@ -1679,6 +1830,9 @@ async fn collect_local_candidates(
                 failure = Some(error);
             }
             Ok(LocalCandidateBatch::Topic(index, Ok(videos))) => {
+                if !videos.is_empty() {
+                    non_empty_batches += 1;
+                }
                 topic_batches.push((index, videos));
             }
             Ok(LocalCandidateBatch::Topic(_, Err(error))) => {
@@ -1686,44 +1840,37 @@ async fn collect_local_candidates(
             }
             Err(error) => log::warn!("a seed's lookup stopped: {error}"),
         }
+        if !emitted_partial && !tasks.is_empty() && non_empty_batches >= PARTIAL_READY_BATCHES {
+            let partial = rank_snapshot(&history_related, &topic_batches, ranking);
+            if !partial.is_empty() {
+                on_partial(partial);
+                emitted_partial = true;
+            }
+        }
     }
     // The order the answers came in is not the seeds' or topics': keep both stable.
     history_related.sort_by(|a, b| b.0.total_cmp(&a.0));
     topic_batches.sort_by_key(|(index, _)| *index);
-    LocalCandidates {
-        history_related,
-        topics: topic_batches
+    let topics: Vec<Arc<[Video]>> = if !ranking.topic_search_consent.is_current() {
+        Vec::new()
+    } else {
+        if topic_failure.is_some() {
+            failure = topic_failure;
+        }
+        topic_batches
             .into_iter()
             .map(|(_, videos)| videos)
-            .collect(),
-        failure,
-        topic_failure,
-    }
-}
-
-async fn rank_local_candidates(
-    tasks: tokio::task::JoinSet<LocalCandidateBatch>,
-    taste: &youtfast_logic::recommend::Taste,
-    preferences: &youtfast_storage::settings::Recommendations,
-    now: i64,
-    topic_search_consent: &TopicSearchConsent,
-    deadline: Instant,
-) -> Result<Vec<Video>, String> {
-    let mut candidates = collect_local_candidates(tasks, deadline).await;
-    if !topic_search_consent.is_current() {
-        candidates.topics.clear();
-    } else if candidates.topic_failure.is_some() {
-        candidates.failure = candidates.topic_failure;
-    }
+            .collect()
+    };
     let videos = youtfast_logic::recommend::rank_combined(
-        &candidates.history_related,
-        &candidates.topics,
-        taste,
-        preferences,
-        now,
+        &history_related,
+        &topics,
+        ranking.taste,
+        ranking.preferences,
+        ranking.now,
     );
     if videos.is_empty()
-        && let Some(error) = candidates.failure
+        && let Some(error) = failure
     {
         return Err(error);
     }
@@ -1734,6 +1881,9 @@ async fn load(
     context: &Context,
     request: Request,
     deadline: Option<Instant>,
+    worker: &Context,
+    slot: Slot,
+    generation: u64,
 ) -> Result<Payload, String> {
     let rp = &context.rp;
     let text = innertube::text;
@@ -1775,7 +1925,7 @@ async fn load(
         Request::ForYou(request) => {
             let ForYouRequest {
                 account,
-                cache_only,
+                cache_mode,
                 seeds,
                 taste,
                 preferences,
@@ -1788,6 +1938,7 @@ async fn load(
                             videos,
                             more,
                             from_account: true,
+                            partial: false,
                         });
                     }
                     Ok(_) => log::info!("the account has no recommendations; making some here"),
@@ -1804,34 +1955,55 @@ async fn load(
             let candidate_deadline =
                 deadline.expect("For you has a deadline") - RECOMMENDATION_RANK_BUDGET;
             let latest_start = candidate_deadline - innertube::client::REQUEST_TIMEOUT;
-            let rp_for_fetch = rp.clone();
+            let partial_worker = worker.clone();
+            let lookup = CandidateLookup {
+                cache: context.recommendation_cache.clone(),
+                cache_mode,
+                fetched_any: Arc::new(AtomicBool::new(false)),
+            };
+            let videos = local_recommendations_gated(
+                Some(&rp),
+                &lookup,
+                seeds,
+                taste,
+                &preferences,
+                &topic_search_consent,
+                candidate_deadline,
+                move |videos| {
+                    partial_worker.send(Event::Loaded {
+                        slot,
+                        generation,
+                        result: Ok(Payload::ForYou {
+                            videos,
+                            more: None,
+                            from_account: false,
+                            partial: true,
+                        }),
+                    });
+                },
+                move |key| {
+                    fetch_recommendation_candidate(
+                        public.clone(),
+                        requests.clone(),
+                        consent.clone(),
+                        key,
+                        latest_start,
+                    )
+                },
+            )
+            .await?;
+            if lookup.fetched_any.load(Ordering::Relaxed) {
+                let cache = context.recommendation_cache.clone();
+                let path = context.dirs.recommendations_cache();
+                tokio::task::spawn_blocking(move || {
+                    cache.save_to_disk(&path);
+                });
+            }
             Payload::ForYou {
-                videos: local_recommendations_gated(
-                    Some(&rp),
-                    &CandidateLookup {
-                        cache: context.recommendation_cache.clone(),
-                        epoch: context.epoch,
-                        cache_only,
-                    },
-                    seeds,
-                    taste,
-                    &preferences,
-                    &topic_search_consent,
-                    candidate_deadline,
-                    move |key| {
-                        fetch_recommendation_candidate(
-                            rp_for_fetch.clone(),
-                            public.clone(),
-                            requests.clone(),
-                            consent.clone(),
-                            key,
-                            latest_start,
-                        )
-                    },
-                )
-                .await?,
+                videos,
                 more: None,
                 from_account: false,
+                partial: false,
             }
         }
         Request::MoreFeed(more)
@@ -3467,7 +3639,7 @@ mod tests {
         assert_eq!(fetches.load(std::sync::atomic::Ordering::Relaxed), 2);
         assert_eq!(videos.len(), 2);
         let candidates = CandidateLookup {
-            cache_only: true,
+            cache_mode: RecommendationCacheMode::CacheOnly,
             ..candidates
         };
         preferences.channels = RecommendationChannels::Discover;
@@ -3591,10 +3763,7 @@ mod tests {
     #[tokio::test]
     async fn candidate_lookup_does_not_store_errors() {
         let candidates = CandidateLookup::default();
-        let key = CandidateKey::Seed {
-            epoch: 0,
-            id: "seed".into(),
-        };
+        let key = CandidateKey::Seed { id: "seed".into() };
         let result = candidates
             .get_or_fetch(key.clone(), |_| std::future::ready(Err("failed".into())))
             .await;
@@ -3670,7 +3839,7 @@ mod tests {
 
         preferences.muted = "promo".into();
         let candidates = CandidateLookup {
-            cache_only: true,
+            cache_mode: RecommendationCacheMode::CacheOnly,
             ..candidates
         };
         let ranking_only =
@@ -3739,6 +3908,242 @@ mod tests {
             ..Recommendations::default()
         });
         assert_eq!(short.length, innertube::SearchLength::Short);
+    }
+
+    #[tokio::test]
+    async fn partial_local_recommendations_emit_before_slow_seeds_finish() {
+        use youtfast_logic::recommend::{Seed, Taste};
+        use youtfast_storage::settings::Recommendations;
+
+        let (release_slow, slow_gate) = tokio::sync::oneshot::channel::<()>();
+        let slow_gate = Arc::new(tokio::sync::Mutex::new(Some(slow_gate)));
+        let (partial_tx, mut partial_rx) = tokio::sync::mpsc::unbounded_channel();
+        let seeds: Vec<Seed> = (0..4)
+            .map(|i| Seed {
+                id: format!("seed-{i}"),
+                weight: 1.0 / (1.0 + i as f64),
+            })
+            .collect();
+        let task = tokio::spawn(async move {
+            local_recommendations_gated(
+                None,
+                &CandidateLookup::default(),
+                seeds,
+                Taste::default(),
+                &Recommendations::default(),
+                &TopicSearchConsent::granted(),
+                Instant::now() + LOAD_DEADLINE,
+                move |videos| {
+                    let _ = partial_tx.send(videos);
+                },
+                move |key| {
+                    let slow_gate = slow_gate.clone();
+                    async move {
+                        let CandidateKey::Seed { id, .. } = key else {
+                            unreachable!()
+                        };
+                        if id == "seed-3"
+                            && let Some(gate) = slow_gate.lock().await.take()
+                        {
+                            let _ = gate.await;
+                        }
+                        Ok(vec![Video::from_id(format!("vid-{id}"))])
+                    }
+                },
+            )
+            .await
+        });
+
+        let partial = tokio::time::timeout(Duration::from_secs(2), partial_rx.recv())
+            .await
+            .expect("partial batch should arrive before slow seed finishes")
+            .expect("partial videos should be emitted");
+        assert_eq!(partial.len(), 3);
+        assert!(partial.iter().all(|v| v.id != "vid-seed-3"));
+
+        release_slow.send(()).unwrap();
+        let final_videos = task.await.unwrap().unwrap();
+        assert_eq!(final_videos.len(), 4);
+        assert!(final_videos.iter().any(|v| v.id == "vid-seed-3"));
+        assert!(
+            partial_rx.try_recv().is_err(),
+            "at most one partial batch should be emitted"
+        );
+    }
+
+    #[tokio::test]
+    async fn stale_persisted_cache_serves_immediate_preview_while_refreshing() {
+        use youtfast_logic::recommend::{Seed, Taste};
+        use youtfast_storage::recommendations::{
+            CachedCandidateKey, CachedCandidatePage, RecommendationCacheSnapshot, VERSION,
+        };
+        use youtfast_storage::settings::Recommendations;
+
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .join("target")
+            .join(format!("rec-stale-swr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("recommendations.json");
+        let stale_snapshot = RecommendationCacheSnapshot {
+            version: VERSION,
+            pages: vec![CachedCandidatePage {
+                key: CachedCandidateKey::Seed {
+                    id: "seed-0".into(),
+                },
+                videos: vec![Video::from_id("stale-video".into())],
+                stored_at: youtfast_core::util::now() - 2 * 60 * 60,
+            }],
+        };
+        youtfast_storage::recommendations::save(&path, &stale_snapshot).unwrap();
+
+        let cache = Arc::new(RecommendationCache::default());
+        cache.load_from_disk(&path);
+        // CacheOnly ranking edits must still see stale cached candidates
+        // instead of blanking For you.
+        let cache_only_lookup = CandidateLookup {
+            cache: cache.clone(),
+            cache_mode: RecommendationCacheMode::CacheOnly,
+            fetched_any: Arc::new(AtomicBool::new(false)),
+        };
+        let reranked = local_recommendations(
+            &cache_only_lookup,
+            vec![Seed {
+                id: "seed-0".into(),
+                weight: 1.0,
+            }],
+            Taste::default(),
+            &Recommendations::default(),
+            &TopicSearchConsent::granted(),
+            Instant::now() + LOAD_DEADLINE,
+            |_| std::future::ready(Err("CacheOnly must not fetch".into())),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reranked[0].id, "stale-video");
+
+        let candidates = CandidateLookup {
+            cache: cache.clone(),
+            cache_mode: RecommendationCacheMode::PreferCache,
+            fetched_any: Arc::new(AtomicBool::new(false)),
+        };
+
+        let (release_fetch, fetch_gate) = tokio::sync::oneshot::channel::<()>();
+        let fetch_gate = Arc::new(tokio::sync::Mutex::new(Some(fetch_gate)));
+        let (partial_tx, mut partial_rx) = tokio::sync::mpsc::unbounded_channel();
+        let seeds = vec![Seed {
+            id: "seed-0".into(),
+            weight: 1.0,
+        }];
+        let lookup_for_task = candidates.clone();
+        let task = tokio::spawn(async move {
+            local_recommendations_gated(
+                None,
+                &lookup_for_task,
+                seeds,
+                Taste::default(),
+                &Recommendations::default(),
+                &TopicSearchConsent::granted(),
+                Instant::now() + LOAD_DEADLINE,
+                move |videos| {
+                    let _ = partial_tx.send(videos);
+                },
+                move |_| {
+                    let fetch_gate = fetch_gate.clone();
+                    async move {
+                        if let Some(gate) = fetch_gate.lock().await.take() {
+                            let _ = gate.await;
+                        }
+                        Ok(vec![Video::from_id("fresh-video".into())])
+                    }
+                },
+            )
+            .await
+        });
+
+        let preview = tokio::time::timeout(Duration::from_secs(2), partial_rx.recv())
+            .await
+            .expect("stale preview should arrive before network completes")
+            .expect("stale preview should be emitted");
+        assert_eq!(preview[0].id, "stale-video");
+
+        release_fetch.send(()).unwrap();
+        let final_videos = task.await.unwrap().unwrap();
+        assert_eq!(final_videos[0].id, "fresh-video");
+        assert!(candidates.fetched_any.load(Ordering::Relaxed));
+
+        // Explicit Refresh bypasses the now-fresh cache entry.
+        let refresh_lookup = CandidateLookup {
+            cache,
+            cache_mode: RecommendationCacheMode::Refresh,
+            fetched_any: Arc::new(AtomicBool::new(false)),
+        };
+        let refreshed = local_recommendations_gated(
+            None,
+            &refresh_lookup,
+            vec![Seed {
+                id: "seed-0".into(),
+                weight: 1.0,
+            }],
+            Taste::default(),
+            &Recommendations::default(),
+            &TopicSearchConsent::granted(),
+            Instant::now() + LOAD_DEADLINE,
+            |_| {},
+            |_| std::future::ready(Ok(vec![Video::from_id("refreshed-video".into())])),
+        )
+        .await
+        .unwrap();
+        assert_eq!(refreshed[0].id, "refreshed-video");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn revoked_topic_consent_does_not_trigger_network_or_paused_error() {
+        use youtfast_logic::recommend::{Seed, Taste};
+        use youtfast_storage::settings::{RecommendationTopic, Recommendations};
+        use youtfast_youtube::backoff::{RequestGate, RequestIntent};
+
+        let gate = RequestGate::default();
+        gate.begin(RequestIntent::Background)
+            .unwrap()
+            .limited(Some(Duration::from_secs(120)));
+        let paused_client =
+            innertube::Client::with_gate(innertube::http(), gate).expect("paused client");
+
+        let cache = Arc::new(RecommendationCache::default());
+        cache.store(
+            CandidateKey::Seed {
+                id: "seed-0".into(),
+            },
+            Arc::from([Video::from_id("cached-seed".into())]),
+        );
+        let revoked = TopicSearchConsent::granted();
+        revoked.clone().revoke();
+        let lookup = CandidateLookup {
+            cache,
+            cache_mode: RecommendationCacheMode::PreferCache,
+            fetched_any: Arc::new(AtomicBool::new(false)),
+        };
+        let videos = local_recommendations_gated(
+            Some(&paused_client),
+            &lookup,
+            vec![Seed {
+                id: "seed-0".into(),
+                weight: 1.0,
+            }],
+            Taste::default(),
+            &Recommendations {
+                topics: vec![RecommendationTopic::Science],
+                ..Recommendations::default()
+            },
+            &revoked,
+            Instant::now() + LOAD_DEADLINE,
+            |_| {},
+            |_| std::future::ready(Err("revoked topic must not trigger network".into())),
+        )
+        .await
+        .unwrap();
+        assert_eq!(videos[0].id, "cached-seed");
     }
 
     #[test]

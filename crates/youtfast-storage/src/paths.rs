@@ -63,6 +63,11 @@ impl Dirs {
         self.data.join("downloads").join("thumbnails")
     }
 
+    /// Disposable cache of public local recommendation candidate pages.
+    pub fn recommendations_cache(&self) -> PathBuf {
+        self.cache.join("recommendations.json")
+    }
+
     /// Resolves the selected parent without following the final entry for writes,
     /// and rejects any export that would replace a managed save file.
     pub fn export_path(&self, selected: &Path) -> Result<PathBuf, &'static str> {

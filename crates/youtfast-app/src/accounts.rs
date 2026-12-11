@@ -96,6 +96,7 @@ impl State {
         self.for_you_more = None;
         self.for_you_more_state = Fetch::Idle;
         self.for_you_source = None;
+        self.for_you_partial = false;
         self.page_playlists = Listing::Idle;
         self.channel_header = None;
         self.channel_about = Fetch::Idle;
