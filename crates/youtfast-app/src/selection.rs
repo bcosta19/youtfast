@@ -149,6 +149,23 @@ impl Selection {
         }
         self.anchor = self.ids.len().checked_sub(1);
     }
+
+    /// Reconciles selection membership and range anchor after a partial For you
+    /// listing merges its final batch (keeping indices below `stable_head` in place).
+    pub(crate) fn retain_after_partial_merge(&mut self, videos: &[Video], stable_head: usize) {
+        if !self.is_active() {
+            return;
+        }
+        let valid: HashSet<&str> = videos.iter().map(|video| video.id.as_str()).collect();
+        self.ids.retain(|id| valid.contains(id.as_str()));
+        self.set.retain(|id| valid.contains(id.as_str()));
+        if self
+            .anchor
+            .is_some_and(|anchor| anchor >= stable_head || anchor >= videos.len())
+        {
+            self.anchor = None;
+        }
+    }
 }
 
 impl State {

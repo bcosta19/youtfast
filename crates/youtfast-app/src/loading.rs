@@ -260,7 +260,7 @@ impl State {
     /// Defers signed-out Home loads while an account sign-in or startup
     /// restore is still in flight, keeping the active tab in a loading state
     /// until `Event::SignedIn` or `Event::SignedOut` triggers the real load.
-    fn defer_home_load_for_sign_in(&mut self) -> bool {
+    pub(super) fn defer_home_load_for_sign_in(&mut self) -> bool {
         if self.account != AccountState::SigningIn {
             return false;
         }
@@ -569,7 +569,7 @@ impl App {
                 }
             }
             View::Home if force || stale(&state.feed) || stale(&state.for_you) => {
-                if !force && self.state.defer_home_load_for_sign_in() {
+                if self.state.defer_home_load_for_sign_in() {
                     return;
                 }
                 if (force && self.state.feed_filter == FeedFilter::ForYou)
@@ -583,11 +583,10 @@ impl App {
                 if self.state.should_defer_home_feed() {
                     return;
                 }
-                if !force && !stale(&self.state.feed) {
+                if (!force || self.state.feed_filter == FeedFilter::ForYou)
+                    && !stale(&self.state.feed)
+                {
                     self.ask_shelf();
-                    return;
-                }
-                if force && self.state.feed_filter == FeedFilter::ForYou {
                     return;
                 }
                 self.load_feed(allow_probe && self.state.feed_filter != FeedFilter::ForYou);
@@ -758,7 +757,10 @@ impl App {
         if seeds.is_empty() && !account && preferences.topic_queries(false).is_empty() {
             self.generations.remove(&Slot::ForYou);
             self.state.for_you = Listing::Ready(Vec::new());
+            self.state.for_you_more = None;
+            self.state.for_you_more_state = Fetch::Idle;
             self.state.for_you_source = Some(Source::Device);
+            self.state.for_you_partial = false;
             return;
         }
         let taste = youtfast_logic::recommend::taste_for_library(&state.library);
@@ -798,8 +800,8 @@ impl App {
         }
         let source_changed =
             self.state.settings.recommendations.prefer_local != preferences.prefer_local;
-        let cache_only = (self.for_you_refresh.cache_only.is_some()
-            || self.state.for_you_source.is_some())
+        let cache_only = !self.state.for_you_partial
+            && (self.for_you_refresh.cache_only.is_some() || self.state.for_you_source.is_some())
             && self.state.recommendation_edit_is_ranking_only(&preferences);
         self.revoke_topic_search();
         self.state.settings.recommendations = preferences;
@@ -841,6 +843,7 @@ impl App {
 
     pub(super) fn load_visible_for_you(&mut self) {
         if !self.for_you_refresh.pending()
+            && self.state.account != AccountState::SigningIn
             && self.state.view == View::Home
             && self.state.feed_filter == FeedFilter::ForYou
             && matches!(self.state.for_you, Listing::Idle)
@@ -957,14 +960,14 @@ impl App {
         let is_continuation = matches!(result, Ok(Payload::More { .. }))
             || (slot == Slot::ForYou
                 && state.for_you_partial
-                && matches!(
+                && (matches!(
                     result,
                     Ok(Payload::ForYou {
                         partial: false,
                         from_account: false,
                         ..
                     })
-                ));
+                ) || (result.is_err() && !state.for_you.items().is_empty())));
         if !is_continuation && state.slot_replaces_selection(slot) {
             state.selection.clear();
         }
@@ -1166,12 +1169,18 @@ impl App {
                     put(&mut state.for_you, Ok(videos));
                 } else {
                     let was_partial = std::mem::take(&mut state.for_you_partial);
-                    let videos =
-                        if was_partial && !from_account && !state.for_you.items().is_empty() {
-                            merge_partial_for_you(state.for_you.items(), videos)
-                        } else {
-                            videos
-                        };
+                    let merged_partial =
+                        was_partial && !from_account && !state.for_you.items().is_empty();
+                    let videos = if merged_partial {
+                        merge_partial_for_you(state.for_you.items(), videos)
+                    } else {
+                        videos
+                    };
+                    if merged_partial {
+                        state
+                            .selection
+                            .retain_after_partial_merge(&videos, STABLE_PARTIAL_HEAD);
+                    }
                     state.for_you_more = more;
                     state.for_you_more_state = Fetch::Idle;
                     state.for_you_source = Some(if from_account {
@@ -1420,13 +1429,22 @@ fn merge_shelf(shorts: &mut Vec<Video>, incoming: Vec<Video>) {
 const STABLE_PARTIAL_HEAD: usize = 10;
 
 /// Merges the final ranked local recommendations onto an already-visible
-/// partial batch while keeping the leading cards stable and deduplicated.
+/// partial batch while keeping the leading cards in place (refreshing their
+/// metadata when present in `final_videos`) and appending remaining videos.
 fn merge_partial_for_you(existing: &[Video], final_videos: Vec<Video>) -> Vec<Video> {
+    let mut fresh_by_id: HashMap<String, Video> = final_videos
+        .iter()
+        .map(|video| (video.id.clone(), video.clone()))
+        .collect();
     let mut out = Vec::with_capacity(final_videos.len().max(existing.len()));
     let mut seen = HashSet::with_capacity(final_videos.len().max(STABLE_PARTIAL_HEAD));
     for video in existing.iter().take(STABLE_PARTIAL_HEAD) {
         if seen.insert(video.id.clone()) {
-            out.push(video.clone());
+            out.push(
+                fresh_by_id
+                    .remove(&video.id)
+                    .unwrap_or_else(|| video.clone()),
+            );
         }
     }
     for video in final_videos {
@@ -2368,13 +2386,19 @@ mod tests {
     }
 
     #[test]
-    fn merge_partial_for_you_pins_visible_head_and_appends_new_final_items() {
+    fn merge_partial_for_you_pins_visible_head_refreshes_metadata_and_reconciles_selection() {
         let existing: Vec<Video> = (0..12)
-            .map(|i| Video::from_id(format!("early-{i}")))
+            .map(|i| Video {
+                title: format!("Stale {i}"),
+                ..Video::from_id(format!("early-{i}"))
+            })
             .collect();
         let final_videos = vec![
             Video::from_id("late-top".into()),
-            Video::from_id("early-2".into()),
+            Video {
+                title: "Fresh 2".into(),
+                ..Video::from_id("early-2".into())
+            },
             Video::from_id("early-11".into()),
             Video::from_id("late-extra".into()),
         ];
@@ -2398,6 +2422,21 @@ mod tests {
                 "late-extra",
             ]
         );
+        assert_eq!(merged[2].title, "Fresh 2");
+
+        let mut selection = Selection::default();
+        selection.toggle(View::Home, "early-2", 2);
+        selection.toggle(View::Home, "early-10", 10);
+        selection.retain_after_partial_merge(&merged, STABLE_PARTIAL_HEAD);
+        assert_eq!(selection.ids(), ["early-2"]);
+        assert!(selection.contains("early-2"));
+        assert!(!selection.contains("early-10"));
+        assert_eq!(selection.anchor, None);
+
+        let mut pinned_anchor = Selection::default();
+        pinned_anchor.toggle(View::Home, "early-2", 2);
+        pinned_anchor.retain_after_partial_merge(&merged, STABLE_PARTIAL_HEAD);
+        assert_eq!(pinned_anchor.anchor, Some(2));
     }
 
     #[test]

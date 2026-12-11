@@ -360,6 +360,7 @@ pub struct State {
     pub for_you_source: Option<Source>,
     /// `true` while For you shows an early partial batch and remaining local
     /// candidate lookups are still running.
+    #[doc(hidden)]
     pub for_you_partial: bool,
     /// When the feed last landed; one fresh enough already is the
     /// alerts check's answer.
@@ -1975,6 +1976,7 @@ impl App {
             device_sync_generation: 0,
             views,
         };
+        let open = open.filter(|text| !text.trim().is_empty());
         // Start session restoration or the initial Home load before libmpv
         // and secondary background services so network/cache work overlaps
         // with player initialization.
@@ -2848,6 +2850,9 @@ impl App {
             Action::SetFeedFilter(filter) => {
                 self.state.feed_filter = filter;
                 self.state.selection.clear();
+                if self.state.defer_home_load_for_sign_in() {
+                    return;
+                }
                 self.load_visible_for_you();
                 self.load_visible_home_feed();
             }
