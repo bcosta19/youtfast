@@ -502,6 +502,10 @@ async fn dispatch(ordered: bool, task: impl Future<Output = ()> + Send + 'static
 const LOAD_DEADLINE: Duration = Duration::from_secs(60);
 /// Leave time to rank and deliver the completed candidate batches.
 const RECOMMENDATION_RANK_BUDGET: Duration = Duration::from_secs(1);
+/// Emit one early local recommendation batch once this many non-empty
+/// candidate pages have arrived (matching the first wave of `MAX_IN_FLIGHT`)
+/// while slower lookups are still running.
+const PARTIAL_READY_BATCHES: usize = 3;
 
 /// The deadline of a load. The feed has none: it reads the RSS of every device
 /// subscription, eight at a time, so a cold cache of a large Takeout outgrows
@@ -629,8 +633,19 @@ async fn handle(command: Command, context: Context) {
                 // Watched: a load that never answers still answers the
                 // interface, and so does a panic where builds unwind
                 // (`watched`).
+                let partial_worker = worker.clone();
                 let result = watched(
-                    async move { load(&loader, request, deadline).await },
+                    async move {
+                        load(
+                            &loader,
+                            request,
+                            deadline,
+                            &partial_worker,
+                            slot,
+                            generation,
+                        )
+                        .await
+                    },
                     deadline,
                 )
                 .await;
@@ -1483,6 +1498,7 @@ where
         preferences,
         topic_search_consent,
         deadline,
+        |_| {},
         fetch,
     )
     .await
@@ -1490,7 +1506,7 @@ where
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "internal helper separating optional YouTube circuit probing from unit-tested recommendation ranking"
+    reason = "internal helper separating optional YouTube circuit probing and partial streaming from unit-tested recommendation ranking"
 )]
 async fn local_recommendations_gated<F, Fut>(
     rp: Option<&Client>,
@@ -1500,6 +1516,7 @@ async fn local_recommendations_gated<F, Fut>(
     preferences: &youtfast_storage::settings::Recommendations,
     topic_search_consent: &TopicSearchConsent,
     deadline: Instant,
+    on_partial: impl FnMut(Vec<Video>),
     fetch: F,
 ) -> Result<Vec<Video>, String>
 where
@@ -1635,32 +1652,74 @@ where
         });
     }
 
-    rank_local_candidates(
+    rank_local_candidates_with_partial(
         tasks,
         &taste,
         preferences,
         now,
         topic_search_consent,
         deadline,
+        on_partial,
     )
     .await
 }
 
-struct LocalCandidates {
-    history_related: Vec<(f64, Arc<[Video]>)>,
-    topics: Vec<Arc<[Video]>>,
-    failure: Option<String>,
-    topic_failure: Option<String>,
+fn rank_snapshot(
+    history_related: &[(f64, Arc<[Video]>)],
+    topic_batches: &[(usize, Arc<[Video]>)],
+    taste: &youtfast_logic::recommend::Taste,
+    preferences: &youtfast_storage::settings::Recommendations,
+    now: i64,
+    topic_search_consent: &TopicSearchConsent,
+) -> Vec<Video> {
+    let mut history_sorted = history_related.to_vec();
+    history_sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let topics: Vec<Arc<[Video]>> = if topic_search_consent.is_current() {
+        let mut sorted = topic_batches.to_vec();
+        sorted.sort_by_key(|(index, _)| *index);
+        sorted.into_iter().map(|(_, videos)| videos).collect()
+    } else {
+        Vec::new()
+    };
+    youtfast_logic::recommend::rank_combined(&history_sorted, &topics, taste, preferences, now)
 }
 
-async fn collect_local_candidates(
-    mut tasks: tokio::task::JoinSet<LocalCandidateBatch>,
+#[cfg(test)]
+async fn rank_local_candidates(
+    tasks: tokio::task::JoinSet<LocalCandidateBatch>,
+    taste: &youtfast_logic::recommend::Taste,
+    preferences: &youtfast_storage::settings::Recommendations,
+    now: i64,
+    topic_search_consent: &TopicSearchConsent,
     deadline: Instant,
-) -> LocalCandidates {
+) -> Result<Vec<Video>, String> {
+    rank_local_candidates_with_partial(
+        tasks,
+        taste,
+        preferences,
+        now,
+        topic_search_consent,
+        deadline,
+        |_| {},
+    )
+    .await
+}
+
+async fn rank_local_candidates_with_partial(
+    mut tasks: tokio::task::JoinSet<LocalCandidateBatch>,
+    taste: &youtfast_logic::recommend::Taste,
+    preferences: &youtfast_storage::settings::Recommendations,
+    now: i64,
+    topic_search_consent: &TopicSearchConsent,
+    deadline: Instant,
+    mut on_partial: impl FnMut(Vec<Video>),
+) -> Result<Vec<Video>, String> {
     let mut failure = None;
     let mut topic_failure = None;
     let mut history_related = Vec::new();
     let mut topic_batches = Vec::new();
+    let mut non_empty_batches = 0usize;
+    let mut emitted_partial = false;
     loop {
         let done = match tokio::time::timeout_at(deadline, tasks.join_next()).await {
             Ok(Some(done)) => done,
@@ -1672,6 +1731,9 @@ async fn collect_local_candidates(
         };
         match done {
             Ok(LocalCandidateBatch::History(weight, Ok(videos))) => {
+                if !videos.is_empty() {
+                    non_empty_batches += 1;
+                }
                 history_related.push((weight, videos));
             }
             Ok(LocalCandidateBatch::History(_, Err(error))) => {
@@ -1679,6 +1741,9 @@ async fn collect_local_candidates(
                 failure = Some(error);
             }
             Ok(LocalCandidateBatch::Topic(index, Ok(videos))) => {
+                if !videos.is_empty() {
+                    non_empty_batches += 1;
+                }
                 topic_batches.push((index, videos));
             }
             Ok(LocalCandidateBatch::Topic(_, Err(error))) => {
@@ -1686,44 +1751,44 @@ async fn collect_local_candidates(
             }
             Err(error) => log::warn!("a seed's lookup stopped: {error}"),
         }
+        if !emitted_partial && !tasks.is_empty() && non_empty_batches >= PARTIAL_READY_BATCHES {
+            let partial = rank_snapshot(
+                &history_related,
+                &topic_batches,
+                taste,
+                preferences,
+                now,
+                topic_search_consent,
+            );
+            if !partial.is_empty() {
+                on_partial(partial);
+                emitted_partial = true;
+            }
+        }
     }
     // The order the answers came in is not the seeds' or topics': keep both stable.
     history_related.sort_by(|a, b| b.0.total_cmp(&a.0));
     topic_batches.sort_by_key(|(index, _)| *index);
-    LocalCandidates {
-        history_related,
-        topics: topic_batches
+    let topics: Vec<Arc<[Video]>> = if !topic_search_consent.is_current() {
+        Vec::new()
+    } else {
+        if topic_failure.is_some() {
+            failure = topic_failure;
+        }
+        topic_batches
             .into_iter()
             .map(|(_, videos)| videos)
-            .collect(),
-        failure,
-        topic_failure,
-    }
-}
-
-async fn rank_local_candidates(
-    tasks: tokio::task::JoinSet<LocalCandidateBatch>,
-    taste: &youtfast_logic::recommend::Taste,
-    preferences: &youtfast_storage::settings::Recommendations,
-    now: i64,
-    topic_search_consent: &TopicSearchConsent,
-    deadline: Instant,
-) -> Result<Vec<Video>, String> {
-    let mut candidates = collect_local_candidates(tasks, deadline).await;
-    if !topic_search_consent.is_current() {
-        candidates.topics.clear();
-    } else if candidates.topic_failure.is_some() {
-        candidates.failure = candidates.topic_failure;
-    }
+            .collect()
+    };
     let videos = youtfast_logic::recommend::rank_combined(
-        &candidates.history_related,
-        &candidates.topics,
+        &history_related,
+        &topics,
         taste,
         preferences,
         now,
     );
     if videos.is_empty()
-        && let Some(error) = candidates.failure
+        && let Some(error) = failure
     {
         return Err(error);
     }
@@ -1734,6 +1799,9 @@ async fn load(
     context: &Context,
     request: Request,
     deadline: Option<Instant>,
+    worker: &Context,
+    slot: Slot,
+    generation: u64,
 ) -> Result<Payload, String> {
     let rp = &context.rp;
     let text = innertube::text;
@@ -1788,6 +1856,7 @@ async fn load(
                             videos,
                             more,
                             from_account: true,
+                            partial: false,
                         });
                     }
                     Ok(_) => log::info!("the account has no recommendations; making some here"),
@@ -1805,6 +1874,7 @@ async fn load(
                 deadline.expect("For you has a deadline") - RECOMMENDATION_RANK_BUDGET;
             let latest_start = candidate_deadline - innertube::client::REQUEST_TIMEOUT;
             let rp_for_fetch = rp.clone();
+            let partial_worker = worker.clone();
             Payload::ForYou {
                 videos: local_recommendations_gated(
                     Some(&rp),
@@ -1818,6 +1888,18 @@ async fn load(
                     &preferences,
                     &topic_search_consent,
                     candidate_deadline,
+                    move |videos| {
+                        partial_worker.send(Event::Loaded {
+                            slot,
+                            generation,
+                            result: Ok(Payload::ForYou {
+                                videos,
+                                more: None,
+                                from_account: false,
+                                partial: true,
+                            }),
+                        });
+                    },
                     move |key| {
                         fetch_recommendation_candidate(
                             rp_for_fetch.clone(),
@@ -1832,6 +1914,7 @@ async fn load(
                 .await?,
                 more: None,
                 from_account: false,
+                partial: false,
             }
         }
         Request::MoreFeed(more)
@@ -3739,6 +3822,67 @@ mod tests {
             ..Recommendations::default()
         });
         assert_eq!(short.length, innertube::SearchLength::Short);
+    }
+
+    #[tokio::test]
+    async fn partial_local_recommendations_emit_before_slow_seeds_finish() {
+        use youtfast_logic::recommend::{Seed, Taste};
+        use youtfast_storage::settings::Recommendations;
+
+        let (release_slow, slow_gate) = tokio::sync::oneshot::channel::<()>();
+        let slow_gate = Arc::new(tokio::sync::Mutex::new(Some(slow_gate)));
+        let (partial_tx, mut partial_rx) = tokio::sync::mpsc::unbounded_channel();
+        let seeds: Vec<Seed> = (0..4)
+            .map(|i| Seed {
+                id: format!("seed-{i}"),
+                weight: 1.0 / (1.0 + i as f64),
+            })
+            .collect();
+        let task = tokio::spawn(async move {
+            local_recommendations_gated(
+                None,
+                &CandidateLookup::default(),
+                seeds,
+                Taste::default(),
+                &Recommendations::default(),
+                &TopicSearchConsent::granted(),
+                Instant::now() + LOAD_DEADLINE,
+                move |videos| {
+                    let _ = partial_tx.send(videos);
+                },
+                move |key| {
+                    let slow_gate = slow_gate.clone();
+                    async move {
+                        let CandidateKey::Seed { id, .. } = key else {
+                            unreachable!()
+                        };
+                        if id == "seed-3" {
+                            if let Some(gate) = slow_gate.lock().await.take() {
+                                let _ = gate.await;
+                            }
+                        }
+                        Ok(vec![Video::from_id(format!("vid-{id}"))])
+                    }
+                },
+            )
+            .await
+        });
+
+        let partial = tokio::time::timeout(Duration::from_secs(2), partial_rx.recv())
+            .await
+            .expect("partial batch should arrive before slow seed finishes")
+            .expect("partial videos should be emitted");
+        assert_eq!(partial.len(), 3);
+        assert!(partial.iter().all(|v| v.id != "vid-seed-3"));
+
+        release_slow.send(()).unwrap();
+        let final_videos = task.await.unwrap().unwrap();
+        assert_eq!(final_videos.len(), 4);
+        assert!(final_videos.iter().any(|v| v.id == "vid-seed-3"));
+        assert!(
+            partial_rx.try_recv().is_err(),
+            "at most one partial batch should be emitted"
+        );
     }
 
     #[test]

@@ -358,6 +358,9 @@ pub struct State {
     pub for_you_more_state: Fetch<()>,
     /// Source of the last For you result, retained during a local reload.
     pub for_you_source: Option<Source>,
+    /// `true` while For you shows an early partial batch and remaining local
+    /// candidate lookups are still running.
+    pub for_you_partial: bool,
     /// When the feed last landed; one fresh enough already is the
     /// alerts check's answer.
     pub feed_loaded_at: Option<i64>,

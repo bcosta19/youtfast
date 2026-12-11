@@ -218,6 +218,9 @@ pub enum Payload {
         videos: Vec<Video>,
         more: Option<youtfast_youtube::innertube::More>,
         from_account: bool,
+        /// `true` for an early batch emitted while remaining local candidates
+        /// are still being fetched.
+        partial: bool,
     },
     /// A continued page of a paged list.
     More {

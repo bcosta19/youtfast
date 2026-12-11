@@ -276,7 +276,8 @@ impl State {
     /// tab is still loading so startup RSS/Shorts traffic does not compete
     /// with recommendations.
     fn should_defer_home_feed(&self) -> bool {
-        self.feed_filter == FeedFilter::ForYou && matches!(self.for_you, Listing::Loading)
+        self.feed_filter == FeedFilter::ForYou
+            && (matches!(self.for_you, Listing::Loading) || self.for_you_partial)
     }
 
     /// Whether Home still needs its background subscription feed once For you
@@ -297,6 +298,7 @@ impl State {
         self.for_you = Listing::Idle;
         self.for_you_more = None;
         self.for_you_more_state = Fetch::Idle;
+        self.for_you_partial = false;
         generations.remove(&Slot::ForYou);
     }
 
@@ -372,6 +374,7 @@ impl State {
                 state.for_you = Listing::Loading;
                 state.for_you_more = None;
                 state.for_you_more_state = Fetch::Idle;
+                state.for_you_partial = false;
             }
         }
     }
@@ -944,7 +947,17 @@ impl App {
             };
         }
         let state = &mut self.state;
-        let is_continuation = matches!(result, Ok(Payload::More { .. }));
+        let is_continuation = matches!(result, Ok(Payload::More { .. }))
+            || (slot == Slot::ForYou
+                && state.for_you_partial
+                && matches!(
+                    result,
+                    Ok(Payload::ForYou {
+                        partial: false,
+                        from_account: false,
+                        ..
+                    })
+                ));
         if !is_continuation && state.slot_replaces_selection(slot) {
             state.selection.clear();
         }
@@ -1137,18 +1150,32 @@ impl App {
                     videos,
                     more,
                     from_account,
+                    partial,
                 }),
             ) => {
-                state.for_you_more = more;
-                state.for_you_more_state = Fetch::Idle;
-                state.for_you_source = Some(if from_account {
-                    Source::Account
+                if partial {
+                    state.for_you_partial = true;
+                    state.for_you_source = Some(Source::Device);
+                    put(&mut state.for_you, Ok(videos));
                 } else {
-                    Source::Device
-                });
-                put(&mut state.for_you, Ok(videos));
-                if state.needs_deferred_home_feed() {
-                    self.load_feed(false);
+                    let was_partial = std::mem::take(&mut state.for_you_partial);
+                    let videos =
+                        if was_partial && !from_account && !state.for_you.items().is_empty() {
+                            merge_partial_for_you(state.for_you.items(), videos)
+                        } else {
+                            videos
+                        };
+                    state.for_you_more = more;
+                    state.for_you_more_state = Fetch::Idle;
+                    state.for_you_source = Some(if from_account {
+                        Source::Account
+                    } else {
+                        Source::Device
+                    });
+                    put(&mut state.for_you, Ok(videos));
+                    if state.needs_deferred_home_feed() {
+                        self.load_feed(false);
+                    }
                 }
             }
             (Slot::ForYou, Ok(Payload::More { items, more, .. })) => {
@@ -1168,6 +1195,12 @@ impl App {
             (Slot::ForYou, Err(error)) => {
                 if matches!(state.for_you_more_state, Fetch::Loading) {
                     state.for_you_more_state = Fetch::Failed(error);
+                } else if std::mem::take(&mut state.for_you_partial)
+                    && !state.for_you.items().is_empty()
+                {
+                    if state.needs_deferred_home_feed() {
+                        self.load_feed(false);
+                    }
                 } else {
                     put(&mut state.for_you, Err(error));
                     if state.needs_deferred_home_feed() {
@@ -1373,6 +1406,28 @@ fn merge_shelf(shorts: &mut Vec<Video>, incoming: Vec<Video>) {
             shorts.push(short);
         }
     }
+}
+
+/// Number of leading cards kept pinned when the final local recommendation
+/// batch replaces an early partial batch, avoiding layout jumps under the cursor.
+const STABLE_PARTIAL_HEAD: usize = 10;
+
+/// Merges the final ranked local recommendations onto an already-visible
+/// partial batch while keeping the leading cards stable and deduplicated.
+fn merge_partial_for_you(existing: &[Video], final_videos: Vec<Video>) -> Vec<Video> {
+    let mut out = Vec::with_capacity(final_videos.len().max(existing.len()));
+    let mut seen = HashSet::with_capacity(final_videos.len().max(STABLE_PARTIAL_HEAD));
+    for video in existing.iter().take(STABLE_PARTIAL_HEAD) {
+        if seen.insert(video.id.clone()) {
+            out.push(video.clone());
+        }
+    }
+    for video in final_videos {
+        if seen.insert(video.id.clone()) {
+            out.push(video);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2303,6 +2358,52 @@ mod tests {
         state.feed = Listing::Idle;
         state.account = AccountState::SigningIn;
         assert!(!state.needs_deferred_home_feed());
+    }
+
+    #[test]
+    fn merge_partial_for_you_pins_visible_head_and_appends_new_final_items() {
+        let existing: Vec<Video> = (0..12)
+            .map(|i| Video::from_id(format!("early-{i}")))
+            .collect();
+        let final_videos = vec![
+            Video::from_id("late-top".into()),
+            Video::from_id("early-2".into()),
+            Video::from_id("early-11".into()),
+            Video::from_id("late-extra".into()),
+        ];
+        let merged = merge_partial_for_you(&existing, final_videos);
+        let ids: Vec<&str> = merged.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "early-0",
+                "early-1",
+                "early-2",
+                "early-3",
+                "early-4",
+                "early-5",
+                "early-6",
+                "early-7",
+                "early-8",
+                "early-9",
+                "late-top",
+                "early-11",
+                "late-extra",
+            ]
+        );
+    }
+
+    #[test]
+    fn home_defers_subscription_feed_while_partial_for_you_is_still_running() {
+        let state = State {
+            view: View::Home,
+            feed_filter: FeedFilter::ForYou,
+            for_you: Listing::Ready(vec![Video::from_id("early".into())]),
+            for_you_partial: true,
+            feed: Listing::Idle,
+            ..State::default()
+        };
+        assert!(state.should_defer_home_feed());
     }
 
     #[test]
