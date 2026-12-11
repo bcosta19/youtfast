@@ -1,5 +1,6 @@
-//! Candidate pages for local recommendations, kept in memory and persisted
-//! as a disposable cache across restarts, before any local filtering or ranking.
+//! Public candidate pages for local recommendations, kept in memory and
+//! persisted as a disposable cache across restarts, before any local filtering
+//! or ranking.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -24,7 +25,6 @@ const MAX_FUTURE_SKEW_SECS: i64 = 5 * 60;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum CandidateKey {
     Seed {
-        epoch: u64,
         id: String,
     },
     Topic {
@@ -34,11 +34,15 @@ pub(super) enum CandidateKey {
 }
 
 #[derive(Default)]
-pub(super) struct RecommendationCache(Mutex<CandidatePages>);
+pub(super) struct RecommendationCache {
+    pages: Mutex<CandidatePages>,
+    /// Serializes disk writes so concurrent recommendation loads cannot
+    /// overwrite a newer snapshot with an older one.
+    disk_write: Mutex<()>,
+}
 
 #[derive(Default)]
 struct CandidatePages {
-    epoch: u64,
     pages: VecDeque<CandidatePage>,
 }
 
@@ -82,10 +86,6 @@ impl CandidatePages {
         now: Instant,
         elapsed_at_load: Duration,
     ) {
-        // An aborted old load may still be finishing when the epoch changes.
-        if matches!(&key, CandidateKey::Seed { epoch, .. } if *epoch != self.epoch) {
-            return;
-        }
         self.pages
             .retain(|page| page.key != key && page.age(now) < STALE_TTL);
         if self.pages.len() == CANDIDATE_CAPACITY {
@@ -112,7 +112,7 @@ impl CandidatePages {
                 continue;
             }
             let age = Duration::from_secs(delta.max(0) as u64);
-            let Some(key) = candidate_key_from_stored(entry.key, self.epoch) else {
+            let Some(key) = candidate_key_from_stored(entry.key) else {
                 continue;
             };
             self.insert_with_age(key, entry.videos.into(), now, age);
@@ -128,9 +128,8 @@ impl CandidatePages {
                 if age >= STALE_TTL {
                     return None;
                 }
-                let key = candidate_key_to_stored(&page.key, self.epoch)?;
                 Some(CachedCandidatePage {
-                    key,
+                    key: candidate_key_to_stored(&page.key),
                     videos: page.videos.to_vec(),
                     stored_at: now_unix.saturating_sub(age.as_secs() as i64),
                 })
@@ -185,23 +184,20 @@ fn length_from_str(raw: &str) -> Option<SearchLength> {
     })
 }
 
-fn candidate_key_to_stored(key: &CandidateKey, current_epoch: u64) -> Option<CachedCandidateKey> {
+fn candidate_key_to_stored(key: &CandidateKey) -> CachedCandidateKey {
     match key {
-        CandidateKey::Seed { epoch, id } if *epoch == current_epoch => {
-            Some(CachedCandidateKey::Seed { id: id.clone() })
-        }
-        CandidateKey::Seed { .. } => None,
-        CandidateKey::Topic { query, options } => Some(CachedCandidateKey::Topic {
+        CandidateKey::Seed { id } => CachedCandidateKey::Seed { id: id.clone() },
+        CandidateKey::Topic { query, options } => CachedCandidateKey::Topic {
             query: query.clone(),
             date: date_to_str(options.date).to_owned(),
             length: length_to_str(options.length).to_owned(),
-        }),
+        },
     }
 }
 
-fn candidate_key_from_stored(key: CachedCandidateKey, epoch: u64) -> Option<CandidateKey> {
+fn candidate_key_from_stored(key: CachedCandidateKey) -> Option<CandidateKey> {
     match key {
-        CachedCandidateKey::Seed { id } => Some(CandidateKey::Seed { epoch, id }),
+        CachedCandidateKey::Seed { id } => Some(CandidateKey::Seed { id }),
         CachedCandidateKey::Topic {
             query,
             date,
@@ -218,24 +214,19 @@ fn candidate_key_from_stored(key: CachedCandidateKey, epoch: u64) -> Option<Cand
 }
 
 impl RecommendationCache {
-    pub(super) fn advance_session(&self, epoch: u64) {
-        let mut cache = self.0.lock().unwrap();
-        cache.epoch = epoch;
-        cache
-            .pages
-            .retain(|page| matches!(page.key, CandidateKey::Topic { .. }));
-    }
-
     pub(super) fn get(&self, key: &CandidateKey) -> Option<Arc<[Video]>> {
-        self.0.lock().unwrap().get(key, Instant::now())
+        self.pages.lock().unwrap().get(key, Instant::now())
     }
 
     pub(super) fn get_stale(&self, key: &CandidateKey) -> Option<Arc<[Video]>> {
-        self.0.lock().unwrap().get_stale(key, Instant::now())
+        self.pages.lock().unwrap().get_stale(key, Instant::now())
     }
 
     pub(super) fn store(&self, key: CandidateKey, videos: Arc<[Video]>) {
-        self.0.lock().unwrap().insert(key, videos, Instant::now());
+        self.pages
+            .lock()
+            .unwrap()
+            .insert(key, videos, Instant::now());
     }
 
     pub(super) fn load_from_disk(&self, path: &Path) {
@@ -244,15 +235,16 @@ impl RecommendationCache {
         };
         let now = Instant::now();
         let now_unix = util::now();
-        self.0
+        self.pages
             .lock()
             .unwrap()
             .load_snapshot(snapshot, now, now_unix);
     }
 
     pub(super) fn save_to_disk(&self, path: &Path) {
+        let _write_guard = self.disk_write.lock().unwrap();
         let snapshot = self
-            .0
+            .pages
             .lock()
             .unwrap()
             .to_snapshot(Instant::now(), util::now());
@@ -266,11 +258,8 @@ impl RecommendationCache {
 mod tests {
     use super::*;
 
-    fn seed(epoch: u64, id: impl Into<String>) -> CandidateKey {
-        CandidateKey::Seed {
-            epoch,
-            id: id.into(),
-        }
+    fn seed(id: impl Into<String>) -> CandidateKey {
+        CandidateKey::Seed { id: id.into() }
     }
 
     fn topic(query: &str, date: SearchDate, length: SearchLength) -> CandidateKey {
@@ -287,7 +276,7 @@ mod tests {
     #[test]
     fn candidate_cache_expires_at_ttl() {
         let mut pages = CandidatePages::default();
-        let key = seed(0, "seed");
+        let key = seed("seed");
         let now = Instant::now();
         pages.insert(key.clone(), Arc::from([]), now);
         assert!(
@@ -305,14 +294,14 @@ mod tests {
         let mut pages = CandidatePages::default();
         let now = Instant::now();
         for i in 0..CANDIDATE_CAPACITY {
-            pages.insert(seed(0, i.to_string()), Arc::from([]), now);
+            pages.insert(seed(i.to_string()), Arc::from([]), now);
         }
-        assert!(pages.get(&seed(0, "0"), now).is_some());
-        pages.insert(seed(0, "new"), Arc::from([]), now);
+        assert!(pages.get(&seed("0"), now).is_some());
+        pages.insert(seed("new"), Arc::from([]), now);
         assert_eq!(pages.pages.len(), CANDIDATE_CAPACITY);
-        assert!(pages.get(&seed(0, "0"), now).is_none());
-        assert!(pages.get(&seed(0, "1"), now).is_some());
-        assert!(pages.get(&seed(0, "new"), now).is_some());
+        assert!(pages.get(&seed("0"), now).is_none());
+        assert!(pages.get(&seed("1"), now).is_some());
+        assert!(pages.get(&seed("new"), now).is_some());
     }
 
     #[test]
@@ -334,32 +323,12 @@ mod tests {
     }
 
     #[test]
-    fn candidate_cache_clears_seeds_and_rejects_old_epoch_inserts() {
-        let cache = RecommendationCache::default();
-        let old_seed = seed(0, "same");
-        let new_seed = seed(1, "same");
-        let topic = topic("cats", SearchDate::Any, SearchLength::Any);
-        for key in [&old_seed, &topic] {
-            cache.store(key.clone(), Arc::from([]));
-        }
-        assert!(cache.get(&old_seed).is_some());
-        cache.advance_session(1);
-        assert!(cache.get(&old_seed).is_none());
-        assert!(cache.get(&topic).is_some());
-        assert!(cache.get(&new_seed).is_none());
-        cache.store(old_seed.clone(), Arc::from([]));
-        assert!(cache.get(&old_seed).is_none());
-        cache.store(new_seed.clone(), Arc::from([]));
-        assert!(cache.get(&new_seed).is_some());
-    }
-
-    #[test]
     fn snapshot_preserves_fresh_and_stale_ages_across_restarts() {
         let now = Instant::now();
         let now_unix = 1_700_000_000;
-        let fresh_key = seed(0, "fresh");
+        let fresh_key = seed("fresh");
         let stale_key = topic("rust", SearchDate::Month, SearchLength::Long);
-        let expired_key = seed(0, "expired");
+        let expired_key = seed("expired");
         let snapshot = RecommendationCacheSnapshot {
             version: recommendations::VERSION,
             pages: vec![

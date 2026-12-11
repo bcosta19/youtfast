@@ -53,6 +53,7 @@ pub fn redact_log(
         [
             "could not save the library",
             "could not save the settings",
+            "could not save the recommendation cache",
             "the backend has stopped",
             "loading comments failed",
             "search suggestions failed",
