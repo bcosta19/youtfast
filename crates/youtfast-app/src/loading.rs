@@ -272,6 +272,21 @@ impl State {
         true
     }
 
+    /// Holds off on starting the subscription feed while the visible For you
+    /// tab is still loading so startup RSS/Shorts traffic does not compete
+    /// with recommendations.
+    fn should_defer_home_feed(&self) -> bool {
+        self.feed_filter == FeedFilter::ForYou && matches!(self.for_you, Listing::Loading)
+    }
+
+    /// Whether Home still needs its background subscription feed once For you
+    /// has settled.
+    fn needs_deferred_home_feed(&self) -> bool {
+        self.view == View::Home
+            && self.account != AccountState::SigningIn
+            && matches!(self.feed, Listing::Idle)
+    }
+
     /// Account recommendations are filtered at display time. Keep their
     /// rows and generation together so an in-flight continuation can land.
     pub(super) fn invalidate_local_for_you(&mut self, generations: &mut HashMap<Slot, u64>) {
@@ -554,14 +569,22 @@ impl App {
                 if !force && self.state.defer_home_load_for_sign_in() {
                     return;
                 }
-                if force || (!self.for_you_refresh.pending() && stale(&self.state.for_you)) {
+                if (force && self.state.feed_filter == FeedFilter::ForYou)
+                    || (!self.for_you_refresh.pending() && stale(&self.state.for_you))
+                {
                     self.load_for_you(
                         force,
                         allow_probe && self.state.feed_filter == FeedFilter::ForYou,
                     );
                 }
+                if self.state.should_defer_home_feed() {
+                    return;
+                }
                 if !force && !stale(&self.state.feed) {
                     self.ask_shelf();
+                    return;
+                }
+                if force && self.state.feed_filter == FeedFilter::ForYou {
                     return;
                 }
                 self.load_feed(allow_probe && self.state.feed_filter != FeedFilter::ForYou);
@@ -813,6 +836,16 @@ impl App {
             && matches!(self.state.for_you, Listing::Idle)
         {
             self.load_for_you(false, false);
+        }
+    }
+
+    pub(super) fn load_visible_home_feed(&mut self) {
+        if self.state.view == View::Home
+            && self.state.feed_filter != FeedFilter::ForYou
+            && matches!(self.state.feed, Listing::Idle)
+            && self.state.account != AccountState::SigningIn
+        {
+            self.load_feed(false);
         }
     }
 
@@ -1114,6 +1147,9 @@ impl App {
                     Source::Device
                 });
                 put(&mut state.for_you, Ok(videos));
+                if state.needs_deferred_home_feed() {
+                    self.load_feed(false);
+                }
             }
             (Slot::ForYou, Ok(Payload::More { items, more, .. })) => {
                 state.for_you_more = more;
@@ -1134,6 +1170,9 @@ impl App {
                     state.for_you_more_state = Fetch::Failed(error);
                 } else {
                     put(&mut state.for_you, Err(error));
+                    if state.needs_deferred_home_feed() {
+                        self.load_feed(false);
+                    }
                 }
             }
             (Slot::Alerts, Ok(Payload::Feed { videos, .. })) => {
@@ -2236,6 +2275,34 @@ mod tests {
         let mut signed_out = State::default();
         assert!(!signed_out.defer_home_load_for_sign_in());
         assert!(matches!(signed_out.for_you, Listing::Idle));
+    }
+
+    #[test]
+    fn home_defers_subscription_feed_only_while_visible_for_you_is_loading() {
+        let mut state = State {
+            view: View::Home,
+            feed_filter: FeedFilter::ForYou,
+            for_you: Listing::Loading,
+            feed: Listing::Idle,
+            ..State::default()
+        };
+        assert!(state.should_defer_home_feed());
+        assert!(state.needs_deferred_home_feed());
+
+        state.for_you = Listing::Ready(Vec::new());
+        assert!(!state.should_defer_home_feed());
+        assert!(state.needs_deferred_home_feed());
+
+        state.feed = Listing::Loading;
+        assert!(!state.needs_deferred_home_feed());
+
+        state.for_you = Listing::Loading;
+        state.feed_filter = FeedFilter::All;
+        assert!(!state.should_defer_home_feed());
+
+        state.feed = Listing::Idle;
+        state.account = AccountState::SigningIn;
+        assert!(!state.needs_deferred_home_feed());
     }
 
     #[test]

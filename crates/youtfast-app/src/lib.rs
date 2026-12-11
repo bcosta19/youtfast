@@ -2846,6 +2846,7 @@ impl App {
                 self.state.feed_filter = filter;
                 self.state.selection.clear();
                 self.load_visible_for_you();
+                self.load_visible_home_feed();
             }
             Action::CopyLink(url) => {
                 ctx.copy_text(url);
