@@ -310,29 +310,31 @@ invalidates a local result or a pending first page, but preserves ready account
 recommendations and their pagination. A change in eligible-history state
 revokes pending topic searches even when For you is offscreen.
 
-The backend supplies history-related candidates, public topic-search
-candidates (when preset topics are selected or custom-interest search is
-opted in, using a separate signed-out client and forwarding duration and
-recency options to YouTube search), and the current time. Seed lookups, topic
-searches and date fallbacks share a budget of three concurrent requests, with
-starts spaced by 200 ms. The backend stops starting misses when one HTTP
-timeout no longer fits, then ranks completed batches before the load watchdog.
-On cold local loads, once the first three non-empty candidate batches arrive
-while slower lookups are still running, the backend emits one early partial
-`Payload::ForYou` batch; when the final ranked batch lands, the app preserves
-the first ten visible cards at the top and appends the rest to avoid layout
-jumps under the cursor.
+The backend supplies signed-out history-related candidates and public
+topic-search candidates (when preset topics are selected or custom-interest
+search is opted in, both using a signed-out client derived from the shared
+request gate, with topic searches forwarding duration and recency options to
+YouTube search), and the current time. Seed lookups, topic searches and date
+fallbacks share a budget of three concurrent requests, with starts spaced by
+200 ms. The backend stops starting misses when one HTTP timeout no longer fits,
+then ranks completed batches before the load watchdog. On cold local loads, once
+the first three non-empty candidate batches arrive while slower lookups are
+still running, the backend emits one early partial `Payload::ForYou` batch; when
+the final ranked batch lands, the app preserves the first ten visible cards at
+the top (refreshing their metadata and reconciling `State::selection`) and
+appends the rest to avoid layout jumps under the cursor.
 
 The backend keeps up to 64 successful, unranked candidate pages in memory
 (fresh for 30 minutes, stale-reusable for up to 24 hours, evicting the oldest
-first) and persists these public pages asynchronously to
+first) and persists these public pages through a serialized background writer to
 `paths::Dirs::recommendations_cache` (`recommendations.json`, `0o600`, capped at
-4 MiB, loaded on the backend thread before the first command). Seed pages are
-keyed by video ID and session epoch and cleared on account changes. Signed-out
-topic pages are keyed by query and search options (including duration and
-date), and are only used for currently authorized queries. Local ranking
-changes (`RecommendationCacheMode::CacheOnly`) use fresh cached candidates
-only. Normal loads (`PreferCache`) serve fresh cached pages with zero network
+4 MiB with oldest-page pruning, loaded on the backend thread before the first
+command). Seed pages are keyed by video ID and signed-out topic pages are keyed
+by query and search options (including duration and date), remaining independent
+of account sessions and only used for currently authorized queries. Local
+ranking changes (`RecommendationCacheMode::CacheOnly`) reuse cached candidates
+(falling back to stale entries rather than blanking the view) without fetching.
+Normal loads (`PreferCache`) serve fresh cached pages with zero network
 requests, or immediately emit a preview from stale cached pages while fetching
 fresh replacements in the background. Explicit refreshes on For you (`Refresh`)
 bypass fresh cache entries to fetch new candidates. If local filters reject a
