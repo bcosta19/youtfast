@@ -1462,10 +1462,7 @@ impl CandidateLookup {
         seeds: &[youtfast_logic::recommend::Seed],
         topic_work: &[(usize, String)],
         options: innertube::SearchOptions,
-        taste: &youtfast_logic::recommend::Taste,
-        preferences: &youtfast_storage::settings::Recommendations,
-        now: i64,
-        topic_search_consent: &TopicSearchConsent,
+        ranking: &RankingContext<'_>,
     ) -> Option<Vec<Video>> {
         let mut history_related = Vec::new();
         for seed in seeds {
@@ -1478,7 +1475,7 @@ impl CandidateLookup {
             }
         }
         let mut topic_batches = Vec::new();
-        if topic_search_consent.is_current() {
+        if ranking.topic_search_consent.is_current() {
             for (index, query) in topic_work {
                 let primary_key = CandidateKey::Topic {
                     query: query.clone(),
@@ -1489,8 +1486,8 @@ impl CandidateLookup {
                     && !chosen.as_deref().is_some_and(|videos| {
                         youtfast_logic::recommend::has_eligible_candidates(
                             videos,
-                            taste,
-                            preferences,
+                            ranking.taste,
+                            ranking.preferences,
                         )
                     })
                     && let Some(fallback) = self.cache.get_stale(&CandidateKey::Topic {
@@ -1508,14 +1505,7 @@ impl CandidateLookup {
         if history_related.is_empty() && topic_batches.is_empty() {
             return None;
         }
-        let videos = rank_snapshot(
-            &history_related,
-            &topic_batches,
-            taste,
-            preferences,
-            now,
-            topic_search_consent,
-        );
+        let videos = rank_snapshot(&history_related, &topic_batches, ranking);
         (!videos.is_empty()).then_some(videos)
     }
 }
@@ -1643,18 +1633,17 @@ where
         }
     };
 
+    let ranking = RankingContext {
+        taste: &taste,
+        preferences,
+        now,
+        topic_search_consent,
+    };
+
     let mut preview_emitted = false;
     if candidates.cache_mode == RecommendationCacheMode::PreferCache
         && needs_network
-        && let Some(preview) = candidates.cached_preview(
-            &seed_work,
-            &topic_work,
-            options,
-            &taste,
-            preferences,
-            now,
-            topic_search_consent,
-        )
+        && let Some(preview) = candidates.cached_preview(&seed_work, &topic_work, options, &ranking)
     {
         on_partial(preview);
         preview_emitted = true;
@@ -1753,37 +1742,37 @@ where
         });
     }
 
-    rank_local_candidates_with_partial(
-        tasks,
-        &taste,
-        preferences,
-        now,
-        topic_search_consent,
-        deadline,
-        preview_emitted,
-        on_partial,
-    )
-    .await
+    rank_local_candidates_with_partial(tasks, &ranking, deadline, preview_emitted, on_partial).await
+}
+
+struct RankingContext<'a> {
+    taste: &'a youtfast_logic::recommend::Taste,
+    preferences: &'a youtfast_storage::settings::Recommendations,
+    now: i64,
+    topic_search_consent: &'a TopicSearchConsent,
 }
 
 fn rank_snapshot(
     history_related: &[(f64, Arc<[Video]>)],
     topic_batches: &[(usize, Arc<[Video]>)],
-    taste: &youtfast_logic::recommend::Taste,
-    preferences: &youtfast_storage::settings::Recommendations,
-    now: i64,
-    topic_search_consent: &TopicSearchConsent,
+    ranking: &RankingContext<'_>,
 ) -> Vec<Video> {
     let mut history_sorted = history_related.to_vec();
     history_sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let topics: Vec<Arc<[Video]>> = if topic_search_consent.is_current() {
+    let topics: Vec<Arc<[Video]>> = if ranking.topic_search_consent.is_current() {
         let mut sorted = topic_batches.to_vec();
         sorted.sort_by_key(|(index, _)| *index);
         sorted.into_iter().map(|(_, videos)| videos).collect()
     } else {
         Vec::new()
     };
-    youtfast_logic::recommend::rank_combined(&history_sorted, &topics, taste, preferences, now)
+    youtfast_logic::recommend::rank_combined(
+        &history_sorted,
+        &topics,
+        ranking.taste,
+        ranking.preferences,
+        ranking.now,
+    )
 }
 
 #[cfg(test)]
@@ -1795,29 +1784,18 @@ async fn rank_local_candidates(
     topic_search_consent: &TopicSearchConsent,
     deadline: Instant,
 ) -> Result<Vec<Video>, String> {
-    rank_local_candidates_with_partial(
-        tasks,
+    let ranking = RankingContext {
         taste,
         preferences,
         now,
         topic_search_consent,
-        deadline,
-        false,
-        |_| {},
-    )
-    .await
+    };
+    rank_local_candidates_with_partial(tasks, &ranking, deadline, false, |_| {}).await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal collector combining candidate ranking, deadline handling, and one-shot partial emission"
-)]
 async fn rank_local_candidates_with_partial(
     mut tasks: tokio::task::JoinSet<LocalCandidateBatch>,
-    taste: &youtfast_logic::recommend::Taste,
-    preferences: &youtfast_storage::settings::Recommendations,
-    now: i64,
-    topic_search_consent: &TopicSearchConsent,
+    ranking: &RankingContext<'_>,
     deadline: Instant,
     mut emitted_partial: bool,
     mut on_partial: impl FnMut(Vec<Video>),
@@ -1859,14 +1837,7 @@ async fn rank_local_candidates_with_partial(
             Err(error) => log::warn!("a seed's lookup stopped: {error}"),
         }
         if !emitted_partial && !tasks.is_empty() && non_empty_batches >= PARTIAL_READY_BATCHES {
-            let partial = rank_snapshot(
-                &history_related,
-                &topic_batches,
-                taste,
-                preferences,
-                now,
-                topic_search_consent,
-            );
+            let partial = rank_snapshot(&history_related, &topic_batches, ranking);
             if !partial.is_empty() {
                 on_partial(partial);
                 emitted_partial = true;
@@ -1876,7 +1847,7 @@ async fn rank_local_candidates_with_partial(
     // The order the answers came in is not the seeds' or topics': keep both stable.
     history_related.sort_by(|a, b| b.0.total_cmp(&a.0));
     topic_batches.sort_by_key(|(index, _)| *index);
-    let topics: Vec<Arc<[Video]>> = if !topic_search_consent.is_current() {
+    let topics: Vec<Arc<[Video]>> = if !ranking.topic_search_consent.is_current() {
         Vec::new()
     } else {
         if topic_failure.is_some() {
@@ -1890,9 +1861,9 @@ async fn rank_local_candidates_with_partial(
     let videos = youtfast_logic::recommend::rank_combined(
         &history_related,
         &topics,
-        taste,
-        preferences,
-        now,
+        ranking.taste,
+        ranking.preferences,
+        ranking.now,
     );
     if videos.is_empty()
         && let Some(error) = failure
@@ -3973,10 +3944,10 @@ mod tests {
                         let CandidateKey::Seed { id, .. } = key else {
                             unreachable!()
                         };
-                        if id == "seed-3" {
-                            if let Some(gate) = slow_gate.lock().await.take() {
-                                let _ = gate.await;
-                            }
+                        if id == "seed-3"
+                            && let Some(gate) = slow_gate.lock().await.take()
+                        {
+                            let _ = gate.await;
                         }
                         Ok(vec![Video::from_id(format!("vid-{id}"))])
                     }
