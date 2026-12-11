@@ -257,6 +257,21 @@ impl State {
             && (force || self.for_you_source != Some(Source::Device))
     }
 
+    /// Defers signed-out Home loads while an account sign-in or startup
+    /// restore is still in flight, keeping the active tab in a loading state
+    /// until `Event::SignedIn` or `Event::SignedOut` triggers the real load.
+    fn defer_home_load_for_sign_in(&mut self) -> bool {
+        if self.account != AccountState::SigningIn {
+            return false;
+        }
+        if self.feed_filter == FeedFilter::ForYou && matches!(self.for_you, Listing::Idle) {
+            self.for_you = Listing::Loading;
+        } else if self.feed_filter != FeedFilter::ForYou && matches!(self.feed, Listing::Idle) {
+            self.feed = Listing::Loading;
+        }
+        true
+    }
+
     /// Account recommendations are filtered at display time. Keep their
     /// rows and generation together so an in-flight continuation can land.
     pub(super) fn invalidate_local_for_you(&mut self, generations: &mut HashMap<Slot, u64>) {
@@ -536,7 +551,10 @@ impl App {
                 }
             }
             View::Home if force || stale(&state.feed) || stale(&state.for_you) => {
-                if force || (!self.for_you_refresh.pending() && stale(&state.for_you)) {
+                if !force && self.state.defer_home_load_for_sign_in() {
+                    return;
+                }
+                if force || (!self.for_you_refresh.pending() && stale(&self.state.for_you)) {
                     self.load_for_you(
                         force,
                         allow_probe && self.state.feed_filter == FeedFilter::ForYou,
@@ -2193,6 +2211,31 @@ mod tests {
         );
         assert_eq!(shorts.len(), 1);
         assert!(!state.shows_feed_video(&state.shorts.items()[0]));
+    }
+
+    #[test]
+    fn signing_in_defers_home_load_and_marks_active_tab_loading() {
+        let mut state = State {
+            account: AccountState::SigningIn,
+            feed_filter: FeedFilter::ForYou,
+            ..State::default()
+        };
+        assert!(state.defer_home_load_for_sign_in());
+        assert!(matches!(state.for_you, Listing::Loading));
+        assert!(matches!(state.feed, Listing::Idle));
+
+        let mut feed_state = State {
+            account: AccountState::SigningIn,
+            feed_filter: FeedFilter::All,
+            ..State::default()
+        };
+        assert!(feed_state.defer_home_load_for_sign_in());
+        assert!(matches!(feed_state.feed, Listing::Loading));
+        assert!(matches!(feed_state.for_you, Listing::Idle));
+
+        let mut signed_out = State::default();
+        assert!(!signed_out.defer_home_load_for_sign_in());
+        assert!(matches!(signed_out.for_you, Listing::Idle));
     }
 
     #[test]

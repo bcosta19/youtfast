@@ -1915,45 +1915,17 @@ impl App {
         state.refresh_sync_addresses();
         let gl_proc_address = cc.get_proc_address.clone();
         let native_display = native_display(cc);
-        let (player, surface) = match Mpv::new(
-            ctx,
-            state.settings.quality.limit(),
-            state.settings.volume,
-            player::caption_languages(&state.settings),
-        ) {
-            Ok(player) => {
-                watch::apply_playback_buffer(&player, state.settings.playback_buffer);
-                let surface = gl_proc_address.clone().map(|get_proc_address| {
-                    VideoSurface::new(
-                        player.handle(),
-                        get_proc_address,
-                        native_display,
-                        ctx.clone(),
-                    )
-                });
-                if surface.is_none() {
-                    state.player_error = Some("This window has no OpenGL context for video".into());
-                }
-                (Some(player), surface)
-            }
-            Err(error) => {
-                log::error!("could not start mpv: {error}");
-                state.player_error = Some(format!("Could not start mpv ({error})"));
-                (None, None)
-            }
-        };
-
         let mut app = Self {
             state,
             backend,
             dirs,
-            player,
+            player: None,
             warm_pool: WarmPool::new(watch::MAX_WARM_SLOTS),
             playback_browser: None,
             started_at: Instant::now(),
             gl_proc_address,
             native_display,
-            surface,
+            surface: None,
             generation: 0,
             cast_worker: None,
             local_playback_generation: 0,
@@ -2000,6 +1972,19 @@ impl App {
             device_sync_generation: 0,
             views,
         };
+        // Start session restoration or the initial Home load before libmpv
+        // and secondary background services so network/cache work overlaps
+        // with player initialization.
+        if let Some(active) = app.state.library.active_account
+            && let Some(account) = app.state.library.account(active).cloned()
+        {
+            app.state.account = AccountState::SigningIn;
+            app.backend.send(Command::Switch(account));
+        }
+        if open.is_none() {
+            app.load(View::Home, false);
+        }
+        app.init_player(ctx);
         if app.state.settings.device_sync.enabled {
             app.backend.send(Command::SyncLibrarySnapshot(Box::new(
                 app.state.library.clone(),
@@ -2031,19 +2016,43 @@ impl App {
             app.state.update = youtfast_desktop::updater::UpdateState::Checking;
             app.backend.send(Command::CheckForUpdates { manual: false });
         }
-        if let Some(active) = app.state.library.active_account
-            && let Some(account) = app.state.library.account(active).cloned()
-        {
-            app.state.account = AccountState::SigningIn;
-            app.backend.send(Command::Switch(account));
-        }
         app.startup_downloads();
-        app.load(View::Home, false);
         if let Some(open) = open {
             app.state.query = open.clone();
             app.apply(ctx, Action::Search(open));
         }
         Ok(app)
+    }
+
+    fn init_player(&mut self, ctx: &egui::Context) {
+        match Mpv::new(
+            ctx,
+            self.state.settings.quality.limit(),
+            self.state.settings.volume,
+            player::caption_languages(&self.state.settings),
+        ) {
+            Ok(player) => {
+                watch::apply_playback_buffer(&player, self.state.settings.playback_buffer);
+                let surface = self.gl_proc_address.clone().map(|get_proc_address| {
+                    VideoSurface::new(
+                        player.handle(),
+                        get_proc_address,
+                        self.native_display,
+                        ctx.clone(),
+                    )
+                });
+                if surface.is_none() {
+                    self.state.player_error =
+                        Some("This window has no OpenGL context for video".into());
+                }
+                self.player = Some(player);
+                self.surface = surface;
+            }
+            Err(error) => {
+                log::error!("could not start mpv: {error}");
+                self.state.player_error = Some(format!("Could not start mpv ({error})"));
+            }
+        }
     }
 
     /// Takes in what the backend and mpv have to say.
