@@ -55,7 +55,7 @@ All paths below are relative to [`crates/`](../crates/).
 | `youtfast-cast` | `src/lib.rs`: Google Cast adapter; `dial`: discovery/app lifecycle; `lounge`: YouTube on TV transport |
 | `youtfast-youtube` | `backoff`: shared request circuit; `innertube`: data/account API; `ytdlp`: extraction JSON; `download`: signed-out yt-dlp runner, line parser and progress tracker; `extras`: captions/storyboards; `thumbs`: bounded image cache; `sponsorblock`: segments; `dearrow`: community titles/thumbnails |
 | `youtfast-logic` | `alerts`, `history`, `recommend`, `video_tabs`, `warm_pool`: pure decisions over application data |
-| `youtfast-storage` | `library`, `settings`, `downloads`, `account`, `takeout`, `backup`, `sync`, `paths`: persistence, credentials, imports, exports and device sync |
+| `youtfast-storage` | `library`, `settings`, `downloads`, `recommendations`, `account`, `takeout`, `backup`, `sync`, `paths`: persistence, disposable local recommendation cache, credentials, imports, exports and device sync |
 | `youtfast-desktop` | `instance`: single instance; `diagnostics`: redacted logs; `updater`: verified release installation |
 | `youtfast-core` | `model`, `download`, `util`, `links`, `privacy`: shared types, formatting, URL parsing and controlled errors; no IO or drawing |
 | `youtfast-i18n` | Build script compiles catalogs from `assets/i18n` |
@@ -317,16 +317,37 @@ recency options to YouTube search), and the current time. Seed lookups, topic
 searches and date fallbacks share a budget of three concurrent requests, with
 starts spaced by 200 ms. The backend stops starting misses when one HTTP
 timeout no longer fits, then ranks completed batches before the load watchdog.
+On cold local loads, once the first three non-empty candidate batches arrive
+while slower lookups are still running, the backend emits one early partial
+`Payload::ForYou` batch; when the final ranked batch lands, the app preserves
+the first ten visible cards at the top and appends the rest to avoid layout
+jumps under the cursor.
 
 The backend keeps up to 64 successful, unranked candidate pages in memory
-for 30 minutes, evicting the oldest first. Seed pages are keyed by video ID
-and session epoch and cleared on account changes. Signed-out topic pages are
-keyed by query and search options (including duration and date), and are only
-used for currently authorized queries. Local ranking changes use cached
-candidates only. Explicit loads, including Retry and topic changes, can fetch
-missing pages. If local filters reject a cached Month page, a ranking-only
-load can use a cached Any-time page, and an explicit load can fetch that
-fallback if it is missing.
+(fresh for 30 minutes, stale-reusable for up to 24 hours, evicting the oldest
+first) and persists these public pages asynchronously to
+`paths::Dirs::recommendations_cache` (`recommendations.json`, `0o600`, capped at
+4 MiB, loaded on the backend thread before the first command). Seed pages are
+keyed by video ID and session epoch and cleared on account changes. Signed-out
+topic pages are keyed by query and search options (including duration and
+date), and are only used for currently authorized queries. Local ranking
+changes (`RecommendationCacheMode::CacheOnly`) use fresh cached candidates
+only. Normal loads (`PreferCache`) serve fresh cached pages with zero network
+requests, or immediately emit a preview from stale cached pages while fetching
+fresh replacements in the background. Explicit refreshes on For you (`Refresh`)
+bypass fresh cache entries to fetch new candidates. If local filters reject a
+cached Month page, a ranking-only load can use a cached Any-time page, and an
+explicit load can fetch that fallback if it is missing.
+
+At startup, `App::new` dispatches session restoration (`Command::Switch`) or
+the initial Home load before initializing libmpv and secondary background
+services so network/cache work overlaps with player setup. While an account
+sign-in or startup restore is in flight (`AccountState::SigningIn`), Home
+defers signed-out loads until the session resolves. While the visible For you
+tab is still loading (including during a partial batch), Home defers the
+background subscription feed so RSS and Shorts traffic do not compete with
+recommendations, starting it once For you settles or immediately if the user
+switches to a subscription filter chip.
 
 The pure `youtfast-logic::recommend` filters, scores and interleaves history and
 topic lanes without I/O or metadata lookups. The editor, settings sanitization
@@ -363,6 +384,7 @@ sequenceDiagram
 | Device sync | Optional peer-to-peer sync over Tailscale, NetBird, or private LAN addresses. Local addresses shown in Settings (`sync::local_sync_endpoints`) exclude container/VM bridges, classify VPN interfaces (Tailscale, NetBird, WireGuard, ZeroTier, generic VPN, or local network), and are refined off the UI thread from `tailscale`/`netbird status --json` (`DeviceSyncAddresses`) so macOS `utunN` and renamed adapters show the right VPN icon. `youtfast-backend::sync::transport` completes a Noise `NNpsk0` handshake with a generated 256-bit pairing key before either endpoint sends an encrypted library snapshot. Without a peer address a round finds devices three ways: `sync::discovery` reads `tailscale status --json` and `netbird status --json` (parsed in `youtfast-storage::sync`, output never logged); `sync::lan` broadcasts a 43-byte query on the listen port, answered on its own task by the listener's UDP socket (at most 16 answers a second, never waiting on the socket), with an HMAC-SHA-256 tag under the key over a random nonce, and replies bound to the query's nonce, so datagrams prove the key without revealing or linking it and replays answer nothing; and each snapshot's `peers` field shares the devices the sender completed exchanges with (private addresses only, at most 32; this tells other key holders your devices' private addresses), which the round contacts once more and an inbound exchange queues for the next round. Shared devices that don't answer are not retried for 10 minutes; with an address set, a device neither shares nor follows shared devices. Rounds try every candidate, eight exchanges at a time; the devices reached plus those that connected in during the round are remembered (up to 32), searches are reused for 10 minutes, and `DeviceSyncCompleted` carries one snapshot per device reached. Snapshots are capped at 64 MiB and tombstone maps at 2,000 entries each. Accounts, sessions, alert timestamps, and settings stay local. Reconfiguration cancels active exchanges and the app discards stale device-sync events using a generation independent of the YouTube session. |
 | Settings | `paths::Dirs::settings`: playback, appearance and other preferences; new persisted fields need `#[serde(default)]` |
 | Downloads | `paths::Dirs::downloads`: device-local restartable download queue and history (bounded to 500 records, evicting oldest Finished/Failed first and never active work), persisted through its own `SaveGate` and `App::on_exit` final save; partial files live in `<cache>/downloads/partial/<id>/` and saved thumbnails in `<data>/downloads/thumbnails/` |
+| Local recommendation cache | `paths::Dirs::recommendations_cache` (`<cache>/recommendations.json`): disposable `0o600` cache of up to 64 public local recommendation candidate pages (capped at 4 MiB, fresh for 30 min, stale preview up to 24 h), written with `write_atomic_cache`; corrupt or version-mismatched files are silently ignored |
 | Invalid input | Preserve invalid JSON/UTF-8 before defaults become writable; read failures or failed backups stop startup |
 | Atomic writes | Durable state rejects non-regular targets and synchronizes the file and parent directory on Unix (`write_atomic`); disposable thumbnail cache entries use atomic `0o600` temp-file rename without `fsync` (`write_atomic_cache`) |
 | Takeout | Parse/merge off the UI thread; subscriptions CSV uses column positions because headings are localized; history comes from `watch-history.json` |
