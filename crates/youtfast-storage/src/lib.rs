@@ -7,6 +7,7 @@ pub mod backup;
 pub mod downloads;
 pub mod library;
 pub mod paths;
+pub mod recommendations;
 pub mod settings;
 pub mod sync;
 pub mod takeout;

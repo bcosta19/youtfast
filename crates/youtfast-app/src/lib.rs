@@ -9,8 +9,8 @@ use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
 use youtfast_appearance::theme::{self, Palette};
 use youtfast_backend::{
-    Backend, Command, CommentsKey, DownloadControl, Event, ForYouRequest, Payload, Request,
-    SignInMethod, Slot, TopicSearchConsent,
+    Backend, Command, CommentsKey, DownloadControl, Event, ForYouRequest, Payload,
+    RecommendationCacheMode, Request, SignInMethod, Slot, TopicSearchConsent,
 };
 use youtfast_core::download::DownloadTools;
 use youtfast_core::model::{

@@ -742,11 +742,18 @@ impl App {
     /// computer's history as the seeds either way, in case it has none.
     fn load_for_you(&mut self, force: bool, allow_probe: bool) {
         let refresh = std::mem::take(&mut self.for_you_refresh);
-        let cache_only = !force && refresh.cache_only == Some(true);
+        let cache_mode = if !force && refresh.cache_only == Some(true) {
+            RecommendationCacheMode::CacheOnly
+        } else if force && allow_probe {
+            RecommendationCacheMode::Refresh
+        } else {
+            RecommendationCacheMode::PreferCache
+        };
         self.revoke_topic_search();
         let state = &self.state;
         let preferences = state.settings.recommendations.clone();
-        let account = !cache_only && state.should_request_account_for_you(force);
+        let account = cache_mode != RecommendationCacheMode::CacheOnly
+            && state.should_request_account_for_you(force);
         let seeds = youtfast_logic::recommend::seeds_for_library(&state.library);
         if seeds.is_empty() && !account && preferences.topic_queries(false).is_empty() {
             self.generations.remove(&Slot::ForYou);
@@ -761,7 +768,7 @@ impl App {
             Slot::ForYou,
             Request::ForYou(Box::new(ForYouRequest {
                 account,
-                cache_only,
+                cache_mode,
                 seeds,
                 taste,
                 preferences,

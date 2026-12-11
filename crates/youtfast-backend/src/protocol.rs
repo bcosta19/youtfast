@@ -89,11 +89,24 @@ pub enum Slot {
     ForYou,
 }
 
+/// How local recommendation candidate lookups interact with the cache.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecommendationCacheMode {
+    /// Reuse fresh cached pages without network; serve stale cached pages as
+    /// an immediate preview while fetching fresh replacements.
+    #[default]
+    PreferCache,
+    /// Local ranking edits: use fresh cached candidates only, never fetch.
+    CacheOnly,
+    /// Explicit user refresh: bypass fresh cache entries to fetch new pages.
+    Refresh,
+}
+
 /// Payload for [`Request::ForYou`], boxed to keep [`Request`] and [`Command`] compact.
 pub struct ForYouRequest {
     pub account: bool,
-    /// Local ranking edits must not fetch any missing candidate pages.
-    pub cache_only: bool,
+    /// Controls how local candidate lookups read and refresh the cache.
+    pub cache_mode: RecommendationCacheMode,
     pub seeds: Vec<youtfast_logic::recommend::Seed>,
     pub taste: youtfast_logic::recommend::Taste,
     pub preferences: youtfast_storage::settings::Recommendations,
