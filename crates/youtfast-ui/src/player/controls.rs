@@ -142,6 +142,44 @@ pub(super) fn volume_icon(
     }
 }
 
+/// Only real wheel events change volume. Consume their smoothed tail as well
+/// so a notch over the volume control cannot also scroll the page.
+pub(super) fn wheel_volume(ui: &Ui, status: &Status, actions: &mut Vec<Action>) {
+    let change = ui.input_mut(|input| {
+        if !input.modifiers.is_none() {
+            return 0.0;
+        }
+        input.smooth_scroll_delta.y = 0.0;
+        input
+            .events
+            .iter()
+            .filter_map(|event| {
+                let egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    return None;
+                };
+                if !modifiers.is_none() {
+                    return None;
+                }
+                Some(match unit {
+                    egui::MouseWheelUnit::Point => delta.y / 8.0,
+                    _ => delta.y * 5.0,
+                })
+            })
+            .sum::<f32>()
+    });
+    if change != 0.0 {
+        actions.push(Action::SetVolume(
+            (status.volume + f64::from(change)).clamp(0.0, 100.0),
+        ));
+    }
+}
+
 /// The row under the seek bar.
 pub(super) fn buttons(
     ui: &mut Ui,
@@ -157,7 +195,7 @@ pub(super) fn buttons(
     // volume/time/chapter content. A long title must never push a control
     // beyond the edge of the video.
     let row = ui.available_rect_before_wrap();
-    let speed = (!at_live_edge(live, status) && status.speed != 1.0 && row.width() >= 900.0)
+    let speed = (!at_live_edge(live, status) && status.speed != 1.0)
         .then(|| {
             let galley = ui.painter().layout_no_wrap(
                 speed_label(status.speed),
@@ -213,8 +251,14 @@ pub(super) fn buttons(
         }
     }
     let (icon, hint) = volume_icon(status, locale);
-    if layout.mute && control_button(ui, icon, 18.0, &hint).clicked() {
-        actions.push(Action::ToggleMute);
+    if layout.mute {
+        let mute = control_button(ui, icon, 18.0, &hint);
+        if mute.clicked() {
+            actions.push(Action::ToggleMute);
+        }
+        if mode != Mode::Fullscreen && mute.hovered() {
+            wheel_volume(ui, status, actions);
+        }
     }
     if mode != Mode::Short && left_rect.width() >= 300.0 {
         let mut volume = if status.muted { 0.0 } else { status.volume };
@@ -226,6 +270,9 @@ pub(super) fn buttons(
             })
             .inner;
         remember_control_focus(&response);
+        if mode != Mode::Fullscreen && response.hovered() {
+            wheel_volume(ui, status, actions);
+        }
         if response.changed() {
             actions.push(Action::SetVolume(volume));
         }
@@ -323,7 +370,20 @@ pub(super) fn buttons(
             }
         }
         if let Some((galley, _)) = speed {
-            ui.label(galley);
+            let badge = ui
+                .add(
+                    egui::Label::new(galley)
+                        .selectable(false)
+                        .sense(Sense::click()),
+                )
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(tr(locale, "Playback speed"));
+            remember_control_focus(&badge);
+            if badge.clicked() {
+                state.player_menu = PlayerMenu::Speed;
+            } else if badge.secondary_clicked() || badge.middle_clicked() {
+                actions.push(Action::SetSpeed(1.0));
+            }
         }
     }
     (left.min_rect(), right.min_rect())

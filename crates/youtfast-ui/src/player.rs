@@ -333,6 +333,16 @@ pub fn player(
     }
     let recent = state.controls_until.filter(|until| *until > now);
     let menu_open = state.player_menu != PlayerMenu::Closed;
+    if mode == Mode::Fullscreen
+        && hovered
+        && !menu_open
+        && !state.palette_open
+        && !state.keys_open
+        && !state.cast.open
+        && !egui::Popup::is_any_open(ui.ctx())
+    {
+        controls::wheel_volume(ui, status, actions);
+    }
     let keyboard_focus = keyboard_video_focus(&response);
     let shown = menu_open
         || keyboard_focus
