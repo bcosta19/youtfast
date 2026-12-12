@@ -17,6 +17,8 @@ use youtfast_mpv::Status;
 /// Maximum number of recent history entries included in the command palette.
 pub const RECENT_HISTORY_LIMIT: usize = 25;
 
+// Rank the entire library, but bound drawing and cloning even after large imports.
+const DISPLAY_LIMIT: usize = 200;
 const ROW_HEIGHT: f32 = 38.0;
 
 /// Widget ID for the command palette's search text field.
@@ -133,6 +135,21 @@ pub struct PaletteItem {
     pub icon: Icon,
     pub actions: Vec<Action>,
     pub search_query: Option<String>,
+}
+
+impl PaletteItem {
+    fn command(category: &str, label: &str, icon: Icon, action: Action) -> Self {
+        Self {
+            category: category.into(),
+            label: label.into(),
+            icon,
+            actions: vec![action],
+            detail: None,
+            keywords: None,
+            shortcut: None,
+            search_query: None,
+        }
+    }
 }
 
 /// Builds the full unfiltered list of command palette items in logical order:
@@ -558,7 +575,76 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
         });
     }
 
+    let tabs = tr(locale, "Video tabs");
+    for (index, video) in state.video_tabs.videos().enumerate() {
+        let mut item = PaletteItem::command(
+            &tabs,
+            &video.title,
+            Icon::Play,
+            Action::SelectVideoTab(video.id.clone()),
+        );
+        if item.label.is_empty() {
+            item.label.clone_from(&video.id);
+        }
+        item.shortcut = (index < 9).then(|| format!("Ctrl/Cmd+{}", index + 1));
+        items.push(item);
+    }
+    let playlists = tr(locale, "Playlists");
+    items.extend(state.library.playlists().map(|playlist| {
+        PaletteItem::command(
+            &playlists,
+            &playlist.name,
+            Icon::Playlists,
+            Action::OpenPlaylist {
+                id: playlist.id.clone(),
+                name: playlist.name.clone(),
+            },
+        )
+    }));
+
+    let switch = tr(locale, "Switch account");
+    for (id, name) in switch_targets(state) {
+        let mut item = PaletteItem::command(&switch, &name, Icon::User, Action::SwitchAccount(id));
+        item.detail = Some(switch.to_string());
+        items.push(item);
+    }
+
+    let channels = tr(locale, "Subscriptions");
+    let mut seen = std::collections::HashSet::new();
+    for channel in subscribed_channels(state) {
+        if seen.insert(&channel.id) {
+            items.push(PaletteItem::command(
+                &channels,
+                &channel.name,
+                Icon::Subscriptions,
+                Action::OpenChannel(channel.clone()),
+            ));
+        }
+    }
     items
+}
+
+fn switch_targets(state: &State) -> impl Iterator<Item = (u32, String)> + '_ {
+    state
+        .library
+        .accounts
+        .iter()
+        .filter(|account| {
+            state.account != AccountState::SigningIn
+                && state.account != AccountState::SignedIn(account.id)
+                && !state.removing_accounts.contains(&account.id)
+        })
+        .map(|account| (account.id, account.name.clone()))
+}
+
+fn subscribed_channels(state: &State) -> impl Iterator<Item = &youtfast_core::model::Channel> {
+    state.library.subscriptions().iter().chain(
+        state
+            .account_subscriptions
+            .items()
+            .iter()
+            .filter(|_| state.signed_in()),
+    )
 }
 
 fn is_word_boundary(prev: char) -> bool {
@@ -826,6 +912,10 @@ struct CandidateKey {
     fullscreen: bool,
     transcript_open: bool,
     recent_searches: Vec<String>,
+    tabs: Vec<(String, String)>,
+    accounts: Vec<(u32, String)>,
+    playlists_stamp: u64,
+    subscriptions: u64,
     history_stamp: u64,
     history_len: usize,
     history_first_id: Option<String>,
@@ -861,6 +951,24 @@ impl CandidateKey {
                 .take(RECENT_SEARCHES_LIMIT)
                 .cloned()
                 .collect(),
+            tabs: state
+                .video_tabs
+                .videos()
+                .map(|v| (v.id.clone(), v.title.clone()))
+                .collect(),
+            accounts: switch_targets(state).collect(),
+            playlists_stamp: state.library.playlists_stamp(),
+            subscriptions: {
+                use std::hash::{Hash, Hasher};
+                let mut hash = std::hash::DefaultHasher::new();
+                state.library.subscriptions_stamp().hash(&mut hash);
+                if state.signed_in() {
+                    for channel in state.account_subscriptions.items() {
+                        (&channel.id, &channel.name, &channel.avatar).hash(&mut hash);
+                    }
+                }
+                hash.finish()
+            },
             history_stamp: state.library.history_stamp(),
             history_len: state.library.history().len(),
             history_first_id: state
@@ -919,6 +1027,7 @@ fn matching_items_cached(
         cache
             .candidates
             .iter()
+            .take(DISPLAY_LIMIT)
             .map(|(item, _)| item.clone())
             .collect::<Vec<_>>()
             .into()
@@ -935,6 +1044,7 @@ fn matching_items_cached(
         scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         scored
             .into_iter()
+            .take(DISPLAY_LIMIT)
             .map(|(_, index)| cache.candidates[index].0.clone())
             .collect::<Vec<_>>()
             .into()
@@ -1565,6 +1675,32 @@ mod tests {
                     .map(|item| item.label.as_str()),
                 expected
             );
+        }
+    }
+
+    #[test]
+    fn cached_commands_follow_library_and_tab_changes() {
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        let _ = matching_items_cached(&ctx, &state, None);
+        state.video_tabs.add(Video::from_id("abc".into()));
+        let channel = youtfast_core::model::Channel {
+            id: "UCtest".into(),
+            name: "Channel".into(),
+            avatar: None,
+        };
+        state.library.toggle_subscription(channel.clone());
+        let id = state.library.create_playlist("Mix").unwrap();
+        let items = matching_items_cached(&ctx, &state, None);
+        for action in [
+            Action::SelectVideoTab("abc".into()),
+            Action::OpenChannel(channel),
+            Action::OpenPlaylist {
+                id,
+                name: "Mix".into(),
+            },
+        ] {
+            assert!(items.iter().any(|item| item.actions == [action.clone()]));
         }
     }
 
