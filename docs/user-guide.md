@@ -50,6 +50,17 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Alt+← / →; mouse back / forward | Browse back / forward (Alt keys on Linux/Windows) |
 | Ctrl/Cmd+R | Refresh the current page |
 | Esc | Dismiss a menu/help/countdown, leave full screen, or go back |
+| Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Select search text, focus a visible filter, fill the highlighted suggestion, show shortcuts |
+| Cmd+[ / Cmd+] | Back / forward on macOS |
+| PageUp / PageDown, Home / End | Scroll by page, jump to the edges on pages without a list or player |
+| Ctrl/Cmd+T, Ctrl/Cmd+Shift+T, Ctrl/Cmd+1–9, Ctrl/Cmd+W | New tab, reopen last video, select by number, close |
+| J / K, ← / → | Grid rows and columns. H/L switch channel tabs or move horizontally in other grids |
+| Ctrl/Cmd+Enter, Q, W, X | On a video cursor, open a tab, enqueue, toggle Watch later, select |
+| S, =, Enter, Shift+Esc | Skip offered segment, reset speed, play now during countdown, close mini player |
+
+The palette also finds channels, tabs and local playlists. With no match, use Ctrl/Cmd+Enter to search YouTube explicitly. Drag tabs to reorder them or right-click for options. Reopening restores only the video in the same account session, using normal resume rules.
+
+Hold Space during playback for temporary 2×. Use the wheel over volume controls or in full screen. In PiP, use M, arrows, J/L, P to return or Esc to close. In Cast, Enter submits the focused field and Esc closes the picker. Clearing history, the queue, hidden videos or channel speeds requires confirmation.
 
 Text inputs and menus keep their own keys. Focused buttons own Space, and a
 focused volume slider keeps its arrow keys. Outside the player, ↑/↓ scroll the

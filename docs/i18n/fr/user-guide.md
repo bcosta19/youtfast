@@ -55,6 +55,17 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Alt+← / → ; boutons précédent / suivant de la souris | Naviguer en arrière / en avant (touches Alt sous Linux/Windows) |
 | Ctrl/Cmd+R | Actualiser la page actuelle |
 | Échap | Fermer un menu, l'aide ou un compte à rebours, quitter le plein écran ou revenir en arrière |
+| Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Sélectionner la recherche, activer un filtre visible, compléter la suggestion en surbrillance, afficher les raccourcis |
+| Cmd+[ / Cmd+] | Retour / suivant sur macOS |
+| PageUp / PageDown, Home / End | Défiler par page, atteindre les extrémités sans liste ni lecteur |
+| Ctrl/Cmd+T, Ctrl/Cmd+Shift+T, Ctrl/Cmd+1–9, Ctrl/Cmd+W | Nouvel onglet, rouvrir la dernière vidéo, choisir par numéro, fermer |
+| J / K, ← / → | Lignes et colonnes. H/L changent d’onglet de chaîne ou de colonne ailleurs |
+| Ctrl/Cmd+Enter, Q, W, X | Sur la vidéo ciblée, ouvrir un onglet, ajouter à la file, basculer À regarder plus tard, sélectionner |
+| S, =, Enter, Shift+Esc | Passer le segment proposé, rétablir la vitesse, lire pendant le décompte, fermer le mini-lecteur |
+
+La palette trouve aussi les chaînes, onglets et playlists locales. Sans résultat, utilisez Ctrl/Cmd+Enter pour lancer une recherche sur YouTube. Faites glisser les onglets pour les réordonner ou faites un clic droit pour les options. La réouverture restaure uniquement la vidéo dans la même session du compte avec la reprise habituelle.
+
+Maintenez Espace pendant la lecture pour passer temporairement à 2×. Utilisez la molette sur le volume ou en plein écran. En PiP, utilisez M, les flèches, J/L, P pour revenir ou Esc pour fermer. Pour la diffusion, Enter valide le champ actif et Esc ferme la fenêtre. Effacer l’historique, la file, les vidéos masquées ou les vitesses par chaîne demande confirmation.
 
 Les champs de texte et les menus conservent leurs propres touches. Les boutons
 ayant le focus gèrent Espace, et un curseur de volume ayant le focus conserve

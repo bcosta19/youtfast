@@ -54,6 +54,17 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Alt+← / →; Maustaste zurück / vor | Zurück / vor navigieren (Alt-Tasten unter Linux/Windows) |
 | Strg/Cmd+R | Aktuelle Seite neu laden |
 | Esc | Menü/Hilfe/Countdown schließen, Vollbild verlassen oder zurückgehen |
+| Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Suchtext auswählen, sichtbaren Filter fokussieren, markierten Vorschlag übernehmen, Tastenkürzel anzeigen |
+| Cmd+[ / Cmd+] | Zurück / vor unter macOS |
+| PageUp / PageDown, Home / End | Seitenweise blättern, ohne Liste oder Player zum Anfang oder Ende springen |
+| Ctrl/Cmd+T, Ctrl/Cmd+Shift+T, Ctrl/Cmd+1–9, Ctrl/Cmd+W | Neuer Tab, letztes Video erneut öffnen, nach Nummer auswählen, schließen |
+| J / K, ← / → | Zeilen und Spalten. H/L wechseln Kanal-Tabs oder sonst die Spalte |
+| Ctrl/Cmd+Enter, Q, W, X | Am Videocursor Tab öffnen, einreihen, Später ansehen umschalten, auswählen |
+| S, =, Enter, Shift+Esc | Angebotenes Segment überspringen, Tempo zurücksetzen, beim Countdown starten, Miniplayer schließen |
+
+Die Palette findet auch Kanäle, Tabs und lokale Playlists. Ohne Treffer startet Ctrl/Cmd+Enter eine Suche auf YouTube. Ziehen Sie Tabs zum Sortieren oder öffnen Sie das Kontextmenü per Rechtsklick. Erneutes Öffnen stellt nur das Video in derselben Kontositzung mit der normalen Fortsetzung wieder her.
+
+Halten Sie die Leertaste während der Wiedergabe für vorübergehend 2× gedrückt. Nutzen Sie das Mausrad am Lautstärkeregler oder im Vollbild. Im PiP funktionieren M, Pfeile, J/L, P zur Rückkehr und Esc zum Schließen. Beim Streamen bestätigt Enter das aktive Feld und Esc schließt das Fenster. Das Löschen von Verlauf, Warteschlange, ausgeblendeten Videos oder Kanalgeschwindigkeiten erfordert eine Bestätigung.
 
 Texteingaben und Menüs behalten ihre eigenen Tasten. Fokussierte Schaltflächen
 belegen die Leertaste, und ein fokussierter Lautstärkeregler behält seine

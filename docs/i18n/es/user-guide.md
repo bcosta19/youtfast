@@ -55,6 +55,17 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Alt+← / →; botones atrás / adelante del ratón | Navegar atrás / adelante (teclas Alt en Linux/Windows) |
 | Ctrl/Cmd+R | Actualizar la página actual |
 | Esc | Cerrar un menú/la ayuda/una cuenta atrás, salir de pantalla completa o volver atrás |
+| Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Seleccionar la búsqueda, enfocar un filtro visible, completar la sugerencia resaltada, mostrar atajos |
+| Cmd+[ / Cmd+] | Atrás / adelante en macOS |
+| PageUp / PageDown, Home / End | Desplazarse por página, ir a los extremos en páginas sin lista ni reproductor |
+| Ctrl/Cmd+T, Ctrl/Cmd+Shift+T, Ctrl/Cmd+1–9, Ctrl/Cmd+W | Nueva pestaña, reabrir el último vídeo, elegir por número, cerrar |
+| J / K, ← / → | Filas y columnas. H/L cambian pestañas del canal o se mueven horizontalmente en otras cuadrículas |
+| Ctrl/Cmd+Enter, Q, W, X | En el vídeo enfocado, abrir pestaña, añadir a la cola, alternar Ver más tarde, seleccionar |
+| S, =, Enter, Shift+Esc | Saltar segmento disponible, restablecer velocidad, reproducir durante la cuenta atrás, cerrar minirreproductor |
+
+La paleta también encuentra canales, pestañas y listas locales. Sin resultados, usa Ctrl/Cmd+Enter para buscar explícitamente en YouTube. Arrastra las pestañas para ordenarlas o haz clic derecho para ver opciones. Reabrir recupera solo el vídeo en la misma sesión de cuenta, con la reanudación habitual.
+
+Mantén Espacio durante la reproducción para 2× temporal. Usa la rueda sobre el volumen o en pantalla completa. En PiP usa M, flechas, J/L, P para volver o Esc para cerrar. Al transmitir, Enter envía el campo activo y Esc cierra la ventana. Borrar el historial, la cola, los vídeos ocultos o las velocidades por canal requiere confirmación.
 
 Los campos de texto y los menús conservan sus propias teclas. Los botones enfocados
 se quedan con el Espacio, y un control de volumen enfocado conserva sus teclas de

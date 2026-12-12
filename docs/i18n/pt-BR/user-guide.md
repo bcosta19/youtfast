@@ -53,6 +53,17 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Alt+← / →; botões voltar / avançar do mouse | Navegar para trás / para frente (teclas Alt no Linux/Windows) |
 | Ctrl/Cmd+R | Atualizar a página atual |
 | Esc | Fechar um menu/ajuda/contagem regressiva, sair da tela cheia ou voltar |
+| Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Selecionar a pesquisa, focar um filtro visível, preencher a sugestão destacada, mostrar atalhos |
+| Cmd+[ / Cmd+] | Voltar / avançar no macOS |
+| PageUp / PageDown, Home / End | Rolar por página, ir aos extremos em páginas sem lista nem player |
+| Ctrl/Cmd+T, Ctrl/Cmd+Shift+T, Ctrl/Cmd+1–9, Ctrl/Cmd+W | Nova aba, reabrir último vídeo, selecionar por número, fechar |
+| J / K, ← / → | Linhas e colunas da grade. H/L alternam abas do canal ou movem na horizontal nas outras grades |
+| Ctrl/Cmd+Enter, Q, W, X | No vídeo em foco, abrir aba, enfileirar, alternar Assistir mais tarde, selecionar |
+| S, =, Enter, Shift+Esc | Pular segmento disponível, restaurar velocidade, reproduzir na contagem regressiva, fechar miniplayer |
+
+A paleta também encontra canais, abas e playlists locais. Sem resultados, use Ctrl/Cmd+Enter para pesquisar explicitamente no YouTube. Arraste as abas para reordená-las ou clique com o botão direito para ver opções. Reabrir recupera apenas o vídeo na mesma sessão da conta, com a retomada normal.
+
+Segure Espaço na reprodução para 2× temporário. Use a roda sobre o volume ou em tela cheia. No PiP, use M, setas, J/L, P para voltar ou Esc para fechar. Na transmissão, Enter envia o campo em foco e Esc fecha a janela. Limpar histórico, fila, vídeos ocultos ou velocidades por canal exige confirmação.
 
 Campos de texto e menus mantêm suas próprias teclas. Botões em foco ficam com o
 Espaço, e um controle de volume em foco mantém as setas. Fora do player, ↑/↓

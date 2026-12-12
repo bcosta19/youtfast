@@ -53,6 +53,17 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Alt+← / →; pulsanti indietro / avanti del mouse | Naviga indietro / avanti (tasti Alt su Linux/Windows) |
 | Ctrl/Cmd+R | Aggiorna la pagina corrente |
 | Esc | Chiudi un menu/l'aiuto/un conto alla rovescia, esci dallo schermo intero o torna indietro |
+| Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Seleziona la ricerca, attiva un filtro visibile, completa il suggerimento evidenziato, mostra le scorciatoie |
+| Cmd+[ / Cmd+] | Indietro / avanti su macOS |
+| PageUp / PageDown, Home / End | Scorri per pagina, vai agli estremi senza elenco o lettore |
+| Ctrl/Cmd+T, Ctrl/Cmd+Shift+T, Ctrl/Cmd+1–9, Ctrl/Cmd+W | Nuova scheda, riapri ultimo video, scegli per numero, chiudi |
+| J / K, ← / → | Righe e colonne. H/L cambiano scheda del canale o colonna nelle altre griglie |
+| Ctrl/Cmd+Enter, Q, W, X | Sul video attivo apri scheda, accoda, alterna Guarda più tardi, seleziona |
+| S, =, Enter, Shift+Esc | Salta segmento proposto, ripristina velocità, riproduci durante il conto alla rovescia, chiudi miniplayer |
+
+La tavolozza trova anche canali, schede e playlist locali. Senza risultati usa Ctrl/Cmd+Enter per avviare una ricerca su YouTube. Trascina le schede per riordinarle o fai clic destro per le opzioni. La riapertura recupera solo il video nella stessa sessione dell’account con la normale ripresa.
+
+Tieni premuto Spazio durante la riproduzione per passare temporaneamente a 2×. Usa la rotella sul volume o a schermo intero. In PiP usa M, frecce, J/L, P per tornare o Esc per chiudere. Nella trasmissione Enter invia il campo attivo ed Esc chiude la finestra. Per cancellare cronologia, coda, video nascosti o velocità per canale serve conferma.
 
 I campi di testo e i menu mantengono i propri tasti. I pulsanti con il focus
 gestiscono lo Spazio e un cursore del volume con il focus mantiene i tasti freccia.
