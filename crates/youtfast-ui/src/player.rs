@@ -333,7 +333,8 @@ pub fn player(
         state.controls_until = Some(now + CONTROLS_FOR);
     }
     let recent = state.controls_until.filter(|until| *until > now);
-    let menu_open = state.player_menu != PlayerMenu::Closed;
+    let previous_menu = state.player_menu;
+    let menu_open = previous_menu != PlayerMenu::Closed;
     if mode == Mode::Fullscreen
         && hovered
         && !menu_open
@@ -522,7 +523,7 @@ pub fn player(
     );
     if state.player_menu != PlayerMenu::Closed
         && menu::menu(ui, rect, state, status, live, actions)
-        && menu_open
+        && state.player_menu == previous_menu
     {
         state.player_menu = PlayerMenu::Closed;
     }
@@ -836,6 +837,89 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn clicking_speed_badge_while_another_menu_is_open_switches_to_speed_menu() {
+        let ctx = egui::Context::default();
+        youtfast_appearance::theme::install_fonts(&ctx);
+        let mut state = State {
+            view: youtfast_core::model::View::Watch,
+            watching: Some(Video::from_id("aaaaaaaaaaa".into())),
+            player_menu: PlayerMenu::Main,
+            ..State::default()
+        };
+        let status = Status {
+            speed: 1.5,
+            duration: 120.0,
+            ..Status::default()
+        };
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0));
+        let mut actions = Vec::new();
+        let mut draw = |state: &mut State, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    player(
+                        ui,
+                        ui.max_rect(),
+                        state,
+                        Some(&status),
+                        None,
+                        Mode::Page,
+                        &mut actions,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let output = draw(&mut state, vec![]);
+        let badge = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "1.5×" => {
+                    Some(Rect::from_min_size(text.pos, text.galley.size()).center())
+                }
+                _ => None,
+            })
+            .expect("speed badge rendered");
+        for pressed in [true, false] {
+            draw(
+                &mut state,
+                vec![
+                    egui::Event::PointerMoved(badge),
+                    egui::Event::PointerButton {
+                        pos: badge,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert_eq!(state.player_menu, PlayerMenu::Speed);
+        let outside = pos2(40.0, 40.0);
+        for pressed in [true, false] {
+            draw(
+                &mut state,
+                vec![
+                    egui::Event::PointerMoved(outside),
+                    egui::Event::PointerButton {
+                        pos: outside,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert_eq!(state.player_menu, PlayerMenu::Closed);
     }
 
     #[test]
