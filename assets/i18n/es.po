@@ -2072,6 +2072,7 @@ msgstr "No se pueden crear más listas en este dispositivo"
 
 msgid "Playlist is full"
 msgstr "La lista está llena"
+
 msgid "Picture-in-picture"
 msgstr "Imagen en imagen"
 
@@ -2083,6 +2084,7 @@ msgstr "Reproduciendo en imagen en imagen"
 
 msgid "Return video to main window"
 msgstr "Devolver el vídeo a la ventana principal"
+
 msgid "Command palette"
 msgstr "Paleta de comandos"
 

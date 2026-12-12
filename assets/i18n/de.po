@@ -2072,6 +2072,7 @@ msgstr "Auf diesem Gerät können keine weiteren Playlists erstellt werden"
 
 msgid "Playlist is full"
 msgstr "Die Playlist ist voll"
+
 msgid "Picture-in-picture"
 msgstr "Bild-in-Bild"
 
@@ -2083,6 +2084,7 @@ msgstr "Wiedergabe im Bild-in-Bild-Fenster"
 
 msgid "Return video to main window"
 msgstr "Video zurück ins Hauptfenster"
+
 msgid "Command palette"
 msgstr "Befehlspalette"
 

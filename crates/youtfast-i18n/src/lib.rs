@@ -146,6 +146,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shortcut_help_uses_translated_palette_and_filter_labels() {
+        for &locale in Locale::ALL.iter().skip(1) {
+            for label in [
+                "Command palette",
+                "Focus filter",
+                "Tabs and lists",
+                "Reopen tab",
+            ] {
+                assert_ne!(gettext(locale, label), label, "{locale:?}: {label}");
+            }
+        }
+    }
+
+    #[test]
     fn interface_language_defaults_and_unknown_preferences_fall_back_to_english() {
         assert_eq!(Locale::default(), Locale::English);
         assert_eq!(

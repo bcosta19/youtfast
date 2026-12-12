@@ -2072,6 +2072,7 @@ msgstr "Non è possibile creare altre playlist su questo dispositivo"
 
 msgid "Playlist is full"
 msgstr "La playlist è piena"
+
 msgid "Picture-in-picture"
 msgstr "Picture-in-picture"
 
@@ -2083,6 +2084,7 @@ msgstr "In riproduzione in picture-in-picture"
 
 msgid "Return video to main window"
 msgstr "Riporta il video nella finestra principale"
+
 msgid "Command palette"
 msgstr "Tavolozza dei comandi"
 
