@@ -10,7 +10,8 @@ use youtfast_cast::{Action as CastAction, Control};
 use youtfast_i18n::{gettext as tr, message};
 
 pub fn show(ctx: &egui::Context, state: &mut State, actions: &mut Vec<Action>) {
-    let mut open = state.cast.open;
+    let mut open = state.cast.open
+        && !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let locale = state.settings.language;
     let width = (ctx.content_rect().width() - 48.0).clamp(240.0, 420.0);
     // egui pins a non-resizable window at its remembered height, a
@@ -288,7 +289,7 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    widgets::text_input(
+                    let field = widgets::text_input(
                         ui,
                         &palette,
                         &mut cast.address,
@@ -307,7 +308,7 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                         tr(locale, "Find TV").as_ref(),
                         widgets::ButtonStyle::Normal,
                     )
-                    .clicked()
+                    .clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     {
                         actions.push(Action::Cast(CastAction::FindYouTube(cast.address.clone())));
                     }
@@ -329,7 +330,7 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    widgets::text_input(
+                    let field = widgets::text_input(
                         ui,
                         &palette,
                         &mut cast.code,
@@ -348,7 +349,7 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                         tr(locale, "Link TV").as_ref(),
                         widgets::ButtonStyle::Normal,
                     )
-                    .clicked()
+                    .clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     {
                         actions.push(Action::Cast(CastAction::Link(std::mem::take(
                             &mut cast.code,
@@ -455,6 +456,29 @@ mod tests {
                 actions,
             );
         }
+    }
+
+    #[test]
+    fn escape_dismisses_picker_without_remote_actions() {
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        state.cast.open = true;
+        let mut actions = Vec::new();
+        render(
+            &ctx,
+            &mut state,
+            egui::vec2(900., 800.),
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            &mut actions,
+        );
+        assert!(!state.cast.open);
+        assert!(actions.is_empty());
     }
 
     #[test]
