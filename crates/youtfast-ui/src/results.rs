@@ -133,36 +133,6 @@ pub(crate) fn listing_keys(
     true
 }
 
-#[cfg(test)]
-mod grid_tests {
-    use super::*;
-    use egui::Key;
-
-    #[test]
-    fn moving_across_dates_respects_partial_rows() {
-        let grid = Grid {
-            frame: 0,
-            view: View::Home,
-            columns: 3,
-            groups: vec![0, 5, 6],
-        };
-        for (from, key, to) in [
-            (2, Key::J, 4),
-            (4, Key::J, 5),
-            (5, Key::J, 6),
-            (8, Key::K, 5),
-            (5, Key::K, 3),
-            (4, Key::L, 4),
-            (6, Key::H, 6),
-            (6, Key::L, 7),
-            (7, Key::J, 7),
-            (0, Key::K, 0),
-        ] {
-            assert_eq!(grid.step(from, 9, key), to);
-        }
-    }
-}
-
 /// A page's central panel with DESIGN.md's padding: 24 px at the sides,
 /// 16 px at the top.
 pub fn panel(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
@@ -793,6 +763,121 @@ pub fn centered(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use egui::Key;
+
+    #[test]
+    fn moving_across_dates_respects_partial_rows() {
+        let grid = Grid {
+            frame: 0,
+            view: View::Home,
+            columns: 3,
+            groups: vec![0, 5, 6],
+        };
+        for (from, key, to) in [
+            (2, Key::J, 4),
+            (4, Key::J, 5),
+            (5, Key::J, 6),
+            (8, Key::K, 5),
+            (5, Key::K, 3),
+            (4, Key::L, 4),
+            (6, Key::H, 6),
+            (6, Key::L, 7),
+            (7, Key::J, 7),
+            (0, Key::K, 0),
+        ] {
+            assert_eq!(grid.step(from, 9, key), to);
+        }
+    }
+
+    #[test]
+    fn grid_shortcuts_target_the_video_in_the_rendered_column() {
+        let videos: Vec<_> = (0..5).map(|i| Video::from_id(format!("{i:011}"))).collect();
+        let target = videos[4].clone();
+        let mut state = State {
+            view: View::Channel,
+            page_videos: Listing::Ready(videos),
+            cursor: 1,
+            cursor_active: true,
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        let mut actions = Vec::new();
+        let _ = ctx.run_ui(Default::default(), |ui| grid(ui, &state, 3, vec![]));
+        for key in [Key::J, Key::Q, Key::W, Key::X, Key::Enter] {
+            let modifiers = if key == Key::Enter {
+                egui::Modifiers::COMMAND
+            } else {
+                egui::Modifiers::NONE
+            };
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![
+                        egui::Event::ModifiersChanged(modifiers),
+                        egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ui| {
+                    crate::keys::handle(ui.ctx(), &mut state, None, &mut actions);
+                    grid(ui, &state, 3, vec![]);
+                },
+            );
+        }
+        assert!(state.is_cursor(4));
+        assert_eq!(
+            actions,
+            [
+                Action::Enqueue {
+                    video: target.clone(),
+                    next: false
+                },
+                Action::ToggleWatchLater(target.clone()),
+                Action::SelectVideo {
+                    id: target.id.clone(),
+                    index: 4,
+                    range: false
+                },
+                Action::OpenVideoTab(target)
+            ]
+        );
+    }
+
+    #[test]
+    fn recommendations_contribute_their_full_virtual_height_to_watch() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let state = State {
+            view: View::Watch,
+            ..Default::default()
+        };
+        let videos: Vec<_> = (0..100)
+            .map(|i| Video::from_id(format!("{i:011}")))
+            .collect();
+        for large in [false, true] {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(640., 480.),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let page = egui::ScrollArea::vertical().show(ui, |ui| {
+                        rows(ui, &state, &videos, large, false, &mut Vec::new())
+                    });
+                    assert!(page.content_size.y >= 106. * videos.len() as f32);
+                },
+            );
+        }
+    }
 
     #[test]
     fn loading_placeholders_keep_stable_geometry_at_phone_and_desktop_widths() {
