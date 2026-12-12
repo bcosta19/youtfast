@@ -80,7 +80,7 @@ pub fn mini(
             picture_rounded(ui, rect, radius, state, Some(status), surface);
             video_context_menu(&response, state, status, actions);
             // The part played, along the picture's bottom edge.
-            progress_strip(
+            if let Some(action) = progress_strip(
                 ui,
                 rect,
                 pic_r,
@@ -88,7 +88,9 @@ pub fn mini(
                 status.duration,
                 state.watching_live(),
                 palette.accent,
-            );
+            ) {
+                actions.push(action);
+            }
             let mut control_clicked = false;
             let mini_controls = egui::Id::new("mini-player-control-focus");
             let keyboard_focus = keyboard_video_focus(&response);

@@ -255,12 +255,33 @@ pub(super) fn progress_strip(
     duration: f64,
     watching_live: bool,
     accent: Color32,
-) {
-    if duration <= 0.0 || watching_live {
-        return;
+) -> Option<Action> {
+    if duration <= 0.0 || !duration.is_finite() || watching_live {
+        return None;
     }
-    let fraction = (position / duration).clamp(0.0, 1.0) as f32;
-    let track = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 3.0), rect.max);
+    let hit = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 18.0), rect.max);
+    let response = ui
+        .interact(
+            hit,
+            ui.id().with("compact-seek"),
+            egui::Sense::CLICK | egui::Sense::DRAG,
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let target = response
+        .interact_pointer_pos()
+        .filter(|_| {
+            response.clicked()
+                || response.dragged_by(egui::PointerButton::Primary)
+                || response.drag_stopped_by(egui::PointerButton::Primary)
+        })
+        .map(|p| egui::remap_clamp(p.x, rect.x_range(), 0.0..=1.0));
+    let fraction = target.unwrap_or((position / duration).clamp(0.0, 1.0) as f32);
+    let thickness = if response.hovered() || response.dragged() {
+        8.0
+    } else {
+        3.0
+    };
+    let track = Rect::from_min_max(pos2(rect.left(), rect.bottom() - thickness), rect.max);
     let track_radius = CornerRadius {
         nw: 0,
         ne: 0,
@@ -270,7 +291,7 @@ pub(super) fn progress_strip(
     ui.painter()
         .rect_filled(track, track_radius, Color32::from_white_alpha(45));
     let line = Rect::from_min_max(
-        pos2(rect.left(), rect.bottom() - 3.0),
+        pos2(rect.left(), rect.bottom() - thickness),
         pos2(rect.left() + rect.width() * fraction, rect.bottom()),
     );
     ui.painter().rect_filled(
@@ -283,6 +304,7 @@ pub(super) fn progress_strip(
         },
         accent,
     );
+    target.map(|fraction| Action::SeekFraction(f64::from(fraction)))
 }
 
 /// White text and icons, and hovers that read over any picture, whatever

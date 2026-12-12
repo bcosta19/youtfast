@@ -118,16 +118,19 @@ fn show_pip_contents(
         surface,
     );
 
-    if let Some(status) = status {
-        progress_strip(
+    // Keep the bottom edge available for native window resizing.
+    if let Some(status) = status
+        && let Some(action) = progress_strip(
             ui,
-            rect,
+            rect.shrink2(vec2(0.0, 7.0)),
             pip_r,
             status.position,
             status.duration,
             snapshot.watching_live,
             snapshot.palette.accent,
-        );
+        )
+    {
+        push_action(action);
     }
 
     let pip_controls = egui::Id::new("pip-player-control-focus");
@@ -412,6 +415,8 @@ mod tests {
 
         // Controls are visible because paused == true.
         run(vec![]);
+        run(click(screen.center_bottom() - vec2(0.0, 11.0)));
+        assert_eq!(bridge.take_actions(), vec![Action::SeekFraction(0.5)]);
         run(click(screen.center()));
         assert_eq!(bridge.take_actions(), vec![Action::TogglePause]);
 
