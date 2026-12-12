@@ -8,6 +8,21 @@ are the distribution record.
 
 ## [Unreleased]
 
+### Added
+
+- Press F1 for shortcuts covering search, grid navigation, video tabs and playback.
+  Drag tabs to reorder them or reopen the last closed video with Ctrl/Cmd+Shift+T.
+- Find subscriptions, playlists and open tabs in the command palette. If nothing
+  matches, Ctrl/Cmd+Enter explicitly searches YouTube.
+- Hold Space for temporary 2× playback. Seek and mute in the mini player and
+  picture-in-picture window, or use the wheel over volume controls or in full screen.
+
+### Changed
+
+- Escape goes back while browsing with the mini player. Shift+Esc closes it.
+- Clearing device history, the queue, hidden videos or saved channel speeds asks
+  for confirmation. Video cards share actions across both menus.
+
 ## [0.13.1] - 2026-12-09
 
 ### Changed
