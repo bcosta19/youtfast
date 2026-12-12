@@ -217,6 +217,25 @@ fn video_tab(
     } else if response.clicked() && !close_response.hovered() {
         actions.push(Action::SelectVideoTab(id.to_owned()));
     }
+    response.context_menu(|ui| {
+        if ui.button(tr(locale, "Copy link").as_ref()).clicked() {
+            actions.push(Action::CopyLink(video.url()));
+            ui.close();
+        }
+        if state.video_tabs.videos().nth(1).is_some()
+            && ui.button(tr(locale, "Close other tabs").as_ref()).clicked()
+        {
+            // Close the playing tab last to avoid starting intermediate videos.
+            let mut others: Vec<_> = state.video_tabs.videos().filter(|v| v.id != id).collect();
+            others.sort_by_key(|v| state.video_tabs.active() == Some(v.id.as_str()));
+            actions.extend(
+                others
+                    .into_iter()
+                    .map(|v| Action::CloseVideoTab(v.id.clone())),
+            );
+            ui.close();
+        }
+    });
     response.on_hover_text(hover);
 }
 
