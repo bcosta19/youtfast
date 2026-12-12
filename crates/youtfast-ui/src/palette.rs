@@ -296,13 +296,39 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
         actions: vec![Action::ToggleSidebar],
         search_query: None,
     });
+    let mut help = PaletteItem::command(
+        &action_category,
+        &tr(locale, "Keyboard shortcuts"),
+        Icon::Info,
+        Action::ShowShortcuts,
+    );
+    help.shortcut = Some("? / F1".into());
+    items.push(help);
+    items.push(PaletteItem::command(
+        &action_category,
+        &tr(locale, "Cast to TV"),
+        Icon::Cast,
+        Action::Cast(youtfast_cast::Action::Open),
+    ));
+    if state.supports_selection_view() {
+        items.push(PaletteItem::command(
+            &action_category,
+            &tr(locale, "Select"),
+            Icon::Check,
+            Action::ToggleSelectionMode,
+        ));
+    }
     if state.can_go_back {
         items.push(PaletteItem {
             category: action_category.clone(),
             label: tr(locale, "Back").into_owned(),
             detail: None,
             keywords: None,
-            shortcut: (!cfg!(target_os = "macos")).then(|| tr(locale, "Alt+←").into_owned()),
+            shortcut: Some(if cfg!(target_os = "macos") {
+                "Cmd+[".into()
+            } else {
+                tr(locale, "Alt+←").into_owned()
+            }),
             icon: Icon::Back,
             actions: vec![Action::Back],
             search_query: None,
@@ -314,7 +340,11 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
             label: tr(locale, "Forward").into_owned(),
             detail: None,
             keywords: None,
-            shortcut: (!cfg!(target_os = "macos")).then(|| tr(locale, "Alt+→").into_owned()),
+            shortcut: Some(if cfg!(target_os = "macos") {
+                "Cmd+]".into()
+            } else {
+                tr(locale, "Alt+→").into_owned()
+            }),
             icon: Icon::Forward,
             actions: vec![Action::Forward],
             search_query: None,
@@ -326,7 +356,7 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
             label: tr(locale, "New video tab").into_owned(),
             detail: None,
             keywords: Some(tr(locale, "New tab").into_owned()),
-            shortcut: None,
+            shortcut: Some("Ctrl/Cmd+T".into()),
             icon: Icon::Plus,
             actions: vec![Action::NewVideoTab],
             search_query: None,
@@ -345,8 +375,37 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
         });
     }
 
-    if state.watching.is_some() {
+    if let Some(video) = &state.watching {
         let player_category = tr(locale, "Player").into_owned();
+        let mut pip = PaletteItem::command(
+            &player_category,
+            &tr(locale, "Picture-in-picture"),
+            Icon::MiniPlayer,
+            Action::TogglePip,
+        );
+        pip.shortcut = Some("p".into());
+        pip.keywords = Some("PiP".into());
+        items.push(pip);
+        items.push(PaletteItem::command(
+            &player_category,
+            &tr(locale, "Copy video URL"),
+            Icon::Copy,
+            Action::CopyLink(video.url()),
+        ));
+        if status.is_some() {
+            items.push(PaletteItem::command(
+                &player_category,
+                &tr(locale, "Copy video URL at current time"),
+                Icon::Clock,
+                Action::CopyLinkAtCurrentTime,
+            ));
+        }
+        items.push(PaletteItem::command(
+            &player_category,
+            &tr(locale, "Open in browser"),
+            Icon::ExternalLink,
+            Action::OpenUrl(video.url()),
+        ));
         let paused = status.is_none_or(|s| s.paused);
         items.push(PaletteItem {
             category: player_category.clone(),
@@ -909,6 +968,8 @@ struct CandidateKey {
     paused: bool,
     muted: bool,
     in_watch: bool,
+    has_player: bool,
+    selection_supported: bool,
     fullscreen: bool,
     transcript_open: bool,
     recent_searches: Vec<String>,
@@ -942,6 +1003,8 @@ impl CandidateKey {
             device_sync_enabled: state.settings.device_sync.enabled,
             paused: watching && paused,
             muted: watching && muted,
+            has_player: status.is_some(),
+            selection_supported: state.supports_selection_view(),
             in_watch: watching && state.view == View::Watch,
             fullscreen: watching && state.view == View::Watch && state.fullscreen,
             transcript_open: watching && state.transcript_open,
@@ -1611,6 +1674,10 @@ mod tests {
             Action::Back,
             Action::Forward,
             Action::NewVideoTab,
+            Action::ShowShortcuts,
+            Action::Cast(youtfast_cast::Action::Open),
+            Action::TogglePip,
+            Action::CopyLinkAtCurrentTime,
             Action::TogglePause,
             Action::ToggleMute,
             Action::ToggleTheater,

@@ -2867,6 +2867,14 @@ impl App {
                 self.load_visible_for_you();
                 self.load_visible_home_feed();
             }
+            Action::ShowShortcuts => self.state.keys_open = true,
+            Action::CopyLinkAtCurrentTime => {
+                if let (Some(video), Some(player)) = (&self.state.watching, &self.player) {
+                    let seconds = player.status().position.max(0.0) as u64;
+                    let url = util::video_link(&video.id, Some(seconds));
+                    self.apply(ctx, Action::CopyLink(url));
+                }
+            }
             Action::CopyLink(url) => {
                 ctx.copy_text(url);
                 self.state.notice = Some("Link copied".to_owned());
