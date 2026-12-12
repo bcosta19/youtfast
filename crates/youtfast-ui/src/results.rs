@@ -28,7 +28,7 @@ pub(crate) fn grid(ui: &Ui, state: &State, columns: usize, groups: Vec<usize>) {
     let grid = Grid {
         frame: ui.ctx().cumulative_frame_nr(),
         view: state.view,
-        columns,
+        columns: columns.max(1),
         groups,
     };
     ui.data_mut(|data| data.insert_temp(egui::Id::new("listing grid"), grid));
@@ -105,6 +105,12 @@ pub(crate) fn listing_keys(
         let Some(Action::Open(video)) = super::open_at(state, state.cursor) else {
             return false;
         };
+        let modifiers = if key == Key::Enter {
+            egui::Modifiers::COMMAND
+        } else {
+            egui::Modifiers::NONE
+        };
+        ctx.input_mut(|input| input.consume_key(modifiers, key));
         actions.push(match key {
             Key::Enter => Action::OpenVideoTab(video),
             Key::Q => Action::Enqueue { video, next: false },
@@ -127,7 +133,15 @@ pub(crate) fn listing_keys(
     if count == 0 {
         return false;
     }
-    state.cursor = grid.step(state.cursor.min(count - 1), count, key);
+    ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+    if matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+        ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
+    state.cursor = if state.cursor_active {
+        grid.step(state.cursor.min(count - 1), count, key)
+    } else {
+        0
+    };
     state.cursor_moved = true;
     state.cursor_active = true;
     true
@@ -851,6 +865,58 @@ mod tests {
                 Action::OpenVideoTab(target)
             ]
         );
+    }
+
+    #[test]
+    fn fresh_grid_activates_first_card_consumes_keys_and_clamps_zero_columns() {
+        let videos: Vec<_> = (0..6).map(|i| Video::from_id(format!("{i:011}"))).collect();
+        let mut state = State {
+            view: View::Channel,
+            page_videos: Listing::Ready(videos),
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        let mut actions = Vec::new();
+        let step_key = |state: &mut State, actions: &mut Vec<Action>, cols: usize, key: Key| {
+            let mut still_pressed = false;
+            ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                },
+                |ui| {
+                    crate::keys::handle(ui.ctx(), state, None, actions);
+                    still_pressed = ui.input(|i| i.key_pressed(key));
+                    let _ = ui.button("focusable");
+                    grid(ui, state, cols, vec![]);
+                },
+            )
+            .textures_delta
+            .clear();
+            still_pressed
+        };
+
+        // Zero columns clamps to 1 instead of panicking on division.
+        ctx.run_ui(Default::default(), |ui| grid(ui, &state, 0, vec![]))
+            .textures_delta
+            .clear();
+        assert!(!step_key(&mut state, &mut actions, 3, Key::J));
+        assert!(state.is_cursor(0));
+
+        // Second J advances by one row (3 columns) to card 3.
+        assert!(!step_key(&mut state, &mut actions, 3, Key::J));
+        assert!(state.is_cursor(3));
+
+        // ArrowRight moves horizontally, consumes the key, and leaves focus unset.
+        assert!(!step_key(&mut state, &mut actions, 3, Key::ArrowRight));
+        assert!(state.is_cursor(4));
+        assert!(ctx.memory(|m| m.focused().is_none()));
     }
 
     #[test]
