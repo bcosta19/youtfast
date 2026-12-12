@@ -4,6 +4,38 @@ use super::*;
 /// Points a single `ArrowUp` or `ArrowDown` press scrolls the page.
 pub(super) const KEY_SCROLL_STEP: f32 = fastframe_scroll::WHEEL_STEP;
 
+// Escape releases an egui editor before shortcut dispatch. Remember who
+// owned the keystroke so it cannot also close playback or navigate away.
+pub(super) fn remember_editor(ctx: &egui::Context) {
+    let editing = ctx.text_edit_focused();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("editing-last-frame"), editing));
+}
+
+fn search_cursor(ctx: &egui::Context, query: &str, select: bool) {
+    use egui::text::{CCursor, CCursorRange};
+    let id = command_line_id();
+    ctx.memory_mut(|m| m.request_focus(id));
+    let mut edit = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let end = CCursor::new(query.chars().count());
+    edit.cursor.set_char_range(Some(if select {
+        CCursorRange::two(CCursor::default(), end)
+    } else {
+        CCursorRange::one(end)
+    }));
+    edit.store(ctx, id);
+}
+
+pub(super) fn focus_filter(ui: &egui::Ui, field: &egui::Response) {
+    if ui
+        .ctx()
+        .data_mut(|d| d.remove_temp::<bool>(egui::Id::new("focus-filter")))
+        .unwrap_or(false)
+    {
+        field.request_focus();
+        field.scroll_to_me(None);
+    }
+}
+
 pub(super) fn handle(
     ctx: &egui::Context,
     state: &mut State,
@@ -30,7 +62,43 @@ pub(super) fn handle(
     if ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Extra2)) {
         actions.push(Action::Forward);
     }
-    if ctx.text_edit_focused() || state.notifications_popup_open || egui::Popup::is_any_open(ctx) {
+    if state.notifications_popup_open || egui::Popup::is_any_open(ctx) {
+        return;
+    }
+    if !state.keys_open && state.player_menu == youtfast_app::PlayerMenu::Closed {
+        if ctx
+            .data(|d| d.get_temp::<bool>(egui::Id::new("editing-last-frame")))
+            .unwrap_or(false)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            state.suggestions.clear();
+            state.suggestion_cursor = None;
+            return;
+        }
+        if !state.fullscreen && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::L)) {
+            search_cursor(ctx, &state.query, true);
+            return;
+        }
+        if !state.fullscreen && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("focus-filter"), true));
+            return;
+        }
+        if ctx.memory(|m| m.had_focus_last_frame(command_line_id()))
+            && let Some(text) = state
+                .suggestion_cursor
+                .and_then(|n| state.suggestions.get(n))
+            && ctx.input_mut(|i| {
+                i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, Key::Tab)
+            })
+        {
+            state.query = text.clone();
+            state.suggestions.clear();
+            state.suggestion_cursor = None;
+            search_cursor(ctx, &state.query, false);
+            return;
+        }
+    }
+    if ctx.text_edit_focused() {
         return;
     }
     if !state.keys_open && state.player_menu == youtfast_app::PlayerMenu::Closed {
@@ -81,7 +149,8 @@ pub(super) fn handle(
                 == Some(id)
     });
     let controls_focused = focused && !player_focused;
-    let search_shortcut = !state.keys_open
+    let search_shortcut = !state.fullscreen
+        && !state.keys_open
         && state.player_menu == youtfast_app::PlayerMenu::Closed
         && ctx.input(|input| {
             input.key_pressed(Key::Slash)
@@ -96,7 +165,7 @@ pub(super) fn handle(
                 .events
                 .retain(|e| !matches!(e,egui::Event::Text(text) if text=="/"));
         });
-        ctx.memory_mut(|memory| memory.request_focus(command_line_id()));
+        search_cursor(ctx, &state.query, true);
         return;
     }
     ctx.input_mut(|input| {
@@ -635,6 +704,44 @@ mod tests {
         assert!(ctx.memory(|m| m.has_focus(command_line_id())));
         assert!(actions.is_empty());
     }
+    #[test]
+    fn escape_in_filter_only_releases_the_editor() {
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        let mut actions = Vec::new();
+        let mut query = String::from("local");
+        for escape in [false, true] {
+            let events = if escape {
+                vec![egui::Event::Key {
+                    key: Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]
+            } else {
+                vec![]
+            };
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    handle(ui.ctx(), &mut state, None, &mut actions);
+                    let field = ui.text_edit_singleline(&mut query);
+                    if !escape {
+                        field.request_focus();
+                    }
+                    remember_editor(ui.ctx());
+                },
+            );
+            assert_eq!(ctx.text_edit_focused(), !escape);
+        }
+        assert_eq!(query, "local");
+        assert!(actions.is_empty());
+    }
+
     fn press(state: &mut State, key: Key, modifiers: egui::Modifiers) -> Vec<Action> {
         let ctx = egui::Context::default();
         let mut actions = Vec::new();

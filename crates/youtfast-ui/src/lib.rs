@@ -59,6 +59,9 @@ pub fn frame(
 ) {
     show(ui, state, status, surface, actions);
     palette::restore_focus(ui.ctx(), state);
+    keys::remember_editor(ui.ctx());
+    ui.ctx()
+        .data_mut(|d| d.remove::<bool>(egui::Id::new("focus-filter")));
     release_speed_hold(ui.ctx(), state, actions);
 }
 

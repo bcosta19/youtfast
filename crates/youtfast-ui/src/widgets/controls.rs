@@ -799,7 +799,9 @@ pub fn search_field(
     locale: Locale,
     config: SearchField<'_>,
 ) -> Response {
-    search_field_with_submit(ui, palette, text, hint, locale, config).0
+    let field = search_field_with_submit(ui, palette, text, hint, locale, config).0;
+    crate::keys::focus_filter(ui, &field);
+    field
 }
 
 /// Returns the text edit response and whether the embedded search button activated.

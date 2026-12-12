@@ -44,11 +44,12 @@ pub(super) fn transcript(
                 ui.label(RichText::new(&extras.language).strong());
                 ui.checkbox(&mut state.transcript_follow, tr(locale, "Follow video"));
             });
-            ui.add(
+            let field = ui.add(
                 egui::TextEdit::singleline(&mut state.transcript_query)
                     .hint_text(tr(locale, "Search transcript"))
                     .desired_width(ui.available_width()),
             );
+            crate::keys::focus_filter(ui, &field);
             match &extras.transcript {
                 Err(error) => {
                     ui.label(youtfast_i18n::message(locale, error));
