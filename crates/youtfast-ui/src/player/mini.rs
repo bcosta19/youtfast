@@ -34,7 +34,7 @@ pub fn mini(
     actions: &mut Vec<Action>,
 ) {
     let locale: Locale = state.settings.language;
-    let (Some(_watching), Some(status)) = (&state.watching, status) else {
+    let (Some(watching), Some(status)) = (&state.watching, status) else {
         return;
     };
     if status.idle {
@@ -135,6 +135,36 @@ pub fn mini(
                 {
                     control_clicked = true;
                     actions.push(Action::TogglePause);
+                }
+                let mute = rect.right_top() + vec2(-52.0, 20.0);
+                let (icon, hint) = super::controls::volume_icon(status, locale);
+                if over
+                    .scope_builder(place(18.0, mute), |ui| {
+                        mini_control(
+                            crate::widgets::icon_button(ui, icon, 18.0, &hint),
+                            mini_controls,
+                        )
+                    })
+                    .inner
+                {
+                    control_clicked = true;
+                    actions.push(Action::ToggleMute);
+                }
+                if ui.rect_contains_pointer(rect) {
+                    let title = Rect::from_min_max(
+                        rect.left_top() + vec2(74.0, 5.0),
+                        rect.right_top() + vec2(-74.0, 35.0),
+                    );
+                    over.put(
+                        title,
+                        egui::Label::new(
+                            egui::RichText::new(state.display_title(watching))
+                                .font(theme::medium(13.0))
+                                .color(Color32::WHITE),
+                        )
+                        .truncate()
+                        .selectable(false),
+                    );
                 }
                 let previous = state.previous_video();
                 let next = state.next_video();

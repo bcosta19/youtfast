@@ -131,6 +131,17 @@ impl ButtonLayout {
     }
 }
 
+pub(super) fn volume_icon(
+    status: &Status,
+    locale: Locale,
+) -> (Icon, std::borrow::Cow<'static, str>) {
+    if status.muted || status.volume <= 0.0 {
+        (Icon::VolumeMuted, tr(locale, "Unmute (m)"))
+    } else {
+        (Icon::Volume, tr(locale, "Mute (m)"))
+    }
+}
+
 /// The row under the seek bar.
 pub(super) fn buttons(
     ui: &mut Ui,
@@ -201,11 +212,7 @@ pub(super) fn buttons(
             actions.push(Action::PlayNext);
         }
     }
-    let (icon, hint) = if status.muted || status.volume <= 0.0 {
-        (Icon::VolumeMuted, tr(locale, "Unmute (m)"))
-    } else {
-        (Icon::Volume, tr(locale, "Mute (m)"))
-    };
+    let (icon, hint) = volume_icon(status, locale);
     if layout.mute && control_button(ui, icon, 18.0, &hint).clicked() {
         actions.push(Action::ToggleMute);
     }

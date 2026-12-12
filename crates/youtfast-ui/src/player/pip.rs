@@ -198,6 +198,22 @@ fn show_pip_contents(
             push_action(Action::TogglePause);
         }
 
+        if let Some(status) = status {
+            let (icon, hint) = super::controls::volume_icon(status, locale);
+            let mute = rect.right_top() + vec2(-52.0, 20.0);
+            if over
+                .scope_builder(place(18.0, mute), |ui| {
+                    pip_control(
+                        crate::widgets::icon_button(ui, icon, 18.0, &hint),
+                        pip_controls,
+                    )
+                })
+                .inner
+            {
+                control_clicked = true;
+                push_action(Action::ToggleMute);
+            }
+        }
         let top_left = rect.left_top() + vec2(20.0, 20.0);
         if over
             .scope_builder(place(18.0, top_left), |ui| {
@@ -420,6 +436,8 @@ mod tests {
         run(click(screen.center()));
         assert_eq!(bridge.take_actions(), vec![Action::TogglePause]);
 
+        run(click(screen.right_top() + vec2(-52.0, 20.0)));
+        assert_eq!(bridge.take_actions(), vec![Action::ToggleMute]);
         run(click(screen.left_top() + vec2(20.0, 20.0)));
         assert_eq!(bridge.take_actions(), vec![Action::ReturnFromPip]);
 
