@@ -26,6 +26,10 @@ pub fn input_id() -> egui::Id {
     egui::Id::new("command-palette-input")
 }
 
+fn clear_queue_id() -> egui::Id {
+    egui::Id::new("palette-clear-queue")
+}
+
 fn moved_id() -> egui::Id {
     egui::Id::new("command-palette-cursor-moved")
 }
@@ -66,6 +70,7 @@ pub fn open(ctx: &egui::Context, state: &mut State) {
     egui::Popup::close_all(ctx);
     let previous_focus = ctx.memory(|memory| memory.focused());
     ctx.data_mut(|data| {
+        data.remove::<bool>(clear_queue_id());
         data.insert_temp(was_open_id(), true);
         data.insert_temp(focus_pending_id(), true);
         data.insert_temp(previous_focus_id(), previous_focus);
@@ -310,6 +315,14 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
         Icon::Cast,
         Action::Cast(youtfast_cast::Action::Open),
     ));
+    if !state.queue.is_empty() {
+        items.push(PaletteItem::command(
+            &action_category,
+            &tr(locale, "Clear queue"),
+            Icon::Trash,
+            Action::ClearQueue,
+        ));
+    }
     if state.supports_selection_view() {
         items.push(PaletteItem::command(
             &action_category,
@@ -970,6 +983,7 @@ struct CandidateKey {
     in_watch: bool,
     has_player: bool,
     selection_supported: bool,
+    has_queue: bool,
     fullscreen: bool,
     transcript_open: bool,
     recent_searches: Vec<String>,
@@ -1005,6 +1019,7 @@ impl CandidateKey {
             muted: watching && muted,
             has_player: status.is_some(),
             selection_supported: state.supports_selection_view(),
+            has_queue: !state.queue.is_empty(),
             in_watch: watching && state.view == View::Watch,
             fullscreen: watching && state.view == View::Watch && state.fullscreen,
             transcript_open: watching && state.transcript_open,
@@ -1162,11 +1177,12 @@ fn take_enter(input: &mut egui::InputState) -> bool {
         if let egui::Event::Key {
             key: Key::Enter,
             pressed: true,
+            repeat,
             modifiers,
             ..
         } = event
         {
-            activate |= modifiers.matches_logically(egui::Modifiers::NONE);
+            activate |= !*repeat && modifiers.matches_logically(egui::Modifiers::NONE);
             false
         } else {
             true
@@ -1272,6 +1288,18 @@ pub(super) fn show(
         )
         .show(ctx, |ui| {
             ui.set_width(width);
+            if ctx.data(|d| d.get_temp::<bool>(clear_queue_id()).unwrap_or(false)) {
+                ui.label(tr(locale, "Clear queue?"));
+                ui.horizontal(|ui| {
+                    if ui.button(tr(locale, "Clear")).clicked() || keys.enter {
+                        actions.push(Action::ClearQueue);
+                        close(ctx, state);
+                    } else if ui.button(tr(locale, "Cancel")).clicked() {
+                        cancel(ctx, state);
+                    }
+                });
+                return;
+            }
             let field = widgets::search_field(
                 ui,
                 &raised,
@@ -1371,7 +1399,12 @@ pub(super) fn show(
         });
 
     if let Some(item) = chosen {
-        execute_item(ctx, state, item, actions);
+        if item.actions == [Action::ClearQueue] {
+            ctx.data_mut(|d| d.insert_temp(clear_queue_id(), true));
+            ctx.request_repaint();
+        } else {
+            execute_item(ctx, state, item, actions);
+        }
     } else if state.palette_open && response.should_close() {
         cancel(ctx, state);
     }
@@ -1920,6 +1953,41 @@ mod tests {
             assert!(!ctx.memory(|memory| memory.has_focus(search)));
             assert_eq!(state.query, "previous search");
         }
+    }
+
+    #[test]
+    fn clearing_the_queue_needs_a_fresh_confirmation() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut state = sample_state();
+        state.queue.push(Video::from_id("queued".into()));
+        open(&ctx, &mut state);
+        run_frame(&ctx, &mut state, vec![]);
+        let enter = key_press(Key::Enter, egui::Modifiers::NONE);
+        assert!(
+            run_frame(
+                &ctx,
+                &mut state,
+                vec![egui::Event::Text("Clear queue".into()), enter.clone()]
+            )
+            .is_empty()
+        );
+        let mut held = enter.clone();
+        if let egui::Event::Key { repeat, .. } = &mut held {
+            *repeat = true;
+        }
+        assert!(run_frame(&ctx, &mut state, vec![held]).is_empty());
+        let release = egui::Event::Key {
+            key: Key::Enter,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+            physical_key: None,
+        };
+        assert_eq!(
+            run_frame(&ctx, &mut state, vec![release, enter]),
+            [Action::ClearQueue]
+        );
     }
 
     #[test]
