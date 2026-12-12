@@ -853,11 +853,21 @@ fn notice_toast(ctx: &egui::Context, state: &State, actions: &mut Vec<Action>) {
     } else {
         (Icon::Info, palette.secondary, palette.outline)
     };
+    let lift = if state.view != View::Watch
+        && state.watching.is_some()
+        && !state.mini_closed
+        && !state.pip_open
+    {
+        ctx.memory(|m| m.area_rect(egui::Id::new("mini-player")))
+            .map_or(0., |rect| rect.height() + 12.)
+    } else {
+        0.
+    };
     egui::Area::new(egui::Id::new("notice"))
         .order(egui::Order::Foreground)
         .anchor(
             egui::Align2::RIGHT_BOTTOM,
-            vec2(-20.0, -20.0 + 12.0 * (1.0 - reveal)),
+            vec2(-20.0, -20.0 - lift + 12.0 * (1.0 - reveal)),
         )
         .show(ctx, |ui| {
             Frame::new()

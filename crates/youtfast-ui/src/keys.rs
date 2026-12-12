@@ -171,6 +171,11 @@ pub(super) fn handle(
     if !focused && state.view != View::Watch && results::listing_keys(ctx, state, actions) {
         return;
     }
+    if !state.keys_open && state.player_menu != youtfast_app::PlayerMenu::Closed {
+        player::menu_keys(ctx, state);
+        return;
+    }
+    let mut space = false;
     let page = ctx.content_rect().height() * 0.8;
     ctx.input_mut(|input| {
         if input.key_pressed(Key::Questionmark) || input.key_pressed(Key::F1) {
@@ -200,12 +205,6 @@ pub(super) fn handle(
         }
         if input.consume_key(forward.0, forward.1) {
             actions.push(Action::Forward);
-            return;
-        }
-        if state.player_menu != youtfast_app::PlayerMenu::Closed {
-            if input.consume_key(egui::Modifiers::NONE, Key::Escape) {
-                state.player_menu = youtfast_app::PlayerMenu::Closed;
-            }
             return;
         }
         if let Some(first) = consume_once(input, egui::Modifiers::COMMAND, Key::R) {
@@ -281,9 +280,8 @@ pub(super) fn handle(
             if input.key_pressed(Key::C) {
                 actions.push(Action::ToggleCaptions);
             }
-            if (!focused || player_focused) && input.consume_key(egui::Modifiers::NONE, Key::Space)
-            {
-                actions.push(Action::TogglePause);
+            if !controls_focused {
+                space = consume_once(input, egui::Modifiers::NONE, Key::Space) == Some(true);
             }
             if input.modifiers.shift && input.key_pressed(Key::N) {
                 actions.push(Action::PlayNext);
@@ -399,6 +397,12 @@ pub(super) fn handle(
             }
             return;
         }
+        if !controls_focused {
+            player::overlay_keys(state, status, input, actions);
+        }
+        if input.key_pressed(Key::Equals) && !input.modifiers.shift {
+            actions.push(Action::SetSpeed(1.0));
+        }
         if input.key_pressed(Key::K) {
             actions.push(Action::TogglePause);
         }
@@ -491,6 +495,9 @@ pub(super) fn handle(
             });
         }
     });
+    if space {
+        player::space_pressed(ctx, state, status, actions);
+    }
 }
 
 /// Consumes a shortcut that must act once: `Some(true)` on its first press,
