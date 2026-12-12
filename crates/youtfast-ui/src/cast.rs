@@ -459,6 +459,38 @@ mod tests {
     }
 
     #[test]
+    fn enter_submits_only_the_focused_picker_field() {
+        for (field, expected) in [
+            ("cast-ip-input", CastAction::FindYouTube("192.0.2.1".into())),
+            ("cast-code-input", CastAction::Link("123456789012".into())),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = fixture();
+            let mut actions = Vec::new();
+            let size = egui::vec2(900., 800.);
+            state.cast.address = "192.0.2.1".into();
+            state.cast.code = "123456789012".into();
+            render(&ctx, &mut state, size, vec![], &mut actions);
+            ctx.memory_mut(|m| m.request_focus(egui::Id::new(field)));
+            render(&ctx, &mut state, size, vec![], &mut actions);
+            render(
+                &ctx,
+                &mut state,
+                size,
+                vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                &mut actions,
+            );
+            assert_eq!(actions, vec![Action::Cast(expected)]);
+        }
+    }
+
+    #[test]
     fn escape_dismisses_picker_without_remote_actions() {
         let ctx = egui::Context::default();
         let mut state = State::default();
