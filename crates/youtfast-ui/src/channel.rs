@@ -313,9 +313,6 @@ fn channel_search(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
     if query != state.channel_query {
         actions.push(Action::SetChannelQuery(query.clone()));
     }
-    if field.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-        field.surrender_focus();
-    }
     if field.lost_focus()
         && ui.input(|input| input.key_pressed(egui::Key::Enter))
         && !query.trim().is_empty()

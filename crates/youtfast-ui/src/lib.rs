@@ -354,10 +354,6 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                         locale,
                         search,
                     );
-                    if field.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                        field.surrender_focus();
-                        state.suggestions.clear();
-                    }
                     if field.changed() {
                         state.suggestions.clear();
                         state.suggestion_cursor = None;
