@@ -2870,7 +2870,12 @@ impl App {
             Action::ShowShortcuts => self.state.keys_open = true,
             Action::CopyLinkAtCurrentTime => {
                 if let (Some(video), Some(player)) = (&self.state.watching, &self.player) {
-                    let seconds = player.status().position.max(0.0) as u64;
+                    let position = player.status().position;
+                    let seconds = if position.is_finite() {
+                        position.max(0.0) as u64
+                    } else {
+                        0
+                    };
                     let url = util::video_link(&video.id, Some(seconds));
                     self.apply(ctx, Action::CopyLink(url));
                 }

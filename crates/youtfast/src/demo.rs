@@ -692,7 +692,7 @@ impl eframe::App for Demo {
                 }
                 Action::ClearQueue => self.state.queue.clear(),
                 Action::DismissNotice => self.state.notice = None,
-                Action::CopyLink(_) => {
+                Action::CopyLink(_) | Action::CopyLinkAtCurrentTime => {
                     self.state.notice =
                         Some(tr(self.state.settings.language, "Link copied (demo)").into_owned())
                 }
