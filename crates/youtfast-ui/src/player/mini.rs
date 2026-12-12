@@ -79,18 +79,6 @@ pub fn mini(
             });
             picture_rounded(ui, rect, radius, state, Some(status), surface);
             video_context_menu(&response, state, status, actions);
-            // The part played, along the picture's bottom edge.
-            if let Some(action) = progress_strip(
-                ui,
-                rect,
-                pic_r,
-                status.position,
-                status.duration,
-                state.watching_live(),
-                palette.accent,
-            ) {
-                actions.push(action);
-            }
             let mut control_clicked = false;
             let mini_controls = egui::Id::new("mini-player-control-focus");
             let keyboard_focus = keyboard_video_focus(&response);
@@ -106,6 +94,19 @@ pub fn mini(
                     radius,
                     Color32::from_black_alpha((120.0 * overlay_fade) as u8),
                 );
+            }
+            // The part played, along the picture's bottom edge.
+            if let Some(action) = progress_strip(
+                ui,
+                rect,
+                pic_r,
+                status.position,
+                status.duration,
+                state.watching_live(),
+                palette.accent,
+            ) {
+                control_clicked = true;
+                actions.push(action);
             }
             if controls_visible {
                 ctx.data_mut(|data| data.insert_temp(mini_controls, Vec::<egui::Id>::new()));

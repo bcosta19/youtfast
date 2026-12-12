@@ -118,21 +118,6 @@ fn show_pip_contents(
         surface,
     );
 
-    // Keep the bottom edge available for native window resizing.
-    if let Some(status) = status
-        && let Some(action) = progress_strip(
-            ui,
-            rect.shrink2(vec2(0.0, 7.0)),
-            pip_r,
-            status.position,
-            status.duration,
-            snapshot.watching_live,
-            snapshot.palette.accent,
-        )
-    {
-        push_action(action);
-    }
-
     let pip_controls = egui::Id::new("pip-player-control-focus");
     let keyboard_focus = keyboard_video_focus(&response);
     let paused = status.is_some_and(|s| s.paused);
@@ -162,6 +147,22 @@ fn show_pip_contents(
             CornerRadius::ZERO,
             Color32::from_black_alpha((120.0 * overlay_fade) as u8),
         );
+    }
+
+    // Keep the bottom and side resize edges available for native window resizing.
+    if let Some(status) = status
+        && let Some(action) = progress_strip(
+            ui,
+            rect.shrink2(vec2(7.0, 7.0)),
+            0,
+            status.position,
+            status.duration,
+            snapshot.watching_live,
+            snapshot.palette.accent,
+        )
+    {
+        control_clicked = true;
+        push_action(action);
     }
 
     if controls_visible {
@@ -433,6 +434,9 @@ mod tests {
 
         // Controls are visible because paused == true.
         run(vec![]);
+        // Clicking inside the side resize edge must not seek.
+        run(click(screen.left_bottom() + vec2(3.0, -11.0)));
+        assert!(bridge.take_actions().is_empty());
         run(click(screen.center_bottom() - vec2(0.0, 11.0)));
         assert_eq!(bridge.take_actions(), vec![Action::SeekFraction(0.5)]);
         run(click(screen.center()));
