@@ -168,8 +168,12 @@ pub(super) fn handle(
         search_cursor(ctx, &state.query, true);
         return;
     }
+    if !focused && state.view != View::Watch && results::listing_keys(ctx, state, actions) {
+        return;
+    }
+    let page = ctx.content_rect().height() * 0.8;
     ctx.input_mut(|input| {
-        if input.key_pressed(Key::Questionmark) {
+        if input.key_pressed(Key::Questionmark) || input.key_pressed(Key::F1) {
             state.keys_open = !state.keys_open;
             return;
         }
@@ -179,11 +183,22 @@ pub(super) fn handle(
             }
             return;
         }
-        if input.modifiers.alt && input.key_pressed(Key::ArrowLeft) && !cfg!(target_os = "macos") {
+        let (back, forward) = if cfg!(target_os = "macos") {
+            (
+                (egui::Modifiers::COMMAND, Key::OpenBracket),
+                (egui::Modifiers::COMMAND, Key::CloseBracket),
+            )
+        } else {
+            (
+                (egui::Modifiers::ALT, Key::ArrowLeft),
+                (egui::Modifiers::ALT, Key::ArrowRight),
+            )
+        };
+        if input.consume_key(back.0, back.1) {
             actions.push(Action::Back);
             return;
         }
-        if input.modifiers.alt && input.key_pressed(Key::ArrowRight) && !cfg!(target_os = "macos") {
+        if input.consume_key(forward.0, forward.1) {
             actions.push(Action::Forward);
             return;
         }
@@ -228,7 +243,25 @@ pub(super) fn handle(
         {
             return;
         }
-        if input.key_pressed(Key::B) {
+        if !controls_focused && !state.fullscreen {
+            let up = input.count_and_consume_key(egui::Modifiers::NONE, Key::PageUp);
+            let down = input.count_and_consume_key(egui::Modifiers::NONE, Key::PageDown);
+            state.page_scroll += page * (up as f32 - down as f32);
+            if state.view != View::Watch
+                && (input.key_pressed(Key::Home) || input.key_pressed(Key::End))
+                && cursor_count(state) == 0
+            {
+                // Finite so the scroll animation can clamp to the content bounds.
+                state.page_scroll = if input.key_pressed(Key::Home) {
+                    1e7
+                } else {
+                    -1e7
+                };
+            }
+        }
+        if input.key_pressed(Key::B)
+            && !(state.view == View::Watch && (state.settings.theater || state.fullscreen))
+        {
             actions.push(Action::ToggleSidebar);
         }
         let playing = state.watching.is_some() && (!state.mini_closed || state.pip_open);
@@ -358,7 +391,7 @@ pub(super) fn handle(
                     Action::ExitSelectionMode
                 } else if state.pip_open {
                     Action::ClosePip
-                } else if playing {
+                } else if playing && input.modifiers.shift {
                     Action::CloseMiniPlayer
                 } else {
                     Action::Back
@@ -740,6 +773,28 @@ mod tests {
         }
         assert_eq!(query, "local");
         assert!(actions.is_empty());
+    }
+
+    #[test]
+    fn paging_and_browsing_leave_playback_alone() {
+        let mut state = State {
+            view: View::Watch,
+            watching: Some(youtfast_core::model::Video::from_id("abcdefghijk".into())),
+            ..Default::default()
+        };
+        assert!(press(&mut state, Key::PageDown, egui::Modifiers::NONE).is_empty());
+        assert!(state.page_scroll < 0.);
+        state.view = View::Settings;
+        assert_eq!(
+            press(&mut state, Key::Escape, egui::Modifiers::NONE),
+            vec![Action::Back]
+        );
+        assert_eq!(
+            press(&mut state, Key::Escape, egui::Modifiers::SHIFT),
+            vec![Action::CloseMiniPlayer]
+        );
+        assert!(press(&mut state, Key::Home, egui::Modifiers::NONE).is_empty());
+        assert!(state.page_scroll > 0.);
     }
 
     fn press(state: &mut State, key: Key, modifiers: egui::Modifiers) -> Vec<Action> {

@@ -188,7 +188,15 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                             ui,
                             Icon::Back,
                             18.0,
-                            tr(locale, "Back (Alt+←)").as_ref(),
+                            tr(
+                                locale,
+                                if cfg!(target_os = "macos") {
+                                    "Back (Cmd+[)"
+                                } else {
+                                    "Back (Alt+←)"
+                                },
+                            )
+                            .as_ref(),
                         )
                         .clicked()
                         {
@@ -200,7 +208,15 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                             ui,
                             Icon::Forward,
                             18.0,
-                            tr(locale, "Forward (Alt+→)").as_ref(),
+                            tr(
+                                locale,
+                                if cfg!(target_os = "macos") {
+                                    "Forward (Cmd+])"
+                                } else {
+                                    "Forward (Alt+→)"
+                                },
+                            )
+                            .as_ref(),
                         )
                         .clicked()
                         {
@@ -211,7 +227,15 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                         ui,
                         Icon::Refresh,
                         18.0,
-                        tr(locale, "Refresh page").as_ref(),
+                        tr(
+                            locale,
+                            if cfg!(target_os = "macos") {
+                                "Refresh page (Cmd+R)"
+                            } else {
+                                "Refresh page (Ctrl+R)"
+                            },
+                        )
+                        .as_ref(),
                     )
                     .clicked()
                     {
@@ -1052,7 +1076,14 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                 ("1–9", "Views (outside the video)"),
                 ("?", "Show this list"),
                 ("Esc", "Close or go back"),
-                ("Alt+← / →", "Back / forward"),
+                (
+                    if cfg!(target_os = "macos") {
+                        "Cmd+[ / ]"
+                    } else {
+                        "Alt+← / →"
+                    },
+                    "Back / forward",
+                ),
                 ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous video tab"),
                 ("Ctrl/Cmd+W", "Close tab"),
                 ("Space", "Play/pause in miniplayer"),
