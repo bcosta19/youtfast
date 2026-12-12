@@ -77,6 +77,11 @@ pub fn show(ui: &mut Ui, state: &State, channel: &Channel, actions: &mut Vec<Act
     let locale = state.settings.language;
 
     results::panel(ui, |ui| {
+        if !state.page_videos.items().is_empty()
+            && !matches!(state.channel_tab, ChannelTab::About | ChannelTab::Playlists)
+        {
+            results::selection_bar(ui, state, actions);
+        }
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -144,12 +149,7 @@ pub fn show(ui: &mut Ui, state: &State, channel: &Channel, actions: &mut Vec<Act
                 match &state.channel_tab {
                     ChannelTab::About => about(ui, state, actions),
                     ChannelTab::Playlists => playlists(ui, state, actions),
-                    tab => {
-                        if has_videos {
-                            results::selection_bar(ui, state, actions);
-                        }
-                        videos(ui, state, tab, actions);
-                    }
+                    tab => videos(ui, state, tab, actions),
                 }
             });
     });

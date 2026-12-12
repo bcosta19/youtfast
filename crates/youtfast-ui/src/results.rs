@@ -221,47 +221,51 @@ fn rows<'a>(
     let locale = state.settings.language;
 
     let videos: Vec<&Video> = videos.into_iter().collect();
-    egui::ScrollArea::vertical()
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            let height = if large {
-                (ui.available_width() / 2.0).clamp(168.0, 360.0) * 9.0 / 16.0 + 12.0
-            } else {
-                106.0
-            };
-            virtual_rows(
+    let mut draw = |ui: &mut Ui| {
+        let height = if large {
+            (ui.available_width() / 2.0).clamp(168.0, 360.0) * 9.0 / 16.0 + 12.0
+        } else {
+            106.0
+        };
+        virtual_rows(
+            ui,
+            height,
+            videos.len(),
+            state.cursor_moved.then_some(state.cursor),
+            |ui, index| {
+                let video = videos[index];
+                let selected = state.is_cursor(index);
+                let watched = widgets::watched(&state.library, video);
+                let response = if large {
+                    widgets::video_row_large(ui, state, video, watched, selected, locale)
+                } else {
+                    widgets::video_row(ui, state, video, None, watched, selected, locale)
+                };
+                if selected && state.cursor_moved {
+                    response.clone().scroll_to_me(None);
+                }
+                let selectable = (state.view != View::Watch).then_some(index);
+                widgets::video_interactions_at(ui, &response, state, video, selectable, actions);
+            },
+        );
+        if more {
+            widgets::more_row(
                 ui,
-                height,
-                videos.len(),
-                state.cursor_moved.then_some(state.cursor),
-                |ui, index| {
-                    let video = videos[index];
-                    let selected = state.is_cursor(index);
-                    let watched = widgets::watched(&state.library, video);
-                    let response = if large {
-                        widgets::video_row_large(ui, state, video, watched, selected, locale)
-                    } else {
-                        widgets::video_row(ui, state, video, None, watched, selected, locale)
-                    };
-                    if selected && state.cursor_moved {
-                        response.clone().scroll_to_me(None);
-                    }
-                    let selectable = (state.view != View::Watch).then_some(index);
-                    widgets::video_interactions_at(
-                        ui, &response, state, video, selectable, actions,
-                    );
-                },
+                state,
+                &state.results_more_state,
+                state.results_more.is_some(),
+                actions,
             );
-            if more {
-                widgets::more_row(
-                    ui,
-                    state,
-                    &state.results_more_state,
-                    state.results_more.is_some(),
-                    actions,
-                );
-            }
-        });
+        }
+    };
+    // Up next and Related share the watch page's own scroll offset.
+    if state.view == View::Watch {
+        draw(ui);
+    } else {
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, draw);
+    }
 }
 
 pub fn virtual_rows(
