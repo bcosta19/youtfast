@@ -127,7 +127,7 @@ sha2 = "0.11"
 hmac = "0.13"
 # InnerTube's SAPISIDHASH authorization header is SHA-1 over
 # "timestamp SAPISID origin"; the protocol requires SHA-1, not a newer hash.
-sha1 = "0.10"
+sha1 = "0.11"
 # InnerTube's continuation tokens and search `params` are base64-encoded
 # protobuf messages.
 base64 = "0.23"
