@@ -569,15 +569,17 @@ fn extract_sapisid(cookie: &str) -> Option<String> {
 
 /// Builds the `SAPISIDHASH` Authorization header for YouTube web requests.
 fn sapisid_authorization(sapisid: &str, timestamp: i64) -> String {
-    let input = format!("{timestamp} {sapisid} {ORIGIN}");
-    let digest = sha1_hex(input.as_bytes());
-    format!("SAPISIDHASH {timestamp}_{digest}")
-}
-
-/// SHA-1 (RFC 3174) for `SAPISIDHASH` header generation.
-fn sha1_hex(data: &[u8]) -> String {
     use sha1::Digest as _;
-    format!("{:x}", sha1::Sha1::digest(data))
+    use std::fmt::Write as _;
+
+    let input = format!("{timestamp} {sapisid} {ORIGIN}");
+    let digest = sha1::Sha1::digest(input.as_bytes());
+    let mut header = format!("SAPISIDHASH {timestamp}_");
+    header.reserve(digest.len() * 2);
+    for byte in digest {
+        write!(header, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    header
 }
 
 // ---------------------------------------------------------------------------
