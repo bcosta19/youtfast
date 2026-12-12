@@ -15,8 +15,8 @@ mod pip;
 mod surface;
 
 pub(crate) use menu::menu_keys;
-pub use mini::mini;
 pub(crate) use mini::active_rect as mini_rect;
+pub use mini::mini;
 pub(crate) use overlays::overlay_keys;
 pub use pip::pip;
 
