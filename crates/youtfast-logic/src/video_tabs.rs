@@ -20,6 +20,8 @@ pub struct VideoTabs<C = ()> {
     /// tab goes through `open`, so it clears too. Background `add` and closing
     /// other tabs leave it alone.
     new_tab_pending: bool,
+    // Only metadata, never a snapshot with streams or private watch state.
+    last_closed: Option<Video>,
 }
 
 impl<C> Default for VideoTabs<C> {
@@ -28,6 +30,7 @@ impl<C> Default for VideoTabs<C> {
             tabs: Vec::new(),
             active: None,
             new_tab_pending: false,
+            last_closed: None,
         }
     }
 }
@@ -125,11 +128,23 @@ impl<C> VideoTabs<C> {
             && (self.new_tab_pending || self.video(id).is_some())
     }
 
+    pub fn forget_closed(&mut self) {
+        self.last_closed = None;
+    }
+
+    /// Reinsert a closed tab before selecting it so the current one survives.
+    pub fn reopen(&mut self) -> Option<String> {
+        let video = self.last_closed.take()?;
+        let id = video.id.clone();
+        self.add(video);
+        Some(id)
+    }
+
     pub fn close(&mut self, id: &str) {
         let Some(index) = self.tabs.iter().position(|tab| tab.video.id == id) else {
             return;
         };
-        self.tabs.remove(index);
+        self.last_closed = Some(self.tabs.remove(index).video);
         if self.tabs.is_empty() {
             self.new_tab_pending = false;
         }
@@ -145,6 +160,22 @@ impl<C> VideoTabs<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopen_preserves_the_current_tab_and_drops_private_context() {
+        let mut tabs = VideoTabs::default();
+        tabs.open(Video::from_id("a".into()));
+        tabs.add(Video::from_id("b".into()));
+        tabs.stash("b", "private");
+        tabs.close("b");
+        assert_eq!(tabs.reopen().as_deref(), Some("b"));
+        assert_eq!(tabs.active(), Some("a"));
+        assert_eq!(tabs.take_context("b"), None);
+        assert_eq!(tabs.reopen(), None);
+        tabs.close("a");
+        tabs.forget_closed();
+        assert_eq!(tabs.reopen(), None);
+    }
 
     #[test]
     fn background_open_preserves_selection_and_switch_returns_contexts() {

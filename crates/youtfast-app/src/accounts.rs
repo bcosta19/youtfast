@@ -165,6 +165,7 @@ impl App {
         self.active_streams = None;
         self.direct_fallback = None;
         self.evict_all_warm_slots();
+        self.state.video_tabs.forget_closed();
         for snapshot in self.state.video_tabs.contexts_mut() {
             snapshot.clear_account_data();
         }

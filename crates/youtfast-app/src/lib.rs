@@ -2365,7 +2365,17 @@ impl App {
                 self.apply(ctx, Action::Navigate(View::Home));
                 self.state.video_tabs.request_new_tab();
             }
-            Action::CloseVideoTab(id) => self.close_video_tab(ctx, &id),
+            Action::ReopenVideoTab => {
+                if let Some(id) = self.state.video_tabs.reopen() {
+                    self.apply(ctx, Action::SelectVideoTab(id));
+                }
+            }
+            Action::CloseVideoTab(id) => {
+                if self.state.view != View::Watch && self.state.video_tabs.video(&id).is_some() {
+                    self.state.notice = Some("Tab closed".into());
+                }
+                self.close_video_tab(ctx, &id);
+            }
             Action::LoadExtras => self.load_extras(),
             Action::ToggleTranscript => {
                 self.state.transcript_open = !self.state.transcript_open;
