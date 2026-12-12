@@ -4,6 +4,18 @@ use super::*;
 /// Points a single `ArrowUp` or `ArrowDown` press scrolls the page.
 pub(super) const KEY_SCROLL_STEP: f32 = fastframe_scroll::WHEEL_STEP;
 
+const DIGITS: [Key; 9] = [
+    Key::Num1,
+    Key::Num2,
+    Key::Num3,
+    Key::Num4,
+    Key::Num5,
+    Key::Num6,
+    Key::Num7,
+    Key::Num8,
+    Key::Num9,
+];
+
 // Escape releases an egui editor before shortcut dispatch. Remember who
 // owned the keystroke so it cannot also close playback or navigate away.
 pub(super) fn remember_editor(ctx: &egui::Context) {
@@ -103,6 +115,29 @@ pub(super) fn handle(
     }
     if !state.keys_open && state.player_menu == youtfast_app::PlayerMenu::Closed {
         let handled = ctx.input_mut(|input| {
+            let command = egui::Modifiers::COMMAND;
+            if let Some(first) = consume_once(input, command | egui::Modifiers::SHIFT, Key::T) {
+                if first {
+                    actions.push(Action::ReopenVideoTab);
+                }
+                return true;
+            }
+            if let Some(first) = consume_once(input, command, Key::T) {
+                if first {
+                    actions.push(Action::NewVideoTab);
+                }
+                return true;
+            }
+            if input.modifiers.command {
+                for (n, digit) in DIGITS.iter().enumerate() {
+                    if let Some(first) = consume_once(input, command, *digit) {
+                        if first && let Some(video) = state.video_tabs.videos().nth(n) {
+                            actions.push(Action::SelectVideoTab(video.id.clone()));
+                        }
+                        return true;
+                    }
+                }
+            }
             if let Some(first) = consume_once(input, egui::Modifiers::COMMAND, Key::W) {
                 if first && let Some(id) = state.video_tabs.active() {
                     actions.push(Action::CloseVideoTab(id.to_owned()));
@@ -296,18 +331,7 @@ pub(super) fn handle(
         if state.view != View::Watch {
             // The number keys follow the buttons as the sidebar shows them.
             let views = sidebar_views(state);
-            let digits = [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-                Key::Num9,
-            ];
-            if let Some(index) = digits.iter().position(|key| input.key_pressed(*key))
+            if let Some(index) = DIGITS.iter().position(|key| input.key_pressed(*key))
                 && let Some(view) = views.get(index)
             {
                 actions.push(Action::Navigate(*view));
@@ -616,6 +640,17 @@ mod tests {
     #[test]
     fn video_tab_shortcuts_cycle_and_close_without_player_actions() {
         for (key, modifiers, expected) in [
+            (Key::T, egui::Modifiers::COMMAND, Action::NewVideoTab),
+            (
+                Key::T,
+                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                Action::ReopenVideoTab,
+            ),
+            (
+                Key::Num2,
+                egui::Modifiers::COMMAND,
+                Action::SelectVideoTab("b".into()),
+            ),
             (
                 Key::Tab,
                 egui::Modifiers::CTRL,
