@@ -110,7 +110,13 @@ pub(super) fn restore_focus(ctx: &egui::Context, state: &State) {
     // egui still blocks the background layer while drawing the dismissal frame.
     // Restore focus only after those widgets have been registered.
     if let Some(id) = ctx
-        .data_mut(|data| data.remove_temp::<Option<egui::Id>>(previous_focus_id()))
+        .data_mut(|data| {
+            // Account changes may dismiss the palette without calling close().
+            // Drop private rows and pending actions on either dismissal path.
+            data.remove::<PaletteCacheHandle>(cache_id());
+            data.remove::<bool>(clear_queue_id());
+            data.remove_temp::<Option<egui::Id>>(previous_focus_id())
+        })
         .flatten()
         && ctx
             .read_response(id)
@@ -1069,6 +1075,10 @@ struct PaletteCache {
 #[derive(Clone, Default)]
 struct PaletteCacheHandle(std::sync::Arc<std::sync::Mutex<PaletteCache>>);
 
+fn cache_id() -> egui::Id {
+    egui::Id::new("command-palette-cache")
+}
+
 fn matching_items_cached(
     ctx: &egui::Context,
     state: &State,
@@ -1079,9 +1089,7 @@ fn matching_items_cached(
     let cache_arc = ctx.data_mut(|data| {
         std::sync::Arc::clone(
             &data
-                .get_temp_mut_or_default::<PaletteCacheHandle>(egui::Id::new(
-                    "command-palette-cache",
-                ))
+                .get_temp_mut_or_default::<PaletteCacheHandle>(cache_id())
                 .0,
         )
     });
@@ -1776,6 +1784,37 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn dismissing_the_palette_drops_private_channels_and_pending_clear() {
+        use youtfast_core::model::{Channel, Listing};
+        let ctx = egui::Context::default();
+        let mut state = State {
+            account: AccountState::SignedIn(1),
+            account_subscriptions: Listing::Ready(vec![Channel {
+                id: "UCtest".into(),
+                name: "Private".into(),
+                avatar: None,
+            }]),
+            ..Default::default()
+        };
+        open(&ctx, &mut state);
+        let has_channel = |state: &State| {
+            matching_items_cached(&ctx, state, None)
+                .iter()
+                .any(|item| item.label == "Private")
+        };
+        assert!(has_channel(&state));
+        ctx.data_mut(|d| d.insert_temp(clear_queue_id(), true));
+        state.palette_open = false;
+        state.account = AccountState::SignedOut;
+        restore_focus(&ctx, &state);
+        assert!(
+            ctx.data(|d| d.get_temp::<PaletteCacheHandle>(cache_id()).is_none()
+                && d.get_temp::<bool>(clear_queue_id()).is_none())
+        );
+        assert!(!has_channel(&state));
     }
 
     #[test]
