@@ -751,7 +751,9 @@ fn paint_card_preview_strip(
         palette.secondary,
     );
 
-    if strip_resp.clicked() {
+    if strip_resp.middle_clicked() || (strip_resp.clicked() && ui.input(|i| i.modifiers.command)) {
+        actions.push(Action::OpenVideoTab(video.clone()));
+    } else if strip_resp.clicked() {
         actions.push(Action::Open(video.clone()));
     }
     strip_resp.hovered().then(|| {

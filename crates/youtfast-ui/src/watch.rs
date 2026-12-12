@@ -1926,7 +1926,11 @@ fn queue(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     })
                     .inner;
                 let response = row.inner;
-                if response.clicked() {
+                if response.middle_clicked()
+                    || (response.clicked() && ui.input(|i| i.modifiers.command))
+                {
+                    actions.push(Action::OpenVideoTab(video.clone()));
+                } else if response.clicked() {
                     actions.push(Action::Open(video.clone()));
                 }
                 if row.response.dnd_hover_payload::<QueueDrag>().is_some() {
