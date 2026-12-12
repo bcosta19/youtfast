@@ -1081,10 +1081,12 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
         .show(ctx, |ui| {
             let shell: &[(&'static str, &'static str)] = &[
                 ("Ctrl/Cmd+K", "Command palette"),
-                ("/", "Focus search"),
+                ("/ · Ctrl/Cmd+L", "Focus search"),
+                ("Ctrl/Cmd+F", "Focus filter"),
+                ("Tab", "Fill suggestion"),
                 ("Enter", "Search or open link"),
                 ("1–9", "Views (outside the video)"),
-                ("?", "Show this list"),
+                ("? / F1", "Show this list"),
                 ("Esc", "Close or go back"),
                 (
                     if cfg!(target_os = "macos") {
@@ -1107,8 +1109,30 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                 ("a", "Next account"),
                 ("b", "Sidebar"),
             ];
+            let gestures: &[(&str, &str)] = &[
+                ("Ctrl/Cmd+T", "New video tab"),
+                ("Ctrl/Cmd+Shift+T", "Reopen tab"),
+                ("Ctrl/Cmd+1–9", "Video tabs"),
+                ("Shift+Esc", "Close miniplayer"),
+                ("PageUp / PageDown", "Scroll page"),
+                ("Mouse 4 / 5", "Back / forward"),
+                ("Ctrl/Cmd+Enter", "Open in new tab"),
+                ("q", "Add to queue"),
+                ("w", "Watch later"),
+                ("x", "Select"),
+                ("← / →", "Grid columns"),
+                ("Ctrl/Cmd+A", "Select all"),
+                ("Shift+click", "Select range"),
+                ("Ctrl+click", "Open in new tab"),
+                ("Middle click", "Open or close tab"),
+            ];
             let player: &[(&'static str, &'static str)] = &[
                 ("Space / k", "Play or pause"),
+                ("Hold Space / click", "Temporary 2×"),
+                ("Double click", "Full screen"),
+                ("s", "Skip segment"),
+                ("Enter", "Play now"),
+                ("=", "1×"),
                 ("← / →", "Back / forward 5 s"),
                 ("j / l", "Back / forward 10 s"),
                 ("0–9", "Seek to 0–90%"),
@@ -1157,7 +1181,7 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                     .fold(0.0, f32::max);
                 key + 12.0 + label
             };
-            let shell_width = measured(shell);
+            let shell_width = measured(shell).max(measured(gestures));
             let player_width = measured(player);
             let gap = 48.0;
             let natural = shell_width + gap + player_width;
@@ -1203,6 +1227,11 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                         }
                     });
             };
+            let general = |ui: &mut egui::Ui| {
+                column(ui, "keys-shell", "General", shell);
+                ui.add_space(20.);
+                column(ui, "keys-gestures", "Tabs and lists", gestures);
+            };
             egui::ScrollArea::vertical()
                 // The floating scrollbar sits on this margin instead of
                 // against the longest description.
@@ -1217,7 +1246,7 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                             ui.allocate_ui_with_layout(
                                 vec2(shell_width, 0.0),
                                 Layout::top_down(Align::Min),
-                                |ui| column(ui, "keys-shell", "General", shell),
+                                |ui| general(ui),
                             );
                             ui.add_space((gap - ui.spacing().item_spacing.x).max(0.0));
                             ui.allocate_ui_with_layout(
@@ -1228,11 +1257,11 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                         });
                     } else if width > 740.0 {
                         ui.columns(2, |columns| {
-                            column(&mut columns[0], "keys-shell", "General", shell);
+                            general(&mut columns[0]);
                             column(&mut columns[1], "keys-player", "Player", player);
                         });
                     } else {
-                        column(ui, "keys-shell", "General", shell);
+                        general(ui);
                         ui.add_space(20.0);
                         column(ui, "keys-player", "Player", player);
                     }
