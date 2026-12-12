@@ -1857,6 +1857,48 @@ mod tests {
     }
 
     #[test]
+    fn slash_selects_unicode_query_and_tab_completes_without_submission() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut state = State {
+            query: "café 🦀".into(),
+            ..Default::default()
+        };
+        let mut actions = Vec::new();
+        let key = |key| {
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                repeat: false,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        };
+        sidebar_label_x(&ctx, &mut state, 0, vec![], &mut actions);
+        sidebar_label_x(&ctx, &mut state, 1, key(Key::Slash), &mut actions);
+        sidebar_label_x(
+            &ctx,
+            &mut state,
+            2,
+            vec![egui::Event::Text("rust".into())],
+            &mut actions,
+        );
+        assert_eq!(state.query, "rust");
+        state.suggestions = vec!["rust egui".into()];
+        state.suggestion_cursor = Some(0);
+        sidebar_label_x(&ctx, &mut state, 3, key(Key::Tab), &mut actions);
+        sidebar_label_x(
+            &ctx,
+            &mut state,
+            4,
+            vec![egui::Event::Text("!".into())],
+            &mut actions,
+        );
+        assert_eq!(state.query, "rust egui!");
+        assert!(!actions.iter().any(|a| matches!(a, Action::Search(_))));
+    }
+
+    #[test]
     fn editing_search_clears_stale_suggestions_before_the_next_response() {
         let ctx = egui::Context::default();
         youtfast_appearance::theme::install_fonts(&ctx);

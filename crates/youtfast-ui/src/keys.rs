@@ -26,7 +26,10 @@ pub(super) fn remember_editor(ctx: &egui::Context) {
 fn search_cursor(ctx: &egui::Context, query: &str, select: bool) {
     use egui::text::{CCursor, CCursorRange};
     let id = command_line_id();
-    ctx.memory_mut(|m| m.request_focus(id));
+    ctx.memory_mut(|m| {
+        m.move_focus(egui::FocusDirection::None);
+        m.request_focus(id);
+    });
     let mut edit = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
     let end = CCursor::new(query.chars().count());
     edit.cursor.set_char_range(Some(if select {
