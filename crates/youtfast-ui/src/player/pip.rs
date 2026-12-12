@@ -141,16 +141,14 @@ fn show_pip_contents(
         || keyboard_focus
         || focused_control(ui.ctx(), pip_controls);
 
-    if !ui.ctx().memory(|m| m.focused().is_some())
-        || keyboard_focus
-        || focused_control(ui.ctx(), pip_controls)
+    let button_focused = focused_control(ctx, pip_controls);
+    if (ctx.memory(|m| m.focused().is_none()) || keyboard_focus || button_focused)
+        && let Some(action) = ctx.input_mut(|input| pip_shortcut(input, status, button_focused))
     {
-        if let Some(action) = ctx.input_mut(|input| pip_shortcut(input, status)) {
-            let exit = matches!(action, Action::ClosePip | Action::ReturnFromPip);
-            push_action(action);
-            if exit {
-                return;
-            }
+        let exit = matches!(action, Action::ClosePip | Action::ReturnFromPip);
+        push_action(action);
+        if exit {
+            return;
         }
     }
 
@@ -279,6 +277,7 @@ fn show_pip_contents(
 fn pip_shortcut(
     input: &mut egui::InputState,
     status: Option<&youtfast_app::player::PictureStatus>,
+    button_focused: bool,
 ) -> Option<Action> {
     let (key, repeat) = input.events.iter().find_map(|event| match event {
         egui::Event::Key {
@@ -293,6 +292,7 @@ fn pip_shortcut(
     let action = match key {
         Key::Escape if !repeat => Action::ClosePip,
         Key::P if !repeat => Action::ReturnFromPip,
+        Key::Space if button_focused => return None,
         Key::Space | Key::K if !repeat => Action::TogglePause,
         Key::M if !repeat => Action::ToggleMute,
         Key::ArrowLeft => Action::SeekBy(-5.0),
@@ -393,6 +393,7 @@ mod tests {
         };
         let status = Status {
             paused: true,
+            volume: 50.,
             duration: 120.0,
             position: 30.0,
             ..Status::default()
@@ -414,6 +415,7 @@ mod tests {
 
         for (key, action) in [
             (Key::M, Action::ToggleMute),
+            (Key::ArrowUp, Action::SetVolume(55.)),
             (Key::J, Action::SeekBy(-10.0)),
             (Key::ArrowRight, Action::SeekBy(5.0)),
             (Key::P, Action::ReturnFromPip),

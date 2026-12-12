@@ -155,6 +155,7 @@ impl PipBridge {
 
 #[derive(PartialEq)]
 struct StatusKey {
+    silent: bool,
     paused: bool,
     idle: bool,
     buffering: bool,
@@ -180,6 +181,7 @@ struct SnapshotKey<'a> {
 fn snapshot_key(snapshot: &PipSnapshot) -> SnapshotKey<'_> {
     SnapshotKey {
         status: snapshot.status.as_ref().map(|s| StatusKey {
+            silent: s.muted || s.volume <= 0.0,
             paused: s.paused,
             idle: s.idle,
             buffering: s.buffering,
