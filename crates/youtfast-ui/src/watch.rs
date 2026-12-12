@@ -1846,14 +1846,16 @@ fn queue(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
         &tr(locale, "Queue"),
         Some(state.queue.len()),
         |ui| {
-            if widgets::button(
-                ui,
-                &state.palette,
-                &tr(locale, "Clear"),
-                widgets::ButtonStyle::Normal,
-            )
-            .clicked()
-            {
+            if widgets::confirm_clear(
+                widgets::button(
+                    ui,
+                    &state.palette,
+                    &tr(locale, "Clear"),
+                    widgets::ButtonStyle::Normal,
+                ),
+                locale,
+                "Queue",
+            ) {
                 actions.push(Action::ClearQueue);
             }
             for (index, video) in state.queue.iter().enumerate() {

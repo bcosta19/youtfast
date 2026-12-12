@@ -281,14 +281,16 @@ pub(super) fn playback(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 CONTROL_WIDTH,
                 |ui| {
                     ui.add_enabled_ui(channel_count > 0, |ui| {
-                        if widgets::button(
-                            ui,
-                            &card,
-                            &tr(locale, "Clear"),
-                            widgets::ButtonStyle::Normal,
-                        )
-                        .clicked()
-                        {
+                        if widgets::confirm_clear(
+                            widgets::button(
+                                ui,
+                                &card,
+                                &tr(locale, "Clear"),
+                                widgets::ButtonStyle::Normal,
+                            ),
+                            locale,
+                            "Per-channel playback speeds",
+                        ) {
                             actions.push(Action::ClearChannelSpeeds);
                         }
                     });
@@ -430,14 +432,16 @@ pub(super) fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 CONTROL_WIDTH,
                 |ui| {
                     ui.add_enabled_ui(hidden_count > 0, |ui| {
-                        if widgets::button(
-                            ui,
-                            &card,
-                            &tr(locale, "Clear"),
-                            widgets::ButtonStyle::Normal,
-                        )
-                        .clicked()
-                        {
+                        if widgets::confirm_clear(
+                            widgets::button(
+                                ui,
+                                &card,
+                                &tr(locale, "Clear"),
+                                widgets::ButtonStyle::Normal,
+                            ),
+                            locale,
+                            "Hidden videos",
+                        ) {
                             actions.push(Action::ClearHiddenVideos);
                         }
                     });
@@ -1138,6 +1142,45 @@ mod tests {
     use egui::vec2;
     use youtfast_appearance::theme::Palette;
 
+    fn confirm_popup(
+        ctx: &egui::Context,
+        actions: &mut Vec<Action>,
+        mut draw: impl FnMut(&mut Ui, &mut Vec<Action>),
+    ) {
+        assert!(
+            actions.is_empty(),
+            "the first click must only open the menu"
+        );
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| draw(ui, actions));
+        let mut clear = Vec::new();
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == "Clear"
+            {
+                clear.push(egui::Rect::from_min_size(text.pos, text.galley.size()).center());
+            }
+        }
+        assert_eq!(clear.len(), 2, "the popup needs its own confirmation");
+        let pos = clear[1];
+        for pressed in [true, false] {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ui| draw(ui, actions),
+            );
+        }
+    }
+
     #[test]
     fn history_reporting_disclosure_is_visible_in_both_themes_and_widths() {
         for light in [false, true] {
@@ -1309,6 +1352,9 @@ mod tests {
             );
             output.textures_delta.clear();
         }
+        confirm_popup(&ctx, &mut actions, |ui, actions| {
+            playback(ui, &filled_state, actions)
+        });
         assert_eq!(actions, [Action::ClearChannelSpeeds]);
     }
 
@@ -1552,6 +1598,11 @@ mod tests {
                     |ui| history(ui, &filled, &mut actions),
                 );
                 out.textures_delta.clear();
+            }
+            if expected == Action::ClearHiddenVideos {
+                confirm_popup(&ctx, &mut actions, |ui, actions| {
+                    history(ui, &filled, actions)
+                });
             }
             assert_eq!(actions, [expected]);
         }

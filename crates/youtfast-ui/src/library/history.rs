@@ -56,16 +56,19 @@ pub fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             }
             if source != Some(Source::Account)
                 && !state.library.history().is_empty()
-                && widgets::button(
-                    ui,
-                    palette,
-                    tr(locale, "Clear history").as_ref(),
-                    widgets::ButtonStyle::Normal,
+                && widgets::confirm_clear(
+                    widgets::button(
+                        ui,
+                        palette,
+                        tr(locale, "Clear history").as_ref(),
+                        widgets::ButtonStyle::Normal,
+                    )
+                    .on_hover_text(
+                        tr(locale, "Clear this device's history and resume positions").as_ref(),
+                    ),
+                    locale,
+                    "Clear this device's history and resume positions",
                 )
-                .on_hover_text(
-                    tr(locale, "Clear this device's history and resume positions").as_ref(),
-                )
-                .clicked()
             {
                 actions.push(Action::ClearHistory);
             }
