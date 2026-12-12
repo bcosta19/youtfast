@@ -192,7 +192,7 @@ pub fn loading(ui: &mut Ui, palette: &Palette, what: &'static str, locale: Local
 
 /// Require an explicit second choice for bulk clears. Closing the popup
 /// (including Escape and clicking elsewhere) leaves the collection intact.
-pub fn confirm_clear(response: Response, locale: Locale, description: &str) -> bool {
+pub fn confirm_clear(response: Response, locale: Locale, description: &'static str) -> bool {
     let mut confirmed = false;
     egui::Popup::menu(&response)
         .id(response.id.with(description))
