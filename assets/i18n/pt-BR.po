@@ -2712,3 +2712,87 @@ msgstr "5 MB/s"
 
 msgid "10 MB/s"
 msgstr "10 MB/s"
+
+msgid "Tab closed"
+msgstr "Aba fechada"
+
+msgid "Close other tabs"
+msgstr "Fechar outras abas"
+
+msgid "Search YouTube"
+msgstr "Pesquisar no YouTube"
+
+msgid "Video tabs"
+msgstr "Abas de vídeo"
+
+msgid "Switch account"
+msgstr "Trocar conta"
+
+msgid "Clear queue"
+msgstr "Limpar fila"
+
+msgid "Clear queue?"
+msgstr "Limpar fila?"
+
+msgid "Focus filter"
+msgstr "Focar filtro"
+
+msgid "Fill suggestion"
+msgstr "Preencher com sugestão"
+
+msgid "Reopen tab"
+msgstr "Reabrir aba"
+
+msgid "Close miniplayer"
+msgstr "Fechar miniplayer"
+
+msgid "Grid columns"
+msgstr "Colunas da grade"
+
+msgid "Select all"
+msgstr "Selecionar tudo"
+
+msgid "Select range"
+msgstr "Selecionar intervalo"
+
+msgid "Open or close tab"
+msgstr "Abrir ou fechar aba"
+
+msgid "Temporary 2×"
+msgstr "2× temporário"
+
+msgid "Skip segment"
+msgstr "Pular segmento"
+
+msgid "Tabs and lists"
+msgstr "Abas e listas"
+
+msgid "Middle click"
+msgstr "Clique do meio"
+
+msgid "Double click"
+msgstr "Clique duplo"
+
+msgid "Hold Space / click"
+msgstr "Segurar Espaço / clique"
+
+msgid "Shift+click"
+msgstr "Shift+clique"
+
+msgid "Ctrl+click"
+msgstr "Ctrl+clique"
+
+msgid "Mouse 4 / 5"
+msgstr "Mouse 4 / 5"
+
+msgid "Back (Cmd+[)"
+msgstr "Voltar (Cmd+[)"
+
+msgid "Forward (Cmd+])"
+msgstr "Avançar (Cmd+])"
+
+msgid "Refresh page (Ctrl+R)"
+msgstr "Recarregar página (Ctrl+R)"
+
+msgid "Refresh page (Cmd+R)"
+msgstr "Recarregar página (Cmd+R)"
