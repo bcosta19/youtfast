@@ -287,6 +287,7 @@ fn channel_grid_content(
         CHANNEL_GRID_GAP,
         4,
     );
+    results::grid(ui, state, columns, Vec::new());
     let selected_row = state.cursor_moved.then(|| state.cursor / columns);
     results::virtual_rows(
         ui,

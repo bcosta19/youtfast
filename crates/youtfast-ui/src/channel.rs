@@ -366,6 +366,7 @@ fn videos(ui: &mut Ui, state: &State, tab: &ChannelTab, actions: &mut Vec<Action
         },
         Listing::Ready(videos) => {
             let (columns, width) = widgets::grid_columns(ui.available_width(), CARD_WIDTH, GAP, 5);
+            results::grid(ui, state, columns, Vec::new());
             let row_height = widgets::video_card_height(ui, width);
             let row_count = videos.len().div_ceil(columns);
             let selected_row = state.cursor_moved.then_some(state.cursor / columns);

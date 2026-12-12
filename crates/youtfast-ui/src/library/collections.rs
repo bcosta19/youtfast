@@ -139,6 +139,7 @@ pub fn playlists(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     let gap = 16.0;
                     let (columns, width) =
                         widgets::grid_columns(ui.available_width(), CARD_WIDTH, gap, 5);
+                    results::grid(ui, state, columns, Vec::new());
                     results::virtual_rows(
                         ui,
                         widgets::playlist_card_height(ui, width) + gap,

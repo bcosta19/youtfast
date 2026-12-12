@@ -205,6 +205,7 @@ pub(super) fn video_card_grid(
         .show(ui, |ui| {
             let gap = 16.0;
             let (columns, width) = widgets::grid_columns(ui.available_width(), CARD_WIDTH, gap, 5);
+            results::grid(ui, state, columns, Vec::new());
             results::virtual_rows(
                 ui,
                 widgets::video_card_height(ui, width) + gap,

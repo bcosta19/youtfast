@@ -166,10 +166,12 @@ pub(super) fn feed_grid(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     let gap = 16.0;
                     let (columns, width) =
                         widgets::grid_columns(ui.available_width(), CARD_WIDTH, gap, 5);
+                    let mut groups = Vec::new();
                     // Runs of the same day, each a heading and its rows of
                     // cards.
                     let mut start = 0;
                     while start < videos.len() {
+                        groups.push(start);
                         let day = buckets[start];
                         let end = buckets[start..]
                             .iter()
@@ -202,6 +204,7 @@ pub(super) fn feed_grid(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                         ui.add_space(8.0);
                         start = end;
                     }
+                    results::grid(ui, state, columns, groups);
                     if state.feed_shown < state.feed.items().len() {
                         if widgets::button(
                             ui,
@@ -282,6 +285,7 @@ fn for_you(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     let gap = 16.0;
                     let (columns, width) =
                         widgets::grid_columns(ui.available_width(), CARD_WIDTH, gap, 5);
+                    results::grid(ui, state, columns, Vec::new());
                     results::virtual_rows(
                         ui,
                         widgets::video_card_height(ui, width) + gap,

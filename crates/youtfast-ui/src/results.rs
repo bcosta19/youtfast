@@ -14,6 +14,155 @@ use youtfast_appearance::icons::Icon;
 use youtfast_appearance::theme;
 use youtfast_core::model::{Listing, Video, View};
 
+// Keys run before layout. Use the previous frame's column count, including
+// partial rows at the end of each date group in Home.
+#[derive(Clone)]
+struct Grid {
+    frame: u64,
+    view: View,
+    columns: usize,
+    groups: Vec<usize>,
+}
+
+pub(crate) fn grid(ui: &Ui, state: &State, columns: usize, groups: Vec<usize>) {
+    let grid = Grid {
+        frame: ui.ctx().cumulative_frame_nr(),
+        view: state.view,
+        columns,
+        groups,
+    };
+    ui.data_mut(|data| data.insert_temp(egui::Id::new("listing grid"), grid));
+}
+
+impl Grid {
+    fn step(&self, cursor: usize, count: usize, key: egui::Key) -> usize {
+        let i = self.groups.partition_point(|&start| start <= cursor);
+        let start = i.checked_sub(1).map_or(0, |n| self.groups[n]);
+        let end = self.groups.get(i).copied().unwrap_or(count).min(count);
+        let column = (cursor - start) % self.columns;
+        let left = cursor - column;
+        let right = (left + self.columns).min(end);
+        match key {
+            egui::Key::H | egui::Key::ArrowLeft => cursor.saturating_sub(1).max(left),
+            egui::Key::L | egui::Key::ArrowRight => (cursor + 1).min(right - 1),
+            egui::Key::J if right < count => {
+                let limit = self
+                    .groups
+                    .get(i + usize::from(right == end))
+                    .copied()
+                    .unwrap_or(count);
+                (right + column).min(limit.min(count) - 1)
+            }
+            egui::Key::K if left > start => cursor - self.columns,
+            egui::Key::K if start > 0 => {
+                let prev = i.checked_sub(2).map_or(0, |n| self.groups[n]);
+                let last_row = start - 1 - (start - 1 - prev) % self.columns;
+                (last_row + column).min(start - 1)
+            }
+            _ => cursor,
+        }
+    }
+}
+
+pub(crate) fn listing_keys(
+    ctx: &egui::Context,
+    state: &mut State,
+    actions: &mut Vec<Action>,
+) -> bool {
+    use egui::Key;
+    if state.keys_open || state.player_menu != youtfast_app::PlayerMenu::Closed {
+        return false;
+    }
+    let Some((key, repeated)) = ctx.input(|input| {
+        input.events.iter().find_map(|event| {
+            let egui::Event::Key {
+                key,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } = event
+            else {
+                return None;
+            };
+            let matches = match key {
+                Key::Enter => modifiers.command && !modifiers.shift && !modifiers.alt,
+                Key::H | Key::L => state.view != View::Channel && modifiers.is_none(),
+                Key::ArrowLeft | Key::ArrowRight | Key::J | Key::K | Key::Q | Key::W | Key::X => {
+                    modifiers.is_none()
+                }
+                _ => false,
+            };
+            matches.then_some((*key, *repeat))
+        })
+    }) else {
+        return false;
+    };
+    if matches!(key, Key::Enter | Key::Q | Key::W | Key::X) {
+        if !state.cursor_active || repeated {
+            return false;
+        }
+        let Some(Action::Open(video)) = super::open_at(state, state.cursor) else {
+            return false;
+        };
+        actions.push(match key {
+            Key::Enter => Action::OpenVideoTab(video),
+            Key::Q => Action::Enqueue { video, next: false },
+            Key::W => Action::ToggleWatchLater(video),
+            _ => Action::SelectVideo {
+                id: video.id,
+                index: state.cursor,
+                range: false,
+            },
+        });
+        return true;
+    }
+    let Some(grid) = ctx.data(|d| d.get_temp::<Grid>(egui::Id::new("listing grid"))) else {
+        return false;
+    };
+    if grid.frame + 1 != ctx.cumulative_frame_nr() || grid.view != state.view {
+        return false;
+    }
+    let count = super::cursor_count(state);
+    if count == 0 {
+        return false;
+    }
+    state.cursor = grid.step(state.cursor.min(count - 1), count, key);
+    state.cursor_moved = true;
+    state.cursor_active = true;
+    true
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+    use egui::Key;
+
+    #[test]
+    fn moving_across_dates_respects_partial_rows() {
+        let grid = Grid {
+            frame: 0,
+            view: View::Home,
+            columns: 3,
+            groups: vec![0, 5, 6],
+        };
+        for (from, key, to) in [
+            (2, Key::J, 4),
+            (4, Key::J, 5),
+            (5, Key::J, 6),
+            (8, Key::K, 5),
+            (5, Key::K, 3),
+            (4, Key::L, 4),
+            (6, Key::H, 6),
+            (6, Key::L, 7),
+            (7, Key::J, 7),
+            (0, Key::K, 0),
+        ] {
+            assert_eq!(grid.step(from, 9, key), to);
+        }
+    }
+}
+
 /// A page's central panel with DESIGN.md's padding: 24 px at the sides,
 /// 16 px at the top.
 pub fn panel(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
