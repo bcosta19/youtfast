@@ -64,7 +64,7 @@ struct AppInfo {
 fn app_info(bytes: &[u8]) -> Result<AppInfo, Error> {
     let mut reader = quick_xml::Reader::from_reader(bytes);
     reader.config_mut().trim_text(true);
-    let mut tag = Vec::new();
+    let mut tag = String::new();
     let mut name = String::new();
     let mut info = AppInfo {
         state: String::new(),
@@ -74,8 +74,9 @@ fn app_info(bytes: &[u8]) -> Result<AppInfo, Error> {
     loop {
         match reader.read_event().map_err(|_| Error::InvalidResponse)? {
             Event::Start(element) | Event::Empty(element) => {
-                tag = element.local_name().as_ref().to_vec();
-                if tag == b"link" {
+                tag.clear();
+                tag.push_str(element.local_name().as_ref());
+                if tag == "link" {
                     let mut relation = None;
                     let mut href = None;
                     for attribute in element.attributes() {
@@ -85,8 +86,8 @@ fn app_info(bytes: &[u8]) -> Result<AppInfo, Error> {
                             .map_err(|_| Error::InvalidResponse)?
                             .into_owned();
                         match attribute.key.as_ref() {
-                            b"rel" => relation = Some(value),
-                            b"href" => href = Some(value),
+                            "rel" => relation = Some(value),
+                            "href" => href = Some(value),
                             _ => {}
                         }
                     }
@@ -96,13 +97,12 @@ fn app_info(bytes: &[u8]) -> Result<AppInfo, Error> {
                 }
             }
             Event::Text(text) => {
-                let decoded = text.decode().map_err(|_| Error::InvalidResponse)?;
                 let text =
-                    quick_xml::escape::unescape(&decoded).map_err(|_| Error::InvalidResponse)?;
-                match tag.as_slice() {
-                    b"name" => name = text.into_owned(),
-                    b"state" => info.state = text.into_owned(),
-                    b"screenId" => info.screen = text.into_owned(),
+                    quick_xml::escape::unescape(&text).map_err(|_| Error::InvalidResponse)?;
+                match tag.as_str() {
+                    "name" => name = text.into_owned(),
+                    "state" => info.state = text.into_owned(),
+                    "screenId" => info.screen = text.into_owned(),
                     _ => {}
                 }
             }
