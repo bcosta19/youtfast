@@ -141,7 +141,7 @@ fn show_pip_contents(
         || keyboard_focus
         || focused_control(ui.ctx(), pip_controls);
 
-    let button_focused = focused_control(ctx, pip_controls);
+    let button_focused = focused_control(ui.ctx(), pip_controls);
     if (ctx.memory(|m| m.focused().is_none()) || keyboard_focus || button_focused)
         && let Some(action) = ctx.input_mut(|input| pip_shortcut(input, status, button_focused))
     {
