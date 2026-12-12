@@ -50,6 +50,8 @@ pub(super) fn show(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) 
     }
 }
 
+struct TabDrag(String);
+
 fn video_tab(
     ui: &mut egui::Ui,
     state: &State,
@@ -78,7 +80,27 @@ fn video_tab(
     let spec = state.applied_interface_style.spec();
     let tab_height = (spec.tab_bar_height - 8.0).clamp(24.0, 30.0);
     let tab_size = vec2(204.0, tab_height);
-    let (rect, response) = ui.allocate_exact_size(tab_size, Sense::click());
+    let (rect, response) = ui.allocate_exact_size(tab_size, Sense::click_and_drag());
+    if response.drag_started() {
+        response.dnd_set_drag_payload(TabDrag(id.to_owned()));
+    }
+    if let Some(drag) = response.dnd_hover_payload::<TabDrag>()
+        && drag.0 != id
+    {
+        ui.painter().hline(
+            rect.x_range(),
+            rect.bottom(),
+            Stroke::new(2.0, palette.accent),
+        );
+    }
+    if let Some(drag) = response.dnd_release_payload::<TabDrag>()
+        && drag.0 != id
+    {
+        actions.push(Action::MoveVideoTab {
+            id: drag.0.clone(),
+            target: id.to_owned(),
+        });
+    }
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, title)
     });

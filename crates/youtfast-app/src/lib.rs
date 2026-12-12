@@ -2365,6 +2365,7 @@ impl App {
                 self.apply(ctx, Action::Navigate(View::Home));
                 self.state.video_tabs.request_new_tab();
             }
+            Action::MoveVideoTab { id, target } => self.state.video_tabs.move_to(&id, &target),
             Action::ReopenVideoTab => {
                 if let Some(id) = self.state.video_tabs.reopen() {
                     self.apply(ctx, Action::SelectVideoTab(id));

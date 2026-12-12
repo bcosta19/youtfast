@@ -128,6 +128,15 @@ impl<C> VideoTabs<C> {
             && (self.new_tab_pending || self.video(id).is_some())
     }
 
+    /// Move the entire tab, including its stashed playback context.
+    pub fn move_to(&mut self, id: &str, target: &str) {
+        let index = |id: &str| self.tabs.iter().position(|tab| tab.video.id == id);
+        if let (Some(from), Some(to)) = (index(id), index(target)) {
+            let tab = self.tabs.remove(from);
+            self.tabs.insert(to, tab);
+        }
+    }
+
     pub fn forget_closed(&mut self) {
         self.last_closed = None;
     }
@@ -160,6 +169,18 @@ impl<C> VideoTabs<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moving_a_tab_preserves_selection_and_context() {
+        let mut tabs = VideoTabs::default();
+        tabs.open(Video::from_id("a".into()));
+        tabs.add(Video::from_id("b".into()));
+        tabs.stash("b", 42);
+        tabs.move_to("b", "a");
+        assert_eq!(tabs.videos().next().unwrap().id, "b");
+        assert_eq!(tabs.active(), Some("a"));
+        assert_eq!(tabs.take_context("b"), Some(42));
+    }
 
     #[test]
     fn reopen_preserves_the_current_tab_and_drops_private_context() {

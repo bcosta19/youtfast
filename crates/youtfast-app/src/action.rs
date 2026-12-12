@@ -55,6 +55,10 @@ pub enum Action {
     SelectVideoTab(String),
     CloseVideoTab(String),
     ReopenVideoTab,
+    MoveVideoTab {
+        id: String,
+        target: String,
+    },
     /// The "+" button: go Home and open the next video in a new tab.
     NewVideoTab,
     /// Goes back to where the current page was opened from.
