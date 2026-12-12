@@ -330,69 +330,82 @@ pub fn video_menu(
     video: &Video,
     actions: &mut Vec<Action>,
 ) {
-    let locale = state.settings.language;
-
     if !state.is_selecting() && response.middle_clicked() {
         actions.push(Action::OpenVideoTab(video.clone()));
     }
-    response.context_menu(|ui| {
-        if ui.button(tr(locale, "Open in new tab").as_ref()).clicked() {
-            actions.push(Action::OpenVideoTab(video.clone()));
-            ui.close();
-        }
-        if ui.button(tr(locale, "Play next").as_ref()).clicked() {
-            actions.push(Action::Enqueue {
-                video: video.clone(),
-                next: true,
-            });
-            ui.close();
-        }
-        if ui.button(tr(locale, "Add to queue").as_ref()).clicked() {
-            actions.push(Action::Enqueue {
-                video: video.clone(),
-                next: false,
-            });
-            ui.close();
-        }
-        let later = state.library.in_watch_later(&video.id);
-        let label = if later {
-            "Remove from Watch later"
-        } else {
-            "Watch later on this device"
-        };
-        if ui.button(tr(locale, label).as_ref()).clicked() {
-            actions.push(Action::ToggleWatchLater(video.clone()));
-            ui.close();
-        }
-        if state.settings.downloads.enabled && !video.live {
-            match state.download_button_state(&video.id) {
-                youtfast_app::DownloadButtonState::Deleting => {
-                    ui.add_enabled(false, egui::Button::new(tr(locale, "Deleting…").as_ref()));
-                }
-                youtfast_app::DownloadButtonState::Finished => {
-                    ui.add_enabled(
-                        false,
-                        egui::Button::new(tr(locale, "Downloaded ✓").as_ref()),
-                    );
-                }
-                youtfast_app::DownloadButtonState::None
-                | youtfast_app::DownloadButtonState::Failed => {
-                    if ui.button(tr(locale, "Download").as_ref()).clicked() {
-                        actions.push(Action::Download {
-                            video: video.clone(),
-                            quality: None,
-                        });
-                        ui.close();
-                    }
-                }
-                _ => {
-                    ui.add_enabled(false, egui::Button::new(tr(locale, "Queued").as_ref()));
+    response.context_menu(|ui| video_menu_items(ui, state, video, actions));
+}
+
+pub(crate) fn video_menu_items(
+    ui: &mut Ui,
+    state: &State,
+    video: &Video,
+    actions: &mut Vec<Action>,
+) {
+    let locale = state.settings.language;
+    if ui.button(tr(locale, "Open in new tab").as_ref()).clicked() {
+        actions.push(Action::OpenVideoTab(video.clone()));
+        ui.close();
+    }
+    if ui.button(tr(locale, "Play next").as_ref()).clicked() {
+        actions.push(Action::Enqueue {
+            video: video.clone(),
+            next: true,
+        });
+        ui.close();
+    }
+    if ui.button(tr(locale, "Add to queue").as_ref()).clicked() {
+        actions.push(Action::Enqueue {
+            video: video.clone(),
+            next: false,
+        });
+        ui.close();
+    }
+    let later = state.library.in_watch_later(&video.id);
+    let label = if later {
+        "Remove from Watch later"
+    } else {
+        "Watch later on this device"
+    };
+    if ui.button(tr(locale, label).as_ref()).clicked() {
+        actions.push(Action::ToggleWatchLater(video.clone()));
+        ui.close();
+    }
+    if state.settings.downloads.enabled && !video.live {
+        match state.download_button_state(&video.id) {
+            youtfast_app::DownloadButtonState::Deleting => {
+                ui.add_enabled(false, egui::Button::new(tr(locale, "Deleting…").as_ref()));
+            }
+            youtfast_app::DownloadButtonState::Finished => {
+                ui.add_enabled(
+                    false,
+                    egui::Button::new(tr(locale, "Downloaded ✓").as_ref()),
+                );
+            }
+            youtfast_app::DownloadButtonState::None | youtfast_app::DownloadButtonState::Failed => {
+                if ui.button(tr(locale, "Download").as_ref()).clicked() {
+                    actions.push(Action::Download {
+                        video: video.clone(),
+                        quality: None,
+                    });
+                    ui.close();
                 }
             }
+            _ => {
+                ui.add_enabled(false, egui::Button::new(tr(locale, "Queued").as_ref()));
+            }
         }
-        video_filter_menu_items(ui, state, video, actions);
-        widgets::save_to_playlist_menu(ui, state, video, actions);
-    });
+    }
+    video_filter_menu_items(ui, state, video, actions);
+    widgets::save_to_playlist_menu(ui, state, video, actions);
+    if ui.button(tr(locale, "Copy link")).clicked() {
+        actions.push(Action::CopyLink(video.url()));
+        ui.close();
+    }
+    if ui.button(tr(locale, "Open in browser")).clicked() {
+        actions.push(Action::OpenUrl(video.url()));
+        ui.close();
+    }
 }
 
 /// Feed-filtering items ("Not interested" and "Don't recommend channel") shared
