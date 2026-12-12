@@ -23,10 +23,27 @@ fn row_ids() -> egui::Id {
     egui::Id::new("player-menu-rows")
 }
 
+fn caption_slider_id() -> egui::Id {
+    egui::Id::new("player-menu-caption-slider")
+}
+
+fn register_row(ctx: &egui::Context, response: &egui::Response) {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<egui::Id>>(row_ids())
+            .push(response.id)
+    });
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+}
+
 /// Use the rows actually drawn, including optional captions and quality entries.
 /// Focused buttons receive Enter through egui's normal activation path.
 pub(crate) fn menu_keys(ctx: &egui::Context, state: &mut State) {
     use egui::{Key, Modifiers};
+    let slider_focused = ctx
+        .data(|d| d.get_temp::<egui::Id>(caption_slider_id()))
+        .is_some_and(|id| ctx.memory(|m| m.focused() == Some(id)));
     let Some(key) = ctx.input_mut(|input| {
         [
             Key::Escape,
@@ -36,7 +53,9 @@ pub(crate) fn menu_keys(ctx: &egui::Context, state: &mut State) {
             Key::ArrowDown,
         ]
         .into_iter()
-        .find(|&key| input.consume_key(Modifiers::NONE, key))
+        .find(|&key| {
+            !(slider_focused && key == Key::ArrowLeft) && input.consume_key(Modifiers::NONE, key)
+        })
     }) else {
         return;
     };
@@ -94,8 +113,10 @@ pub(super) fn menu(
         ),
         vec2(width, height),
     );
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(row_ids(), Vec::<egui::Id>::new()));
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(row_ids(), Vec::<egui::Id>::new());
+        d.remove::<egui::Id>(caption_slider_id());
+    });
     egui::Area::new(ui.id().with("player-settings-menu"))
         .fixed_pos(rect.min)
         .order(egui::Order::Foreground)
@@ -208,18 +229,19 @@ pub(super) fn menu(
                             ui.horizontal(|ui| {
                                 ui.label(tr(locale, "Size"));
                                 let mut scale = state.settings.caption_scale;
-                                if ui
-                                    .add(Slider::new(&mut scale, 0.5..=2.0).suffix("×"))
-                                    .changed()
-                                {
+                                let slider = ui.add(Slider::new(&mut scale, 0.5..=2.0).suffix("×"));
+                                register_row(ui.ctx(), &slider);
+                                ui.ctx()
+                                    .data_mut(|d| d.insert_temp(caption_slider_id(), slider.id));
+                                if slider.changed() {
                                     actions.push(Action::SetCaptionScale(scale));
                                 }
                             });
                             let mut background = state.settings.caption_background;
-                            if ui
-                                .checkbox(&mut background, tr(locale, "Dark background"))
-                                .changed()
-                            {
+                            let toggle =
+                                ui.checkbox(&mut background, tr(locale, "Dark background"));
+                            register_row(ui.ctx(), &toggle);
+                            if toggle.changed() {
                                 actions.push(Action::SetCaptionBackground(background));
                             }
                         }
@@ -379,13 +401,7 @@ fn main_menu(
 fn menu_row(ui: &mut Ui) -> (Rect, egui::Response) {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), MENU_ROW), Sense::click());
-    ui.ctx().data_mut(|d| {
-        d.get_temp_mut_or_default::<Vec<egui::Id>>(row_ids())
-            .push(response.id)
-    });
-    if response.gained_focus() {
-        response.scroll_to_me(None);
-    }
+    register_row(ui.ctx(), &response);
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
@@ -650,6 +666,40 @@ mod tests {
         run(key(egui::Key::ArrowDown));
         assert_eq!(run(key(egui::Key::Enter)), vec![Action::ToggleFullscreen]);
         assert_eq!(state.player_menu, PlayerMenu::Closed);
+    }
+
+    #[test]
+    fn caption_style_slider_keeps_arrow_left_and_back_keys_still_return() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut state = State {
+            player_menu: PlayerMenu::CaptionStyle,
+            ..State::default()
+        };
+        let key = |key| {
+            vec![egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+                physical_key: None,
+            }]
+        };
+        let status = Status::default();
+        draw_speed_menu(&ctx, &mut state, &status, false, vec![]);
+        draw_speed_menu(&ctx, &mut state, &status, false, key(egui::Key::ArrowDown)); // back_row
+        draw_speed_menu(&ctx, &mut state, &status, false, key(egui::Key::ArrowDown)); // Size slider
+        let (actions, _) =
+            draw_speed_menu(&ctx, &mut state, &status, false, key(egui::Key::ArrowLeft));
+        assert_eq!(state.player_menu, PlayerMenu::CaptionStyle);
+        assert!(
+            actions
+                .iter()
+                .any(|action| matches!(action, Action::SetCaptionScale(scale) if *scale < 1.0)),
+            "expected caption scale decrease, got {actions:?}"
+        );
+        draw_speed_menu(&ctx, &mut state, &status, false, key(egui::Key::Backspace));
+        assert_eq!(state.player_menu, PlayerMenu::Captions);
     }
 
     #[test]
