@@ -69,7 +69,7 @@ pub fn mini(
         .title_bar(false)
         .frame(frame)
         .default_pos(position)
-        .default_width(width)
+        .default_size(vec2(width, height))
         .min_width(200.0)
         .max_width((ctx.content_rect().width() - 32.0).max(200.0))
         .resizable([true, false])
