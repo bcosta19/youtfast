@@ -853,16 +853,14 @@ fn notice_toast(ctx: &egui::Context, state: &State, actions: &mut Vec<Action>) {
     } else {
         (Icon::Info, palette.secondary, palette.outline)
     };
-    let lift = if state.view != View::Watch
-        && state.watching.is_some()
-        && !state.mini_closed
-        && !state.pip_open
-    {
-        ctx.memory(|m| m.area_rect(egui::Id::new("mini-player")))
-            .map_or(0., |rect| rect.height() + 12.)
-    } else {
-        0.
-    };
+    let lift = player::mini_rect(ctx).map_or(0.0, |rect| {
+        let screen = ctx.content_rect();
+        if rect.right() > screen.right() - 400.0 && rect.bottom() > screen.bottom() - 160.0 {
+            (screen.bottom() - rect.top() - 8.0).max(0.0)
+        } else {
+            0.0
+        }
+    });
     egui::Area::new(egui::Id::new("notice"))
         .order(egui::Order::Foreground)
         .anchor(
@@ -1926,6 +1924,64 @@ mod tests {
                 .iter()
                 .any(|action| matches!(action, Action::Search(_)))
         );
+    }
+
+    #[test]
+    fn notice_toast_lifts_above_watch_scroll_miniplayer_and_returns_when_hidden() {
+        let ctx = egui::Context::default();
+        youtfast_appearance::theme::install_fonts(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 800.0));
+        let state = State {
+            view: View::Watch,
+            watching: Some(youtfast_core::model::Video::from_id("abcdefghijk".into())),
+            notice: Some("Link copied".into()),
+            ..Default::default()
+        };
+        let status = Status {
+            idle: false,
+            ..Status::default()
+        };
+        let mut actions = Vec::new();
+        for _ in 0..2 {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    player::mini(ui.ctx(), &state, Some(&status), None, &mut actions);
+                    notice_toast(ui.ctx(), &state, &mut actions);
+                },
+            )
+            .textures_delta
+            .clear();
+        }
+        let mini = ctx
+            .memory(|m| m.area_rect(egui::Id::new("mini-player")))
+            .expect("miniplayer area");
+        let lifted = ctx
+            .memory(|m| m.area_rect(egui::Id::new("notice")))
+            .expect("notice area");
+        assert!(
+            lifted.bottom() <= mini.top(),
+            "notice {lifted:?} overlapped miniplayer {mini:?}"
+        );
+        // Without miniplayer drawn on this frame, the notice sits back at the bottom-right.
+        for _ in 0..2 {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| notice_toast(ui.ctx(), &state, &mut actions),
+            )
+            .textures_delta
+            .clear();
+        }
+        let resting = ctx
+            .memory(|m| m.area_rect(egui::Id::new("notice")))
+            .expect("resting notice area");
+        assert!(resting.bottom() > mini.top());
     }
 
     #[test]

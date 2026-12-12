@@ -22,6 +22,15 @@ fn mini_control(response: egui::Response, id: egui::Id) -> bool {
     response.clicked()
 }
 
+const MINI_RECT_ID: &str = "mini-player-shown-rect";
+
+/// The miniplayer window's rectangle when it was drawn on the current frame.
+pub(crate) fn active_rect(ctx: &egui::Context) -> Option<Rect> {
+    ctx.data(|data| data.get_temp::<(u64, Rect)>(egui::Id::new(MINI_RECT_ID)))
+        .filter(|(frame, _)| *frame == ctx.cumulative_frame_nr())
+        .map(|(_, rect)| rect)
+}
+
 /// The corner player other pages show while a video is open: a rounded
 /// video box with play, close and back-to-the-page over it on hover, and a
 /// thin progress line along its bottom edge. A click on the picture goes
@@ -55,7 +64,7 @@ pub fn mini(
             spread: 0,
             color: Color32::from_black_alpha(150),
         });
-    egui::Window::new(tr(locale, "Miniplayer"))
+    let shown = egui::Window::new(tr(locale, "Miniplayer"))
         .id(egui::Id::new("mini-player"))
         .title_bar(false)
         .frame(frame)
@@ -280,6 +289,12 @@ pub fn mini(
                 actions.push(Action::ReturnToWatch);
             }
         });
+    if let Some(inner) = shown {
+        let frame = ctx.cumulative_frame_nr();
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new(MINI_RECT_ID), (frame, inner.response.rect))
+        });
+    }
 }
 
 #[cfg(test)]
