@@ -132,10 +132,11 @@ impl ButtonLayout {
 }
 
 pub(super) fn volume_icon(
-    status: &Status,
+    muted: bool,
+    volume: f64,
     locale: Locale,
 ) -> (Icon, std::borrow::Cow<'static, str>) {
-    if status.muted || status.volume <= 0.0 {
+    if muted || volume <= 0.0 {
         (Icon::VolumeMuted, tr(locale, "Unmute (m)"))
     } else {
         (Icon::Volume, tr(locale, "Mute (m)"))
@@ -250,7 +251,7 @@ pub(super) fn buttons(
             actions.push(Action::PlayNext);
         }
     }
-    let (icon, hint) = volume_icon(status, locale);
+    let (icon, hint) = volume_icon(status.muted, status.volume, locale);
     if layout.mute {
         let mute = control_button(ui, icon, 18.0, &hint);
         if mute.clicked() {

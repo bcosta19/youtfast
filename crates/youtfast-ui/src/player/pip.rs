@@ -199,7 +199,7 @@ fn show_pip_contents(
         }
 
         if let Some(status) = status {
-            let (icon, hint) = super::controls::volume_icon(status, locale);
+            let (icon, hint) = super::controls::volume_icon(status.muted, status.volume, locale);
             let mute = rect.right_top() + vec2(-52.0, 20.0);
             if over
                 .scope_builder(place(18.0, mute), |ui| {
@@ -278,7 +278,7 @@ fn show_pip_contents(
 
 fn pip_shortcut(
     input: &mut egui::InputState,
-    status: Option<&youtfast_mpv::Status>,
+    status: Option<&youtfast_app::player::PictureStatus>,
 ) -> Option<Action> {
     let (key, repeat) = input.events.iter().find_map(|event| match event {
         egui::Event::Key {

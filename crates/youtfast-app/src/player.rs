@@ -31,6 +31,8 @@ pub fn pip_window_size(aspect: f64) -> [f32; 2] {
 /// The scalar playback fields used by the video picture and detached controls.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PictureStatus {
+    pub volume: f64,
+    pub muted: bool,
     pub position: f64,
     pub duration: f64,
     pub video_aspect: f64,
@@ -43,6 +45,8 @@ pub struct PictureStatus {
 impl From<&mpv::Status> for PictureStatus {
     fn from(status: &mpv::Status) -> Self {
         Self {
+            volume: status.volume,
+            muted: status.muted,
             position: status.position,
             duration: status.duration,
             video_aspect: status.video_aspect,

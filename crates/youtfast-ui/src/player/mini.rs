@@ -137,7 +137,8 @@ pub fn mini(
                     actions.push(Action::TogglePause);
                 }
                 let mute = rect.right_top() + vec2(-52.0, 20.0);
-                let (icon, hint) = super::controls::volume_icon(status, locale);
+                let (icon, hint) =
+                    super::controls::volume_icon(status.muted, status.volume, locale);
                 if over
                     .scope_builder(place(18.0, mute), |ui| {
                         mini_control(
