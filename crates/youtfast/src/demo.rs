@@ -318,8 +318,7 @@ impl eframe::App for Demo {
                 .pip_bridge
                 .sync(&self.state, Some(&self.status), synthetic);
         }
-        ui::show(ui, &mut self.state, Some(&self.status), None, &mut actions);
-        ui::release_speed_hold(ui.ctx(), &self.state, &mut actions);
+        ui::frame(ui, &mut self.state, Some(&self.status), None, &mut actions);
         for action in actions {
             match action {
                 Action::Cast(action) => {
@@ -428,6 +427,21 @@ impl eframe::App for Demo {
                 Action::OpenVideoTab(v) => self.state.video_tabs.add(v),
                 Action::SelectVideoTab(id) => {
                     if let Some(video) = self.state.video_tabs.video(&id).cloned() {
+                        self.state.video_tabs.open(video.clone());
+                        self.state.watching = Some(video);
+                        self.state.view = View::Watch;
+                    }
+                }
+                Action::ShowShortcuts => self.state.keys_open = true,
+                Action::ClearHistory => {
+                    self.state.library.clear_history();
+                    self.state.selection.clear();
+                }
+                Action::MoveVideoTab { id, target } => self.state.video_tabs.move_to(&id, &target),
+                Action::ReopenVideoTab => {
+                    if let Some(id) = self.state.video_tabs.reopen()
+                        && let Some(video) = self.state.video_tabs.video(&id).cloned()
+                    {
                         self.state.video_tabs.open(video.clone());
                         self.state.watching = Some(video);
                         self.state.view = View::Watch;
