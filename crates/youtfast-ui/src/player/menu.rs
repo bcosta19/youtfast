@@ -19,6 +19,53 @@ use youtfast_mpv::Status;
 const MENU_WIDTH: f32 = 280.0;
 const MENU_ROW: f32 = 36.0;
 
+fn row_ids() -> egui::Id {
+    egui::Id::new("player-menu-rows")
+}
+
+/// Use the rows actually drawn, including optional captions and quality entries.
+/// Focused buttons receive Enter through egui's normal activation path.
+pub(crate) fn menu_keys(ctx: &egui::Context, state: &mut State) {
+    use egui::{Key, Modifiers};
+    let Some(key) = ctx.input_mut(|input| {
+        [
+            Key::Escape,
+            Key::Backspace,
+            Key::ArrowLeft,
+            Key::ArrowUp,
+            Key::ArrowDown,
+        ]
+        .into_iter()
+        .find(|&key| input.consume_key(Modifiers::NONE, key))
+    }) else {
+        return;
+    };
+    ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    if matches!(key, Key::Escape | Key::Backspace | Key::ArrowLeft) {
+        state.player_menu = match (state.player_menu, key) {
+            (_, Key::Escape) | (PlayerMenu::Main, _) => PlayerMenu::Closed,
+            (PlayerMenu::CaptionStyle, _) => PlayerMenu::Captions,
+            _ => PlayerMenu::Main,
+        };
+        return;
+    }
+    let rows = ctx
+        .data(|d| d.get_temp::<Vec<egui::Id>>(row_ids()))
+        .unwrap_or_default();
+    if rows.is_empty() {
+        return;
+    }
+    ctx.memory_mut(|m| {
+        let current = rows.iter().position(|id| Some(*id) == m.focused());
+        let next = if key == Key::ArrowDown {
+            current.map_or(0, |i| (i + 1) % rows.len())
+        } else {
+            (current.unwrap_or(0) + rows.len() - 1) % rows.len()
+        };
+        m.request_focus(rows[next]);
+    });
+}
+
 /// The settings menu over the video's bottom right: speed, quality,
 /// captions and autoplay, each opening its list.
 pub(super) fn menu(
@@ -28,7 +75,7 @@ pub(super) fn menu(
     status: &Status,
     live: bool,
     actions: &mut Vec<Action>,
-) {
+) -> bool {
     let locale: Locale = state.settings.language;
     let rows = menu_rows(state, status, live);
     let room = (video.height() - STRIP - 24.0).max(MENU_ROW * 2.0);
@@ -47,6 +94,8 @@ pub(super) fn menu(
         ),
         vec2(width, height),
     );
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(row_ids(), Vec::<egui::Id>::new()));
     egui::Area::new(ui.id().with("player-settings-menu"))
         .fixed_pos(rect.min)
         .order(egui::Order::Foreground)
@@ -176,7 +225,9 @@ pub(super) fn menu(
                         }
                     }
                 });
-        });
+        })
+        .response
+        .clicked_elsewhere()
 }
 
 fn has_channel_id(state: &State) -> bool {
@@ -328,8 +379,17 @@ fn main_menu(
 fn menu_row(ui: &mut Ui) -> (Rect, egui::Response) {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), MENU_ROW), Sense::click());
+    ui.ctx().data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<egui::Id>>(row_ids())
+            .push(response.id)
+    });
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    if response.hovered() || response.has_focus() {
         ui.painter()
             .rect_filled(rect, CornerRadius::ZERO, Color32::from_white_alpha(28));
     }
@@ -527,6 +587,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
+                menu_keys(ui.ctx(), state);
                 menu(ui, video, state, status, live, &mut actions);
             },
         );
@@ -563,6 +624,31 @@ mod tests {
             all_actions.extend(actions);
         }
         all_actions
+    }
+
+    #[test]
+    fn arrows_focus_menu_rows_and_enter_activates_them() {
+        let ctx = egui::Context::default();
+        let mut state = State {
+            player_menu: PlayerMenu::Main,
+            ..State::default()
+        };
+        let mut run =
+            |events| draw_speed_menu(&ctx, &mut state, &Status::default(), false, events).0;
+        let key = |key| {
+            vec![egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+                physical_key: None,
+            }]
+        };
+        run(vec![]);
+        run(vec![]);
+        run(key(egui::Key::ArrowDown));
+        assert_eq!(run(key(egui::Key::Enter)), vec![Action::ToggleFullscreen]);
+        assert_eq!(state.player_menu, PlayerMenu::Closed);
     }
 
     #[test]

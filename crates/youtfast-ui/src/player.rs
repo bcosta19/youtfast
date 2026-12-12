@@ -14,6 +14,7 @@ mod overlays;
 mod pip;
 mod surface;
 
+pub(crate) use menu::menu_keys;
 pub use mini::mini;
 pub(crate) use overlays::overlay_keys;
 pub use pip::pip;
@@ -508,8 +509,11 @@ pub fn player(
         live,
         actions,
     );
-    if state.player_menu != PlayerMenu::Closed {
-        menu::menu(ui, rect, state, status, live, actions);
+    if state.player_menu != PlayerMenu::Closed
+        && menu::menu(ui, rect, state, status, live, actions)
+        && menu_open
+    {
+        state.player_menu = PlayerMenu::Closed;
     }
 }
 
