@@ -142,11 +142,12 @@ fn show_pip_contents(
         || keyboard_focus
         || focused_control(ui.ctx(), pip_controls)
     {
-        let toggle_pause = ui.ctx().input_mut(|input| {
-            input.consume_key(egui::Modifiers::NONE, Key::Space) || input.key_pressed(Key::K)
-        });
-        if toggle_pause {
-            push_action(Action::TogglePause);
+        if let Some(action) = ctx.input_mut(|input| pip_shortcut(input, status)) {
+            let exit = matches!(action, Action::ClosePip | Action::ReturnFromPip);
+            push_action(action);
+            if exit {
+                return;
+            }
         }
     }
 
@@ -248,10 +249,43 @@ fn show_pip_contents(
             }
             return;
         }
-        if response.drag_started_by(egui::PointerButton::Primary) {
+        if response.double_clicked() {
+            push_action(Action::ReturnFromPip);
+        } else if response.drag_started_by(egui::PointerButton::Primary) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
     }
+}
+
+fn pip_shortcut(
+    input: &mut egui::InputState,
+    status: Option<&youtfast_mpv::Status>,
+) -> Option<Action> {
+    let (key, repeat) = input.events.iter().find_map(|event| match event {
+        egui::Event::Key {
+            key,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } if modifiers.is_none() => Some((*key, *repeat)),
+        _ => None,
+    })?;
+    let action = match key {
+        Key::Escape if !repeat => Action::ClosePip,
+        Key::P if !repeat => Action::ReturnFromPip,
+        Key::Space | Key::K if !repeat => Action::TogglePause,
+        Key::M if !repeat => Action::ToggleMute,
+        Key::ArrowLeft => Action::SeekBy(-5.0),
+        Key::ArrowRight => Action::SeekBy(5.0),
+        Key::J => Action::SeekBy(-10.0),
+        Key::L => Action::SeekBy(10.0),
+        Key::ArrowUp => Action::SetVolume((status?.volume + 5.0).min(100.0)),
+        Key::ArrowDown => Action::SetVolume((status?.volume - 5.0).max(0.0)),
+        _ => return None,
+    };
+    input.consume_key(egui::Modifiers::NONE, key);
+    Some(action)
 }
 
 fn fit_aspect(bounds: Rect, aspect: f32) -> Rect {
@@ -358,6 +392,23 @@ mod tests {
             );
             output.textures_delta.clear();
         };
+
+        for (key, action) in [
+            (Key::M, Action::ToggleMute),
+            (Key::J, Action::SeekBy(-10.0)),
+            (Key::ArrowRight, Action::SeekBy(5.0)),
+            (Key::P, Action::ReturnFromPip),
+            (Key::Escape, Action::ClosePip),
+        ] {
+            run(vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            assert_eq!(bridge.take_actions(), vec![action]);
+        }
 
         // Controls are visible because paused == true.
         run(vec![]);
