@@ -37,6 +37,7 @@ const HOLD_AFTER: f64 = 0.4;
 
 #[derive(Clone)]
 struct SpeedHold {
+    keyboard: bool,
     video: String,
     started: f64,
     original: f64,
@@ -103,11 +104,67 @@ pub(super) fn control_button(ui: &mut Ui, icon: Icon, size: f32, hint: &str) -> 
     response
 }
 
+/// A tap pauses on release. Keep immediate activation for paused or unseekable video.
+pub(crate) fn space_pressed(
+    ctx: &egui::Context,
+    state: &State,
+    status: Option<&Status>,
+    actions: &mut Vec<Action>,
+) {
+    if let (Some(video), Some(status)) = (&state.watching, status)
+        && state.view == youtfast_core::model::View::Watch
+        && !status.paused
+        && !status.idle
+        && status.duration > 0.0
+        && state.player_error.is_none()
+        && !state.pip_open
+        && state.autoplay.is_none()
+        && !youtfast_app::player::at_live_edge(state.watching_live(), status)
+    {
+        let started = ctx.input(|i| i.time);
+        ctx.data_mut(|data| {
+            if data.get_temp::<SpeedHold>(hold_id()).is_none() {
+                data.insert_temp(
+                    hold_id(),
+                    SpeedHold {
+                        keyboard: true,
+                        video: video.id.clone(),
+                        started,
+                        original: status.speed,
+                        active: false,
+                    },
+                );
+            }
+        });
+        ctx.request_repaint_after(Duration::from_secs_f64(HOLD_AFTER));
+    } else {
+        actions.push(Action::TogglePause);
+    }
+}
+
+fn keyboard_available(ctx: &egui::Context, state: &State) -> bool {
+    !ctx.text_edit_focused()
+        && !state.keys_open
+        && !state.cast.open
+        && !state.palette_open
+        && !state.notifications_popup_open
+        && !state.pip_open
+        && state.player_menu == PlayerMenu::Closed
+        && !egui::Popup::is_any_open(ctx)
+}
+
 /// Called after drawing the interface, including frames where the full
 /// player is no longer drawn. A release, lost window focus or navigation
 /// always restores the speed that was active before the long press.
 pub fn release_speed_hold(ctx: &egui::Context, state: &State, actions: &mut Vec<Action>) {
-    let held = ctx.input(|input| input.focused && input.pointer.primary_down());
+    let (focused, mouse, space, released) = ctx.input(|i| {
+        (
+            i.focused,
+            i.pointer.primary_down(),
+            i.key_down(egui::Key::Space),
+            i.key_released(egui::Key::Space),
+        )
+    });
     let watching = state.watching.as_ref().map(|video| video.id.as_str());
     if ctx
         .data(|data| data.get_temp::<PendingClick>(click_id()))
@@ -121,7 +178,12 @@ pub fn release_speed_hold(ctx: &egui::Context, state: &State, actions: &mut Vec<
     let stop = ctx
         .data(|data| data.get_temp::<SpeedHold>(hold_id()))
         .filter(|hold| {
-            !held
+            !focused
+                || !(if hold.keyboard {
+                    space && keyboard_available(ctx, state)
+                } else {
+                    mouse
+                })
                 || watching != Some(hold.video.as_str())
                 || state.view != youtfast_core::model::View::Watch
         });
@@ -129,6 +191,14 @@ pub fn release_speed_hold(ctx: &egui::Context, state: &State, actions: &mut Vec<
         ctx.data_mut(|data| data.remove::<SpeedHold>(hold_id()));
         if hold.active {
             actions.push(Action::SetTemporarySpeed(hold.original));
+        } else if hold.keyboard
+            && focused
+            && released
+            && keyboard_available(ctx, state)
+            && watching == Some(hold.video.as_str())
+            && state.view == youtfast_core::model::View::Watch
+        {
+            actions.push(Action::TogglePause);
         }
     }
 }
@@ -143,8 +213,13 @@ fn speed_hold(
     let locale: Locale = state.settings.language;
     let id = hold_id();
     let now = ui.input(|input| input.time);
-    let held = ui.input(|input| input.pointer.primary_down());
     let hold = ui.ctx().data(|data| data.get_temp::<SpeedHold>(id));
+    let held = if hold.as_ref().is_some_and(|h| h.keyboard) {
+        keyboard_available(ui.ctx(), state)
+            && ui.input(|i| i.focused && i.key_down(egui::Key::Space))
+    } else {
+        ui.input(|input| input.pointer.primary_down())
+    };
     let mut consumed = hold.as_ref().is_some_and(|hold| hold.active);
     if let Some(mut hold) = hold {
         if held && !hold.active && now - hold.started >= HOLD_AFTER {
@@ -168,6 +243,7 @@ fn speed_hold(
             data.insert_temp(
                 id,
                 SpeedHold {
+                    keyboard: false,
                     video: video.id.clone(),
                     started: now,
                     original: status.speed,
@@ -607,6 +683,11 @@ mod tests {
 
     #[test]
     fn a_long_press_restores_the_original_speed_without_pausing_on_release() {
+        check_hold(false);
+        check_hold(true);
+    }
+
+    fn check_hold(keyboard: bool) {
         let ctx = egui::Context::default();
         youtfast_appearance::theme::install_fonts(&ctx);
         let mut state = State {
@@ -616,14 +697,27 @@ mod tests {
         };
         let status = Status {
             speed: 1.25,
+            duration: 100.0,
             ..Status::default()
         };
         let pointer = pos2(240.0, 120.0);
-        let button = |pressed| egui::Event::PointerButton {
-            pos: pointer,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
+        let button = |pressed| {
+            if keyboard {
+                egui::Event::Key {
+                    key: egui::Key::Space,
+                    physical_key: None,
+                    repeat: false,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }
+            } else {
+                egui::Event::PointerButton {
+                    pos: pointer,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }
+            }
         };
         let mut actions = Vec::new();
         for (time, events) in [
@@ -639,6 +733,9 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
+                if keyboard && ui.input(|i| i.key_pressed(egui::Key::Space)) {
+                    space_pressed(ui.ctx(), &state, Some(&status), &mut actions);
+                }
                 player(
                     ui,
                     ui.max_rect(),
@@ -793,6 +890,7 @@ mod tests {
             data.insert_temp(
                 hold_id(),
                 SpeedHold {
+                    keyboard: false,
                     video: "aaaaaaaaaaa".into(),
                     started: 0.0,
                     original: 0.75,
