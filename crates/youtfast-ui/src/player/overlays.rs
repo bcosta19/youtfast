@@ -59,6 +59,39 @@ pub(super) fn osd(ui: &Ui, rect: Rect, state: &State) {
     }
 }
 
+fn skippable<'a>(state: &'a State, status: &Status) -> Option<&'a youtfast_core::model::Segment> {
+    state.segments.iter().find(|segment| {
+        matches!(
+            state
+                .settings
+                .sponsorblock_categories
+                .behavior_for(&segment.category),
+            SponsorBehavior::AutoSkip | SponsorBehavior::ManualSkip
+        ) && status.position >= segment.start
+            && status.position < segment.end - 0.3
+    })
+}
+
+pub(crate) fn overlay_keys(
+    state: &State,
+    status: Option<&Status>,
+    input: &mut egui::InputState,
+    actions: &mut Vec<Action>,
+) {
+    if state.player_error.is_some() || state.pip_open {
+        return;
+    }
+    if state.autoplay.is_some() {
+        if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+            actions.push(Action::PlayNext);
+        }
+    } else if input.consume_key(egui::Modifiers::NONE, egui::Key::S)
+        && status.and_then(|s| skippable(state, s)).is_some()
+    {
+        actions.push(Action::SkipSegment);
+    }
+}
+
 /// "Skip intro" while a segment the user skips by hand plays; also shown
 /// for one skipped at once that the user went back into.
 pub(super) fn skip_button(
@@ -71,16 +104,7 @@ pub(super) fn skip_button(
     actions: &mut Vec<Action>,
 ) {
     let locale: Locale = state.settings.language;
-    let Some(segment) = state.segments.iter().find(|segment| {
-        matches!(
-            state
-                .settings
-                .sponsorblock_categories
-                .behavior_for(&segment.category),
-            SponsorBehavior::AutoSkip | SponsorBehavior::ManualSkip
-        ) && status.position >= segment.start
-            && status.position < segment.end - 0.3
-    }) else {
+    let Some(segment) = skippable(state, status) else {
         return;
     };
     let label = tr(locale, segment.label());

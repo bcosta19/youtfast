@@ -15,6 +15,7 @@ mod pip;
 mod surface;
 
 pub use mini::mini;
+pub(crate) use overlays::overlay_keys;
 pub use pip::pip;
 
 use std::time::{Duration, Instant};
