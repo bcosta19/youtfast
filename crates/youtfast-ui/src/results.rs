@@ -803,14 +803,16 @@ mod tests {
         };
         let ctx = egui::Context::default();
         let mut actions = Vec::new();
-        let _ = ctx.run_ui(Default::default(), |ui| grid(ui, &state, 3, vec![]));
+        ctx.run_ui(Default::default(), |ui| grid(ui, &state, 3, vec![]))
+            .textures_delta
+            .clear();
         for key in [Key::J, Key::Q, Key::W, Key::X, Key::Enter] {
             let modifiers = if key == Key::Enter {
                 egui::Modifiers::COMMAND
             } else {
                 egui::Modifiers::NONE
             };
-            let _ = ctx.run_ui(
+            ctx.run_ui(
                 egui::RawInput {
                     events: vec![
                         egui::Event::ModifiersChanged(modifiers),
@@ -828,7 +830,9 @@ mod tests {
                     crate::keys::handle(ui.ctx(), &mut state, None, &mut actions);
                     grid(ui, &state, 3, vec![]);
                 },
-            );
+            )
+            .textures_delta
+            .clear();
         }
         assert!(state.is_cursor(4));
         assert_eq!(
@@ -861,7 +865,7 @@ mod tests {
             .map(|i| Video::from_id(format!("{i:011}")))
             .collect();
         for large in [false, true] {
-            let _ = ctx.run_ui(
+            ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -875,7 +879,9 @@ mod tests {
                     });
                     assert!(page.content_size.y >= 106. * videos.len() as f32);
                 },
-            );
+            )
+            .textures_delta
+            .clear();
         }
     }
 

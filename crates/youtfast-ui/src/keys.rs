@@ -797,7 +797,7 @@ mod tests {
             } else {
                 vec![]
             };
-            let _ = ctx.run_ui(
+            ctx.run_ui(
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -810,7 +810,9 @@ mod tests {
                     }
                     remember_editor(ui.ctx());
                 },
-            );
+            )
+            .textures_delta
+            .clear();
             assert_eq!(ctx.text_edit_focused(), !escape);
         }
         assert_eq!(query, "local");
