@@ -980,6 +980,7 @@ pub(super) struct Keys {
     down: usize,
     up: usize,
     enter: bool,
+    search: bool,
 }
 
 fn take_enter(input: &mut egui::InputState) -> bool {
@@ -1032,8 +1033,18 @@ pub(super) fn take_keys(ctx: &egui::Context, state: &mut State) -> Keys {
             }
             false
         });
+        let search = input.consume_key(egui::Modifiers::COMMAND, Key::Enter);
         let enter = take_enter(input);
-        (escaped, tab, Keys { down, up, enter })
+        (
+            escaped,
+            tab,
+            Keys {
+                down,
+                up,
+                enter,
+                search,
+            },
+        )
     });
     if tab || keys.down != 0 || keys.up != 0 {
         // Egui schedules focus traversal from raw input before widgets run.
@@ -1113,6 +1124,24 @@ pub(super) fn show(
                             .font(theme::regular(14.0))
                             .color(palette.secondary),
                     );
+                    let query = state.palette_query.trim();
+                    if !query.is_empty()
+                        && (ui
+                            .button(format!("{} (Ctrl/Cmd+Enter)", tr(locale, "Search YouTube")))
+                            .clicked()
+                            || keys.search)
+                    {
+                        chosen = Some(PaletteItem {
+                            category: String::new(),
+                            label: query.to_owned(),
+                            detail: None,
+                            keywords: None,
+                            shortcut: None,
+                            icon: Icon::Search,
+                            actions: vec![Action::Search(query.to_owned())],
+                            search_query: Some(query.to_owned()),
+                        });
+                    }
                 });
                 ui.add_space(12.0);
                 return;
@@ -1710,6 +1739,13 @@ mod tests {
         assert!(ctx.memory(|memory| memory.has_focus(input_id())));
         run_frame(&ctx, &mut state, vec![egui::Event::Text("z".into())]);
         assert_eq!(state.palette_query, "zzzzz");
+        let actions = run_frame(
+            &ctx,
+            &mut state,
+            vec![key_press(Key::Enter, egui::Modifiers::COMMAND)],
+        );
+        assert_eq!(actions, [Action::Search("zzzzz".into())]);
+        assert!(!state.palette_open);
     }
 
     #[test]
