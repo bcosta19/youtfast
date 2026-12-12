@@ -85,8 +85,8 @@ pub(crate) fn overlay_keys(
         if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
             actions.push(Action::PlayNext);
         }
-    } else if input.consume_key(egui::Modifiers::NONE, egui::Key::S)
-        && status.and_then(|s| skippable(state, s)).is_some()
+    } else if status.and_then(|s| skippable(state, s)).is_some()
+        && input.consume_key(egui::Modifiers::NONE, egui::Key::S)
     {
         actions.push(Action::SkipSegment);
     }
@@ -213,4 +213,58 @@ pub(super) fn countdown(ui: &mut Ui, rect: Rect, state: &State, actions: &mut Ve
             actions.push(Action::PlayNext);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use youtfast_core::model::{Segment, SegmentAction};
+
+    #[test]
+    fn s_key_is_only_consumed_when_a_segment_is_skippable() {
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        let status = Status {
+            position: 10.0,
+            duration: 60.0,
+            ..Status::default()
+        };
+        let s_event = || egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::S,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+
+        let mut actions = Vec::new();
+        ctx.run_ui(s_event(), |ui| {
+            ui.ctx().input_mut(|input| {
+                overlay_keys(&state, Some(&status), input, &mut actions);
+                assert!(input.key_pressed(egui::Key::S));
+            });
+        })
+        .textures_delta
+        .clear();
+        assert!(actions.is_empty());
+
+        state.segments.push(Segment {
+            start: 5.0,
+            end: 20.0,
+            category: "sponsor".into(),
+            action: SegmentAction::Skip,
+        });
+        ctx.run_ui(s_event(), |ui| {
+            ui.ctx().input_mut(|input| {
+                overlay_keys(&state, Some(&status), input, &mut actions);
+                assert!(!input.key_pressed(egui::Key::S));
+            });
+        })
+        .textures_delta
+        .clear();
+        assert_eq!(actions, vec![Action::SkipSegment]);
+    }
 }
