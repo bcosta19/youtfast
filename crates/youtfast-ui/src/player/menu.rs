@@ -629,6 +629,7 @@ mod tests {
     #[test]
     fn arrows_focus_menu_rows_and_enter_activates_them() {
         let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
         let mut state = State {
             player_menu: PlayerMenu::Main,
             ..State::default()
