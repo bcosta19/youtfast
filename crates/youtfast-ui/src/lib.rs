@@ -1218,7 +1218,7 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                 ui.add_space(6.0);
                 egui::Grid::new(id)
                     .num_columns(2)
-                    .spacing([12.0, 8.0])
+                    .spacing([12.0, 3.0])
                     .show(ui, |ui| {
                         for (key, label) in bindings {
                             key_pill(ui, &palette, tr(locale, key).as_ref());
