@@ -437,8 +437,8 @@ msgstr "Data di iscrizione"
 msgid "Keyboard shortcuts"
 msgstr "Scorciatoie da tastiera"
 
-msgid "Keyboard shortcuts (?)"
-msgstr "Scorciatoie da tastiera (?)"
+msgid "Keyboard shortcuts (? / F1)"
+msgstr "Scorciatoie da tastiera (? / F1)"
 
 msgid "LIVE"
 msgstr "DAL VIVO"
@@ -2743,8 +2743,11 @@ msgstr "Tieni spazio / clic"
 msgid "Shift+click"
 msgstr "Maiusc+clic"
 
-msgid "Ctrl+click"
-msgstr "Ctrl+clic"
+msgid "Ctrl/Cmd+click"
+msgstr "Ctrl/Cmd+clic"
+
+msgid "Open in new tab"
+msgstr "Apri in una nuova scheda"
 
 msgid "Mouse 4 / 5"
 msgstr "Mouse 4 / 5"

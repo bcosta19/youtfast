@@ -437,8 +437,8 @@ msgstr "Beigetreten am"
 msgid "Keyboard shortcuts"
 msgstr "Tastaturkürzel"
 
-msgid "Keyboard shortcuts (?)"
-msgstr "Tastaturkürzel (?)"
+msgid "Keyboard shortcuts (? / F1)"
+msgstr "Tastaturkürzel (? / F1)"
 
 msgid "LIVE"
 msgstr "LIVE"
@@ -2743,8 +2743,11 @@ msgstr "Leertaste / Klick halten"
 msgid "Shift+click"
 msgstr "Umschalt+Klick"
 
-msgid "Ctrl+click"
-msgstr "Strg+Klick"
+msgid "Ctrl/Cmd+click"
+msgstr "Strg/Cmd+Klick"
+
+msgid "Open in new tab"
+msgstr "In neuem Tab öffnen"
 
 msgid "Mouse 4 / 5"
 msgstr "Maus 4 / 5"

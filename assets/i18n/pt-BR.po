@@ -437,8 +437,8 @@ msgstr "Inscreveu-se em"
 msgid "Keyboard shortcuts"
 msgstr "Atalhos do teclado"
 
-msgid "Keyboard shortcuts (?)"
-msgstr "Atalhos do teclado (?)"
+msgid "Keyboard shortcuts (? / F1)"
+msgstr "Atalhos do teclado (? / F1)"
 
 msgid "LIVE"
 msgstr "AO VIVO"
@@ -2781,8 +2781,8 @@ msgstr "Segurar Espaço / clique"
 msgid "Shift+click"
 msgstr "Shift+clique"
 
-msgid "Ctrl+click"
-msgstr "Ctrl+clique"
+msgid "Ctrl/Cmd+click"
+msgstr "Ctrl/Cmd+clique"
 
 msgid "Mouse 4 / 5"
 msgstr "Mouse 4 / 5"

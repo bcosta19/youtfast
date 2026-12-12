@@ -314,7 +314,7 @@ fn top_bar(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                         ui,
                         Icon::Info,
                         20.0,
-                        tr(locale, "Keyboard shortcuts (?)").as_ref(),
+                        tr(locale, "Keyboard shortcuts (? / F1)").as_ref(),
                     )
                     .clicked()
                     {
@@ -1117,7 +1117,7 @@ fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                 ("← / →", "Grid columns"),
                 ("Ctrl/Cmd+A", "Select all"),
                 ("Shift+click", "Select range"),
-                ("Ctrl+click", "Open in new tab"),
+                ("Ctrl/Cmd+click", "Open in new tab"),
                 ("Middle click", "Open or close tab"),
             ];
             let player: &[(&'static str, &'static str)] = &[

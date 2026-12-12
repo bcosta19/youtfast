@@ -437,8 +437,8 @@ msgstr "A rejoint le"
 msgid "Keyboard shortcuts"
 msgstr "Raccourcis clavier"
 
-msgid "Keyboard shortcuts (?)"
-msgstr "Raccourcis clavier (?)"
+msgid "Keyboard shortcuts (? / F1)"
+msgstr "Raccourcis clavier (? / F1)"
 
 msgid "LIVE"
 msgstr "EN DIRECT"
@@ -2743,8 +2743,11 @@ msgstr "Maintenir espace / clic"
 msgid "Shift+click"
 msgstr "Maj+clic"
 
-msgid "Ctrl+click"
-msgstr "Ctrl+clic"
+msgid "Ctrl/Cmd+click"
+msgstr "Ctrl/Cmd+clic"
+
+msgid "Open in new tab"
+msgstr "Ouvrir dans un nouvel onglet"
 
 msgid "Mouse 4 / 5"
 msgstr "Souris 4 / 5"

@@ -153,6 +153,8 @@ mod tests {
                 "Focus filter",
                 "Tabs and lists",
                 "Reopen tab",
+                "Open in new tab",
+                "Keyboard shortcuts (? / F1)",
             ] {
                 assert_ne!(gettext(locale, label), label, "{locale:?}: {label}");
             }

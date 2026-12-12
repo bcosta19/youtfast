@@ -437,8 +437,8 @@ msgstr "Se unió el"
 msgid "Keyboard shortcuts"
 msgstr "Atajos de teclado"
 
-msgid "Keyboard shortcuts (?)"
-msgstr "Atajos de teclado (?)"
+msgid "Keyboard shortcuts (? / F1)"
+msgstr "Atajos de teclado (? / F1)"
 
 msgid "LIVE"
 msgstr "EN DIRECTO"
@@ -2743,8 +2743,11 @@ msgstr "Mantener espacio / clic"
 msgid "Shift+click"
 msgstr "Mayús+clic"
 
-msgid "Ctrl+click"
-msgstr "Ctrl+clic"
+msgid "Ctrl/Cmd+click"
+msgstr "Ctrl/Cmd+clic"
+
+msgid "Open in new tab"
+msgstr "Abrir en una pestaña nueva"
 
 msgid "Mouse 4 / 5"
 msgstr "Ratón 4 / 5"
