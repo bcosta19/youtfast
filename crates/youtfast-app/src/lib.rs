@@ -1791,6 +1791,7 @@ pub struct App {
     playing_generation: u64,
     playback_report: history_sync::PlaybackReport,
     playback_tick: Instant,
+    buffer_policy: watch::BufferPolicy,
     /// The watch pages seen lately, so going back to one asks YouTube
     /// again only for its comments.
     details_cache: util::Recent<Details>,
@@ -1874,8 +1875,8 @@ impl App {
         youtfast_appearance::coverage::install_colour_emoji(ctx);
         let dirs = Dirs::new().context("could not make the data folders")?;
         images::init(dirs.cache.join("thumbnails"));
-        let backend =
-            Backend::start(ctx.clone(), dirs.clone()).context("could not start the backend")?;
+        let backend = Backend::start(ctx.clone(), dirs.clone(), mpv::memory_pressure)
+            .context("could not start the backend")?;
 
         let mut settings =
             Settings::load(&dirs.settings()).context("could not safely load the settings")?;
@@ -1946,6 +1947,7 @@ impl App {
             bot_checked_videos: HashSet::new(),
             playback_report: history_sync::PlaybackReport::default(),
             playback_tick: Instant::now(),
+            buffer_policy: Default::default(),
             details_cache: util::Recent::new(DETAILS_KEPT),
             ratings: util::Recent::new(RATINGS_KEPT),
             more_comments_token: None,

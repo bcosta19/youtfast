@@ -397,16 +397,28 @@ fn run_rss_child(scenario: &str, url: &str) {
             std::hint::black_box(&snapshots);
             drop(active);
         }
-        "phase2_k3_10tabs" => {
-            // K=3: 1 active (150/50 MiB) + 2 warm (paused, shrunk 24/8 MiB) + 7 cold snapshots
+        "phase2_k3_10tabs" | "current_10tabs" => {
+            let warm = if scenario == "current_10tabs" {
+                crate::watch::MAX_WARM_SLOTS
+            } else {
+                2
+            };
             let snapshots: Vec<TabSnapshot> = (0..10).map(synthetic_tab_snapshot).collect();
             let mut players = Vec::new();
-            for i in 0..3 {
+            for i in 0..=warm {
                 let p = open_cached(ACTIVE_AHEAD, ACTIVE_BACK);
-                if i < 2 {
+                if i < warm {
                     // Demote to warm: pause + shrink demuxer budget
                     p.set_paused(true).unwrap();
-                    p.set_buffer_limits(WARM_AHEAD, WARM_BACK).unwrap();
+                    let (ahead, back) = if scenario == "current_10tabs" {
+                        (
+                            crate::watch::WARM_BUFFER_AHEAD,
+                            crate::watch::WARM_BUFFER_BACK,
+                        )
+                    } else {
+                        (WARM_AHEAD, WARM_BACK)
+                    };
+                    p.set_buffer_limits(ahead, back).unwrap();
                 }
                 players.push(p);
             }
@@ -415,8 +427,8 @@ fn run_rss_child(scenario: &str, url: &str) {
             }
             let peak_rss = rss_anon_kib();
 
-            // Simulate 5-minute Idle TTL expiring the 2 warm slots
-            for p in players.iter_mut().take(2) {
+            // Expire all inactive players.
+            for p in players.iter_mut().take(warm) {
                 p.stop().unwrap();
                 wait_idle(p);
             }
@@ -642,6 +654,7 @@ fn tab_switch_phase_benchmarks() {
         "baseline_10tabs",
         "phase1_10tabs",
         "phase2_k3_10tabs",
+        "current_10tabs",
         "naive_10tabs",
     ] {
         let output = std::process::Command::new(&exe)

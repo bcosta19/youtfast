@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use super::*;
 use youtfast_logic::warm_pool::AcquireResult;
+use youtfast_storage::settings::PlaybackBuffer;
 use youtfast_youtube::backoff::{RequestIntent, RequestPermit};
 
 const PLAYBACK_PROBE_TIMEOUT: Duration = Duration::from_secs(45);
@@ -13,8 +14,109 @@ pub(super) const MAX_WARM_SLOTS: usize = 2;
 /// How long an untouched warm tab stays loaded before hibernating to COLD.
 const WARM_IDLE_TTL_SECS: u64 = 300;
 /// Shrunk demuxer budget applied while a player slot is paused in the warm pool.
-const WARM_BUFFER_AHEAD: &str = "24MiB";
-const WARM_BUFFER_BACK: &str = "8MiB";
+pub(super) const WARM_BUFFER_AHEAD: &str = "8MiB";
+pub(super) const WARM_BUFFER_BACK: &str = "2MiB";
+
+/// How often the stream's bitrate is sampled for the buffer limits.
+const BUFFER_SAMPLE_EVERY: Duration = Duration::from_secs(10);
+/// After a stall, which a seek past the buffer can cause too, the selected
+/// limits stay until playback goes this long without buffering again.
+const STALL_COOLDOWN: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+pub(super) struct BufferPolicy {
+    source: Option<(mpv::LoadId, PlaybackBuffer)>,
+    sampled: Option<Instant>,
+    limits: Option<(u32, u32)>,
+    /// The latest buffering since a stall dropped the adapted limits.
+    stalled_at: Option<Instant>,
+}
+
+/// What [`BufferPolicy`] does with the demuxer limits on one frame.
+#[derive(Debug, PartialEq, Eq)]
+enum BufferStep {
+    Keep,
+    /// Playback stalled under adapted limits: put the selected ones back.
+    Restore,
+    /// Measure the stream again and size the limits to it.
+    Sample,
+}
+
+fn stream_limits(mode: PlaybackBuffer, height: i64, bits_per_sec: Option<f64>) -> (u32, u32) {
+    let (floor, back) = match height {
+        ..=360 => (6, 2),
+        361..=480 => (10, 4),
+        481..=720 => (20, 6),
+        721..=1080 => (32, 8),
+        1081..=1440 => (64, 16),
+        _ => (120, 24),
+    };
+    let (ahead_cap, back_cap) = match mode {
+        PlaybackBuffer::Standard => (150, 50),
+        PlaybackBuffer::Compact => (50, 20),
+    };
+    // Allow 25% headroom over the measured bitrate for variable-rate streams.
+    let estimate = (bits_per_sec.unwrap_or_default() * f64::from(mode.cache_window().0) * 1.25
+        / 8_388_608.)
+        .ceil() as u32;
+    (
+        estimate.clamp(floor.min(ahead_cap), ahead_cap),
+        back.min(back_cap),
+    )
+}
+
+impl BufferPolicy {
+    fn update(&mut self, player: &Mpv, mode: PlaybackBuffer, now: Instant) {
+        let source = Some((player.load_id(), mode));
+        if self.source != source {
+            *self = Self {
+                source,
+                ..Default::default()
+            };
+            apply_playback_buffer(player, mode);
+        }
+        let status = player.status();
+        if !player.has_loaded_file() || status.video_height <= 0 {
+            return;
+        }
+        match self.step(status.buffering, now) {
+            BufferStep::Keep => {}
+            BufferStep::Restore => apply_playback_buffer(player, mode),
+            BufferStep::Sample => {
+                let (ahead, back) =
+                    stream_limits(mode, status.video_height, player.stream_bitrate());
+                if self.limits != Some((ahead, back))
+                    && player
+                        .set_buffer_limits(&format!("{ahead}MiB"), &format!("{back}MiB"))
+                        .is_ok()
+                {
+                    self.limits = Some((ahead, back));
+                }
+            }
+        }
+    }
+
+    fn step(&mut self, buffering: bool, now: Instant) -> BufferStep {
+        if buffering {
+            if self.limits.take().is_some() {
+                self.stalled_at = Some(now);
+                return BufferStep::Restore;
+            }
+            // Opening buffers too; only a stall that dropped limits waits.
+            if self.stalled_at.is_some() {
+                self.stalled_at = Some(now);
+            }
+            return BufferStep::Keep;
+        }
+        let within = |at: Option<Instant>, span| at.is_some_and(|at| now.duration_since(at) < span);
+        if within(self.stalled_at, STALL_COOLDOWN) || within(self.sampled, BUFFER_SAMPLE_EVERY) {
+            return BufferStep::Keep;
+        }
+        self.stalled_at = None;
+        self.sampled = Some(now);
+        BufferStep::Sample
+    }
+}
 
 pub(super) struct LocalPlayback {
     path: PathBuf,
@@ -588,6 +690,9 @@ impl App {
     /// Drains mpv events on every warm/idle slot and hibernates warm tabs that
     /// have stayed untouched past [`WARM_IDLE_TTL_SECS`].
     fn poll_warm_pool(&mut self) {
+        if self.backend.memory_pressure() && self.warm_pool.warm_len() > 0 {
+            self.evict_all_warm_slots();
+        }
         for (kind, slot) in self.warm_pool.slots_mut() {
             let events = slot.player.poll();
             if matches!(kind, SlotKind::Idle)
@@ -685,6 +790,10 @@ impl App {
         let elapsed = now.saturating_duration_since(self.playback_tick);
         self.playback_tick = now;
         let events = player.poll();
+        if !self.state.playing_local {
+            self.buffer_policy
+                .update(player, self.state.settings.playback_buffer, now);
+        }
         // yt-dlp's answer is there once a video has loaded.
         let json = events.iter().find_map(|event| match event {
             mpv::Event::Loaded(load) => player.take_ytdl_json(*load),
@@ -986,6 +1095,7 @@ impl App {
         log::debug!("opening video");
         self.playback_report = history_sync::PlaybackReport::default();
         self.playback_tick = Instant::now();
+        self.buffer_policy = BufferPolicy::default();
         self.remember_position();
         let outgoing_muted = self
             .player
@@ -1008,7 +1118,10 @@ impl App {
         } else {
             None
         };
-        let can_demote = outgoing_id.is_some() && outgoing_loaded && !outgoing_live;
+        let can_demote = outgoing_id.is_some()
+            && outgoing_loaded
+            && !outgoing_live
+            && !self.backend.memory_pressure();
         let now_secs = self.warm_clock_secs();
         let mut promoted_warm = false;
         let mut promoted_local = false;
@@ -1872,6 +1985,41 @@ fn visible_videos(state: &State, opening: &Video) -> Vec<Video> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bitrate_headroom_respects_both_mode_caps() {
+        assert_eq!(stream_limits(PlaybackBuffer::Standard, 720, None), (20, 6));
+        assert_eq!(
+            stream_limits(PlaybackBuffer::Standard, 1080, Some(8_388_608.)),
+            (75, 8)
+        );
+        assert_eq!(
+            stream_limits(PlaybackBuffer::Compact, 2160, Some(80_000_000.)),
+            (50, 20)
+        );
+        assert_eq!(
+            stream_limits(PlaybackBuffer::Standard, 2160, Some(80_000_000.)),
+            (150, 24)
+        );
+    }
+
+    #[test]
+    fn a_stall_keeps_the_selected_limits_until_playback_recovers() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut policy = BufferPolicy::default();
+        // Opening buffers before any limit is adapted: nothing to restore.
+        assert_eq!(policy.step(true, at(0)), BufferStep::Keep);
+        assert_eq!(policy.step(false, at(1)), BufferStep::Sample);
+        policy.limits = Some((20, 6));
+        assert_eq!(policy.step(false, at(5)), BufferStep::Keep);
+        assert_eq!(policy.step(false, at(11)), BufferStep::Sample);
+        // A stall, or a seek past the buffer, restores the selected limits once.
+        assert_eq!(policy.step(true, at(20)), BufferStep::Restore);
+        assert_eq!(policy.step(true, at(25)), BufferStep::Keep);
+        // A minute counts from the last buffering, then adaptation resumes.
+        assert_eq!(policy.step(false, at(84)), BufferStep::Keep);
+        assert_eq!(policy.step(false, at(85)), BufferStep::Sample);
+    }
 
     #[test]
     fn a_video_opened_from_a_playlist_plays_that_playlist_with_its_continuation() {

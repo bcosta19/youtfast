@@ -19,7 +19,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
 use std::sync::Arc;
 
-pub use memory::configure_allocator;
+pub use memory::{configure_allocator, memory_pressure};
 pub use render::{GetProcAddress, NativeDisplay, VideoSurface};
 
 /// The streams mpv asks yt-dlp for: the best video with the best sound, or
@@ -816,6 +816,14 @@ impl Mpv {
             }
         };
         check(code, "observing the position")
+    }
+
+    /// Recent compressed stream rate, in bits per second, when reported by mpv.
+    pub fn stream_bitrate(&self) -> Option<f64> {
+        let video = self.get_double(c"video-bitrate")?;
+        let audio = self.get_double(c"audio-bitrate").unwrap_or_default();
+        let rate = video + audio;
+        (rate.is_finite() && rate > 0.0).then_some(rate)
     }
 
     /// Sets how much video mpv keeps buffered ahead and behind in memory.

@@ -96,6 +96,8 @@ pub struct Backend {
     epoch: std::cell::Cell<u64>,
     youtube_gate: RequestGate,
     waker: egui::Context,
+    /// Set by the runtime's memory monitor, read by the interface each frame.
+    low_memory: Arc<AtomicBool>,
     library_saves: Arc<watch::Sender<PendingWrite<Library>>>,
     settings_saves: Arc<watch::Sender<PendingWrite<Settings>>>,
     downloads_saves: Arc<watch::Sender<PendingWrite<Downloads>>>,
@@ -160,9 +162,38 @@ impl Context {
     }
 }
 
+/// Samples `memory_pressure` every ten seconds, handing it the previous
+/// answer so the platform check can hold pressure until memory recovers.
+async fn monitor_memory(
+    ctx: egui::Context,
+    low_memory: Arc<AtomicBool>,
+    memory_pressure: fn(bool) -> bool,
+) {
+    let mut previous = false;
+    loop {
+        let low = tokio::task::spawn_blocking(move || memory_pressure(previous))
+            .await
+            .unwrap_or(previous);
+        if low != previous {
+            low_memory.store(low, Ordering::Relaxed);
+            ctx.request_repaint();
+            previous = low;
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+}
+
 impl Backend {
+    /// The latest memory-pressure sample.
+    pub fn memory_pressure(&self) -> bool {
+        self.low_memory.load(Ordering::Relaxed)
+    }
     /// Starts the runtime. It stops when the Backend is dropped.
-    pub fn start(waker: egui::Context, dirs: Dirs) -> anyhow::Result<Self> {
+    pub fn start(
+        waker: egui::Context,
+        dirs: Dirs,
+        memory_pressure: fn(bool) -> bool,
+    ) -> anyhow::Result<Self> {
         let (commands, mut incoming) = async_mpsc::unbounded_channel::<(u64, Command)>();
         let (outgoing, events) = mpsc::channel();
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -212,6 +243,7 @@ impl Backend {
             epoch: std::cell::Cell::new(0),
             youtube_gate: context.rp.gate().clone(),
             waker: context.waker.clone(),
+            low_memory: Arc::default(),
             library_saves: context.library_saves.clone(),
             settings_saves: context.settings_saves.clone(),
             downloads_saves: context.downloads_saves.clone(),
@@ -219,10 +251,16 @@ impl Backend {
             settings_gate,
             downloads_gate,
         };
+        let low_memory = backend.low_memory.clone();
         std::thread::Builder::new()
             .name("youtfast-backend".into())
             .spawn(move || {
                 runtime.block_on(async move {
+                    tokio::spawn(monitor_memory(
+                        context.waker.clone(),
+                        low_memory,
+                        memory_pressure,
+                    ));
                     {
                         // The thumbnail cache is bounded once per run; stale
                         // update folders from interrupted runs are pruned too.
@@ -2596,6 +2634,7 @@ mod tests {
                 epoch: std::cell::Cell::new(epoch),
                 youtube_gate: RequestGate::default(),
                 waker: egui::Context::default(),
+                low_memory: Arc::default(),
                 library_saves: Arc::new(watch::channel(PendingWrite::default()).0),
                 settings_saves: Arc::new(watch::channel(PendingWrite::default()).0),
                 downloads_saves: Arc::new(watch::channel(PendingWrite::default()).0),
