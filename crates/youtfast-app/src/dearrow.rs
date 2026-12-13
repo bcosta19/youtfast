@@ -247,20 +247,19 @@ impl App {
     }
 
     pub(super) fn drain_thumbnails(&mut self) {
-        let mut wanted = images::drain_wanted();
         let mut community = Vec::new();
-        wanted.retain_mut(|(url, _)| {
-            if !url
+        let mut ordinary = Vec::new();
+        for request in images::schedule(images::drain_wanted()) {
+            if !request
+                .0
                 .strip_prefix(THUMBNAIL_BASE)
                 .is_some_and(|rest| rest.starts_with('/'))
             {
-                return true;
+                ordinary.push(request);
+            } else if self.state.settings.dearrow_thumbnails {
+                community.push(request);
             }
-            if self.state.settings.dearrow_thumbnails {
-                community.push(std::mem::take(url));
-            }
-            false
-        });
+        }
         if !community.is_empty() {
             let consent = granted_consent(&mut self.state.dearrow.thumbnail_consent);
             self.backend.send(Command::DeArrowThumbnails {
@@ -268,8 +267,8 @@ impl App {
                 consent,
             });
         }
-        if !wanted.is_empty() {
-            self.backend.send(Command::CacheThumbnails(wanted));
+        if !ordinary.is_empty() {
+            self.backend.send(Command::CacheThumbnails(ordinary));
         }
     }
 }

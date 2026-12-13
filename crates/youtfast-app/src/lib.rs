@@ -1870,6 +1870,7 @@ impl App {
         guard.set_context(ctx);
         let fonts = (!fonts.install(ctx)).then_some(fonts);
         egui_extras::install_image_loaders(ctx);
+        images::install_static_loader(ctx);
         images::install_animation_loader(ctx);
         youtfast_appearance::icon_loader::install(ctx);
         youtfast_appearance::coverage::install_colour_emoji(ctx);
@@ -2188,6 +2189,7 @@ impl App {
             }
             Event::SignedOut => self.on_signed_out(),
             Event::CheckAlerts => self.check_alerts(),
+            Event::ThumbnailCancelled(url) => images::cancelled(&url),
             Event::Thumbnail { url, result } => {
                 images::completed(self.backend.context(), &url, result);
             }
@@ -3293,7 +3295,7 @@ impl eframe::App for App {
             ctx.request_repaint_of(player::pip_viewport_id());
         }
         self.poll_cast(ctx);
-        images::forget_unseen(ctx);
+        images::sweep(ctx, self.backend.memory_pressure());
         for (url, manual) in images::drain_expired() {
             self.refresh_comment_image(url, manual);
         }

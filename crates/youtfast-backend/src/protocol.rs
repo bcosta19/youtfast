@@ -24,6 +24,23 @@ use youtfast_youtube::innertube;
 /// thread (macOS requires it there) and awaited on the runtime.
 pub type Picked = Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>>;
 
+/// The view owns the sender; dropping it removes obsolete work from the
+/// semaphore queues. A transfer already in progress can still populate disk.
+#[derive(Clone, Debug)]
+pub struct ThumbnailInterest(tokio::sync::watch::Sender<()>);
+pub type ThumbnailRequest = (String, bool, tokio::sync::watch::Receiver<()>);
+
+impl ThumbnailInterest {
+    pub fn pair() -> (Self, tokio::sync::watch::Receiver<()>) {
+        let (tx, rx) = tokio::sync::watch::channel(());
+        (Self(tx), rx)
+    }
+
+    pub fn cancel(self) {
+        self.0.send_replace(());
+    }
+}
+
 /// A single, revocable opt-in generation. Re-enabling creates a fresh token.
 #[derive(Clone, Debug)]
 pub struct DeArrowConsent(Arc<AtomicBool>);
@@ -437,10 +454,10 @@ pub enum Command {
     SaveSettings(Box<Settings>),
     /// Thumbnail URLs the interface is drawing from the network, for the
     /// disk cache to keep next time.
-    CacheThumbnails(Vec<(String, bool)>),
+    CacheThumbnails(Vec<ThumbnailRequest>),
     /// Community thumbnail requests, never written to disk.
     DeArrowThumbnails {
-        urls: Vec<String>,
+        urls: Vec<ThumbnailRequest>,
         consent: DeArrowConsent,
     },
     /// What YouTube suggests for the search being typed.
@@ -607,6 +624,7 @@ pub enum Event {
     Notice(String),
     /// The alerts timer fired; the app sends the check request.
     CheckAlerts,
+    ThumbnailCancelled(String),
     Thumbnail {
         url: String,
         result: Result<Arc<[u8]>, youtfast_youtube::thumbs::Failure>,
@@ -773,6 +791,7 @@ impl Event {
                     | Self::CheckAlerts
                     | Self::CheckUpdates
                     | Self::Thumbnail { .. }
+                    | Self::ThumbnailCancelled(_)
                     | Self::DeArrowThumbnail { .. }
                     | Self::Suggestions { .. }
                     | Self::Segments { .. }
