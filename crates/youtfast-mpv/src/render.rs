@@ -16,6 +16,7 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use eframe::egui_glow;
 use eframe::glow::{self, HasContext};
@@ -114,6 +115,44 @@ impl Frame {
     }
 }
 
+/// Repaints without a new video frame, within one [`REDRAW_WINDOW`], that
+/// make direct rendering dearer than blitting the offscreen copy.
+const BUSY_REDRAWS: u8 = 3;
+const REDRAW_WINDOW: Duration = Duration::from_secs(1);
+
+/// Counts repaints that bring no new video frame. Direct rendering runs
+/// mpv's whole render again for each of them, because the window's back
+/// buffer is not preserved; the offscreen target only blits its picture.
+#[derive(Default)]
+struct Redraws {
+    window: Option<Instant>,
+    count: u8,
+    busy: bool,
+}
+
+impl Redraws {
+    /// Records one visible paint. Busy from the paint that makes interface
+    /// repaints frequent until a whole window passes without them.
+    fn busy(&mut self, new_frame: bool, now: Instant) -> bool {
+        match self.window {
+            Some(start) if now.duration_since(start) < REDRAW_WINDOW => {}
+            start => {
+                // The window that ended decides, unless no paint came for a
+                // whole window after it.
+                self.busy = self.count >= BUSY_REDRAWS
+                    && start.is_some_and(|start| now.duration_since(start) < REDRAW_WINDOW * 2);
+                self.window = Some(now);
+                self.count = 0;
+            }
+        }
+        if !new_frame {
+            self.count = self.count.saturating_add(1);
+            self.busy |= self.count >= BUSY_REDRAWS;
+        }
+        self.busy
+    }
+}
+
 /// Where [`frame_ready`] requests the next egui frame: the root window by
 /// default, or a pop-out viewport while that viewport paints the surface.
 struct RepaintTarget {
@@ -156,6 +195,7 @@ struct Inner {
     render: Option<RenderContext>,
     target: Option<Target>,
     frame: Frame,
+    redraws: Redraws,
     /// The libmpv build did not answer `NEXT_FRAME_INFO`; fall back to its
     /// update flag instead (logged once).
     frame_info_missing: bool,
@@ -190,6 +230,7 @@ impl VideoSurface {
                 render: None,
                 target: None,
                 frame: Frame::default(),
+                redraws: Redraws::default(),
                 frame_info_missing: false,
                 failed: false,
                 pending_renderer_release: false,
@@ -453,6 +494,13 @@ impl Inner {
             return;
         }
         if clipped {
+            // mpv retains the source picture. A fully hidden surface needs
+            // no second, viewport-sized copy, even when paused.
+            if let Some(old) = self.target.take() {
+                // SAFETY: the owning GL context is current for this callback.
+                unsafe { old.delete(gl) };
+                self.frame.target_released();
+            }
             let Some(render) = self.render.as_ref() else {
                 return;
             };
@@ -499,6 +547,42 @@ impl Inner {
             {
                 old.delete(gl);
             }
+            if !self.frame.allowed() {
+                // Drain notifications as before, but don't allocate a black
+                // framebuffer while the extractor is resolving the stream.
+                if let Some(render) = self.render.as_ref() {
+                    ffi::mpv_render_context_update(render.ptr);
+                }
+                return;
+            }
+            let Some(render) = self.render.as_ref() else {
+                return;
+            };
+            let frame_due =
+                ffi::mpv_render_context_update(render.ptr) & ffi::MPV_RENDER_UPDATE_FRAME != 0;
+            // The first frame of each load must pass the offscreen visibility
+            // gate. Once shown, a full, unclipped default framebuffer can be
+            // rendered directly. The back buffer is not preserved, so a direct
+            // picture is rendered again on every repaint: while the interface
+            // repaints between frames, the offscreen target's blit is cheaper.
+            // Never overwrite adjacent egui content.
+            let busy = self.redraws.busy(frame_due, Instant::now());
+            if self.frame.visible() && !busy && direct_destination(info, previous_draw) {
+                let destination = ffi::mpv_opengl_fbo {
+                    fbo: 0,
+                    w: width,
+                    h: height,
+                    internal_format: 0,
+                };
+                if render.render(destination, frame_due).is_ok() {
+                    if let Some(old) = self.target.take() {
+                        old.delete(gl);
+                    }
+                    restore(gl, previous_draw, previous_read);
+                    return;
+                }
+                self.frame.target_released();
+            }
             let resized = self
                 .target
                 .as_ref()
@@ -516,21 +600,24 @@ impl Inner {
                     }
                 }
             }
-            let (Some(render), Some(target)) = (self.render.as_ref(), self.target.as_ref()) else {
+            let Some(target) = self.target.as_ref() else {
                 return;
             };
-
-            let frame_due =
-                ffi::mpv_render_context_update(render.ptr) & ffi::MPV_RENDER_UPDATE_FRAME != 0;
             let stale = self.frame.phase == Phase::NeedsRedraw;
-            if self.frame.allowed() && (frame_due || resized || stale) {
+            if frame_due || resized || stale {
                 // SAFETY: called from the render callback.
                 let next = render.next_frame_info();
                 if frame_due && next.is_none() && !self.frame_info_missing {
                     self.frame_info_missing = true;
                     log::warn!("mpv did not report the next frame; using its update flag instead");
                 }
-                match render.render(target) {
+                let destination = ffi::mpv_opengl_fbo {
+                    fbo: target.framebuffer.0.get() as c_int,
+                    w: target.width,
+                    h: target.height,
+                    internal_format: glow::RGBA8 as c_int,
+                };
+                match render.render(destination, frame_due) {
                     Ok(()) => self
                         .frame
                         .rendered(next.map_or(frame_due, |frame| new_picture(frame.flags))),
@@ -579,6 +666,20 @@ impl Inner {
             restore(gl, previous_draw, previous_read);
         }
     }
+}
+
+/// Whether the video covers the whole default framebuffer, unclipped, so mpv
+/// can draw into it without touching egui's other content.
+fn direct_destination(info: &egui::PaintCallbackInfo, draw: i32) -> bool {
+    let viewport = video_viewport(info);
+    let clip = info.clip_rect_in_pixels();
+    let full = |rect: egui::epaint::ViewportInPixels| {
+        rect.left_px == 0
+            && rect.from_bottom_px == 0
+            && rect.width_px == info.screen_size_px[0] as i32
+            && rect.height_px == info.screen_size_px[1] as i32
+    };
+    draw == 0 && full(viewport) && full(clip)
 }
 
 /// Whether mpv is about to render a new picture, not redraw the previous one.
@@ -789,13 +890,8 @@ impl RenderContext {
     /// # Safety
     ///
     /// The GL context must be current.
-    unsafe fn render(&self, target: &Target) -> Result<(), Error> {
-        let mut fbo = ffi::mpv_opengl_fbo {
-            fbo: target.framebuffer.0.get() as c_int,
-            w: target.width,
-            h: target.height,
-            internal_format: glow::RGBA8 as c_int,
-        };
+    unsafe fn render(&self, mut fbo: ffi::mpv_opengl_fbo, timed: bool) -> Result<(), Error> {
+        let mut block = c_int::from(timed);
         // The framebuffer is blitted 1:1 onto egui's target, which has
         // OpenGL's bottom-up rows like a default framebuffer: mpv flips for
         // that. If the picture ever shows upside down, this is the switch.
@@ -808,6 +904,10 @@ impl RenderContext {
             ffi::mpv_render_param {
                 type_: ffi::MPV_RENDER_PARAM_FLIP_Y,
                 data: (&raw mut flip_y).cast(),
+            },
+            ffi::mpv_render_param {
+                type_: ffi::MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                data: (&raw mut block).cast(),
             },
             ffi::mpv_render_param {
                 type_: ffi::MPV_RENDER_PARAM_INVALID,
@@ -907,6 +1007,50 @@ unsafe extern "C" fn frame_ready(context: *mut c_void) {
 mod tests {
     use super::*;
     use egui::{Rect, pos2, vec2};
+
+    #[test]
+    fn direct_render_requires_an_unclipped_window_and_default_target() {
+        let rect = Rect::from_min_size(pos2(0., 0.), vec2(800., 600.));
+        let mut info = egui::PaintCallbackInfo {
+            viewport: rect,
+            clip_rect: rect,
+            pixels_per_point: 1.5,
+            screen_size_px: [1200, 900],
+        };
+        assert!(direct_destination(&info, 0));
+        assert!(!direct_destination(&info, 1));
+        info.clip_rect.min.y += 10.;
+        assert!(!direct_destination(&info, 0));
+        info.clip_rect = rect;
+        info.viewport.min.x -= 1.;
+        assert!(!direct_destination(&info, 0));
+    }
+
+    #[test]
+    fn direct_rendering_waits_for_a_quiet_interface() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut redraws = Redraws::default();
+        // Video frames alone never make the interface busy.
+        for ms in (0..=900).step_by(100) {
+            assert!(!redraws.busy(true, at(ms)));
+        }
+        // Two interface repaints in a window are tolerated; a third is not.
+        assert!(!redraws.busy(false, at(1000)));
+        assert!(!redraws.busy(false, at(1100)));
+        assert!(redraws.busy(false, at(1200)));
+        // It stays busy through the next window and clears after a quiet one.
+        assert!(redraws.busy(true, at(1900)));
+        assert!(redraws.busy(true, at(2000)));
+        assert!(redraws.busy(true, at(2900)));
+        assert!(!redraws.busy(true, at(3000)));
+        // A whole window without any paint clears it as well.
+        for ms in [3100, 3200, 3300] {
+            redraws.busy(false, at(ms));
+        }
+        assert!(redraws.busy(true, at(3400)));
+        assert!(!redraws.busy(true, at(5000)));
+    }
 
     #[test]
     fn scrolling_clips_the_picture_without_resizing_the_video_framebuffer() {
