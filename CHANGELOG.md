@@ -19,6 +19,16 @@ are the distribution record.
 
 ### Changed
 
+- Adapt playback buffers to resolution and bitrate, shrink the buffers of paused
+  inactive players and reclaim offscreen images and warm playback under memory
+  pressure. Decode JPEG and PNG thumbnails off the interface thread, cancel
+  obsolete queued downloads, including DeArrow thumbnails, and render directly
+  to an unobstructed full-window video surface while the interface is idle.
+- Public downloads (thumbnails, DeArrow, SponsorBlock, updates) use the same HTTP
+  library as InnerTube, through clients kept separate from the signed-in one.
+  Interface icons are rasterized at build time and the command line no longer
+  needs an argument-parsing library, which removes `ureq`, `clap` and the
+  runtime SVG renderer from release builds.
 - Escape goes back while browsing with the mini player. Shift+Esc closes it.
 - Clearing device history, the queue, hidden videos or saved channel speeds asks
   for confirmation. Video cards share actions across both menus.

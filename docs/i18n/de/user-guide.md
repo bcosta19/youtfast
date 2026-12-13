@@ -139,6 +139,11 @@ Einstellungen → Wiedergabe → Videopuffer wählt zwischen zwei Demuxer-Cache-
 im Voraus puffert, für instabile Verbindungen und schnelles Spulen in der Nähe) und
 **Klein — bis zu 30 s (50 / 20 MiB)** (für geringeren RAM- und Datenverbrauch,
 wenn Videos früh übersprungen werden).
+Dies sind Obergrenzen. Der Player passt den Puffer an Auflösung und Bitrate an
+und kehrt nach jeder Stockung für eine Minute zu den gewählten Grenzen zurück.
+Bis zu zwei inaktive Videos bleiben fünf Minuten geladen. Bei Speichermangel
+werden sie früher freigegeben, zusammen mit nicht sichtbaren Vorschaubildern;
+die Rückkehr zu einem freigegebenen Video dauert länger.
 Der Nur-Audio-Modus (`Shift+A` oder die Kopfhörer-Schaltfläche in der
 Player-Steuerung) streamt und dekodiert
 nur die Tonspur (`ba/b` und `vid=no`) des aktuellen Videos und kehrt beim Öffnen

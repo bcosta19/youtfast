@@ -140,6 +140,11 @@ cache de démultiplexage : **Grand — jusqu'à 60 s (150 / 50 Mio)** (par défa
 qui met jusqu'à 60 secondes d'avance en tampon pour les connexions instables et
 les sauts proches rapides) et **Petit — jusqu'à 30 s (50 / 20 Mio)** (pour
 consommer moins de RAM et de données en changeant vite de vidéo).
+Ces valeurs sont des plafonds. Le lecteur adapte la mémoire tampon à la résolution
+et au débit, et revient aux limites choisies pendant une minute chaque fois que
+la lecture se bloque. Jusqu'à deux vidéos inactives restent chargées cinq
+minutes. Si la mémoire manque, elles sont libérées plus tôt, avec les miniatures
+hors écran ; revenir à une vidéo libérée prend plus de temps.
 Le mode audio seul (`Shift+A` ou le bouton casque dans les commandes du lecteur)
 diffuse et décode
 uniquement la piste audio (`ba/b` et `vid=no`) de la vidéo actuelle, et revient

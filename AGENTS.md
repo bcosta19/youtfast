@@ -48,6 +48,7 @@ package fields, dependency versions, profiles and patches, and each crate in
 | `youtfast-mpv` | the player (libmpv), the only crate with FFI |
 | `youtfast-appearance` | palette, icons, fonts, the desktop's theme and font settings |
 | `youtfast-core` | the shared types (`model`), formatting helpers (`util`), YouTube link parsing (`links`) and the fixed messages external errors become (`privacy`); no IO |
+| `youtfast-http` | public downloads without the session (thumbnails, DeArrow, SponsorBlock, the updater): pooled clients with Mozilla roots and bounded reads |
 | `youtfast-storage` | what stays on this computer: library, settings, sessions (`account`), Takeout, file paths |
 | `youtfast-desktop` | single instance, local logs and their redactor, release updater |
 | `youtfast-logic` | pure decisions over video lists: new-upload alerts, history, local recommendations, video tabs |
@@ -190,7 +191,7 @@ large scratch files in `/tmp`.
   failures must not recreate retry entries for images already forgotten.
   A kept file answers without a download turn (`thumbs::cached`); only
   downloads wait, `thumbs::DOWNLOADS` at a time, through one keep-alive
-  agent.
+  client.
 - Logs and external errors use controlled messages, also under `--verbose`
   and `RUST_LOG`. The InnerTube client keeps the session in memory and writes
   no cache, so no file can restore credentials. Never weaken these guards to

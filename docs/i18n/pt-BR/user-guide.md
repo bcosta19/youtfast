@@ -133,6 +133,11 @@ do demuxer: **Maior — até 60s (150 / 50 MiB)** (o padrão, que carrega até 6
 segundos à frente para conexões instáveis e avanços/recuos próximos imediatos) e
 **Menor — até 30s (50 / 20 MiB)** (para consumir menos RAM e dados ao pular vídeos
 cedo).
+Esses valores são limites máximos. O player ajusta o buffer à resolução e à
+taxa de bits e volta aos limites escolhidos por um minuto sempre que a
+reprodução trava. Até dois vídeos inativos ficam carregados por cinco minutos.
+Quando há pouca memória, o app os libera antes, junto com as miniaturas fora
+da tela; voltar a um vídeo liberado demora mais.
 O modo apenas áudio (`Shift+A` ou o botão de fones de ouvido nos controles do
 player) transmite e decodifica
 apenas a faixa de áudio (`ba/b` e `vid=no`) do vídeo atual, voltando ao vídeo

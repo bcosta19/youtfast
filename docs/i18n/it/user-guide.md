@@ -134,6 +134,11 @@ demuxer: **Grande — fino a 60 s (150 / 50 MiB)** (il valore predefinito, che
 precarica fino a 60 secondi in anticipo per le connessioni instabili e le ricerche
 vicine rapide) e **Piccolo — fino a 30 s (50 / 20 MiB)** (per ridurre l'uso di RAM
 e dati quando salti presto i video).
+Sono limiti massimi. Il lettore adatta il buffer alla risoluzione e al bitrate
+e torna ai limiti scelti per un minuto ogni volta che la riproduzione si blocca.
+Fino a due video inattivi restano caricati per cinque minuti. Se la memoria
+scarseggia, vengono liberati prima, insieme alle miniature fuori schermo;
+tornare a un video liberato richiede più tempo.
 La modalità Solo audio (`Shift+A` o il pulsante delle cuffie nei controlli del player)
 scarica e decodifica
 solo la traccia audio (`ba/b` e `vid=no`) del video corrente e torna al video

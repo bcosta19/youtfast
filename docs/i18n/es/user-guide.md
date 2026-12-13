@@ -138,6 +138,11 @@ demuxer: **Grande — hasta 60 s (150 / 50 MiB)** (la predeterminada, que almace
 hasta 60 segundos por adelantado para conexiones inestables y saltos cercanos
 rápidos) y **Pequeño — hasta 30 s (50 / 20 MiB)** (para reducir el uso de RAM y
 datos al saltar vídeos pronto).
+Estos valores son máximos. El reproductor adapta el búfer a la resolución y a
+la tasa de bits, y vuelve a los límites elegidos durante un minuto cada vez que
+se interrumpe la reproducción. Hasta dos vídeos inactivos permanecen cargados
+durante cinco minutos. Si queda poca memoria, se liberan antes, junto con las
+miniaturas fuera de la vista; volver a un vídeo liberado tarda más.
 El modo solo audio (`Shift+A` o el botón de los auriculares en los controles del
 reproductor) transmite y decodifica
 solo la pista de audio (`ba/b` y `vid=no`) del vídeo actual, y vuelve al vídeo
