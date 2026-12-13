@@ -6500,13 +6500,24 @@ dependencies = [
  "env_logger",
  "fastframe-instance",
  "log",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",
- "ureq",
  "url",
  "youtfast-core",
+ "youtfast-http",
  "youtfast-i18n",
+]
+
+[[package]]
+name = "youtfast-http"
+version = "0.13.1"
+dependencies = [
+ "reqwest",
+ "rustls",
+ "tokio",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -6605,9 +6616,9 @@ dependencies = [
  "sha1",
  "sha2",
  "tokio",
- "ureq",
  "url",
  "youtfast-core",
+ "youtfast-http",
  "youtfast-storage",
 ]
 

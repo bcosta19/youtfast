@@ -5,6 +5,7 @@ members = [
     "crates/youtfast-i18n",
     "crates/youtfast-mpv",
     "crates/youtfast-core",
+    "crates/youtfast-http",
     "crates/youtfast-appearance",
     "crates/youtfast-storage",
     "crates/youtfast-logic",
@@ -29,6 +30,7 @@ publish = false
 youtfast-i18n = { path = "crates/youtfast-i18n" }
 youtfast-mpv = { path = "crates/youtfast-mpv" }
 youtfast-core = { path = "crates/youtfast-core" }
+youtfast-http = { path = "crates/youtfast-http" }
 youtfast-appearance = { path = "crates/youtfast-appearance" }
 youtfast-storage = { path = "crates/youtfast-storage" }
 youtfast-logic = { path = "crates/youtfast-logic" }
@@ -113,9 +115,8 @@ rfd = "0.18.0"
 # The signed-in session's cookies live in the platform credential store,
 # never in a file. One API, with each target's native provider below.
 keyring-core = "1"
-# Thumbnails, DeArrow, SponsorBlock, and the updater share pooled ureq agents
-# so consecutive requests reuse TLS/TCP connections without ehttp.
-ureq = "3"
+# Public downloads use Mozilla roots independently of InnerTube's OS verifier.
+webpki-roots = "1"
 # The window's icon, drawn from packaging/icons as in ZapFast.
 resvg = { version = "0.45", default-features = false }
 # Device sync authenticates a shared key and encrypts snapshots with Noise.

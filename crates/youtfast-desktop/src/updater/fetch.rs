@@ -1,6 +1,6 @@
 //! GitHub Releases API checks, validated HTTP downloads, and SHA-256 verification.
 
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -41,30 +41,20 @@ fn allowed_release_url(raw: &str) -> bool {
         )
 }
 
-fn metadata_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(20)))
-        .timeout_per_read(Some(Duration::from_secs(20)))
-        .timeout_global(Some(Duration::from_secs(45)))
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .user_agent(format!("youtfast/{CURRENT_VERSION}"))
-        .build()
-        .new_agent()
+fn metadata_agent() -> Option<reqwest::Client> {
+    youtfast_http::client(
+        Duration::from_secs(45),
+        Duration::from_secs(20),
+        reqwest::redirect::Policy::none(),
+    )
 }
 
-pub(super) fn download_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        .timeout_per_read(Some(Duration::from_secs(30)))
-        .timeout_global(Some(Duration::from_secs(900)))
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .user_agent(format!("youtfast/{CURRENT_VERSION}"))
-        .build()
-        .new_agent()
+pub(super) fn download_agent() -> Option<reqwest::Client> {
+    youtfast_http::client(
+        Duration::from_secs(900),
+        Duration::from_secs(30),
+        reqwest::redirect::Policy::none(),
+    )
 }
 
 #[derive(Debug)]
@@ -74,7 +64,7 @@ enum FetchError {
     TooLarge,
 }
 
-fn retry_after_delay(response: &ureq::http::Response<ureq::Body>) -> Option<Duration> {
+fn retry_after_delay(response: &reqwest::Response) -> Option<Duration> {
     let secs = response
         .headers()
         .get("retry-after")
@@ -84,9 +74,10 @@ fn retry_after_delay(response: &ureq::http::Response<ureq::Body>) -> Option<Dura
 }
 
 fn open_validated_response(
-    agent: &ureq::Agent,
+    agent: &Option<reqwest::Client>,
     initial_url: &str,
-) -> Result<ureq::http::Response<ureq::Body>, FetchError> {
+) -> Result<reqwest::Response, FetchError> {
+    let agent = agent.as_ref().ok_or(FetchError::Fatal)?;
     let mut current_url = initial_url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
         if !allowed_release_url(&current_url) {
@@ -97,16 +88,13 @@ fn open_validated_response(
         if parsed.host_str() == Some("api.github.com") {
             request = request.header("Accept", "application/vnd.github+json");
         }
-        let response = match request.call() {
-            Ok(response) => response,
-            Err(error) => match error {
-                ureq::Error::Io(_)
-                | ureq::Error::Timeout(_)
-                | ureq::Error::HostNotFound
-                | ureq::Error::ConnectionFailed => return Err(FetchError::Retryable(None)),
-                _ => return Err(FetchError::Fatal),
-            },
-        };
+        let response = youtfast_http::send(request).map_err(|error| {
+            if error == youtfast_http::Failure::Network {
+                FetchError::Retryable(None)
+            } else {
+                FetchError::Fatal
+            }
+        })?;
         let status = response.status().as_u16();
         if (301..=308).contains(&status) && status != 304 {
             let Some(location) = response
@@ -153,7 +141,7 @@ fn retry_fetch<T>(
 }
 
 fn fetch_bytes_with<S: FnMut(Duration)>(
-    agent: &ureq::Agent,
+    agent: &Option<reqwest::Client>,
     url: &str,
     max_bytes: usize,
     sleep: S,
@@ -165,22 +153,14 @@ fn fetch_bytes_with<S: FnMut(Duration)>(
         {
             return Err(FetchError::TooLarge);
         }
-        let mut reader = response
-            .into_body()
-            .into_reader()
-            .take((max_bytes + 1) as u64);
-        let mut bytes = Vec::new();
-        reader
-            .read_to_end(&mut bytes)
-            .map_err(|_| FetchError::Retryable(None))?;
-        if bytes.len() > max_bytes {
-            return Err(FetchError::TooLarge);
-        }
-        Ok(bytes)
+        youtfast_http::bounded(response, max_bytes as u64).map_err(|error| match error {
+            youtfast_http::Failure::TooLarge => FetchError::TooLarge,
+            _ => FetchError::Retryable(None),
+        })
     })
 }
 
-fn content_length(response: &ureq::http::Response<ureq::Body>) -> Option<u64> {
+fn content_length(response: &reqwest::Response) -> Option<u64> {
     response
         .headers()
         .get("content-length")
@@ -194,7 +174,7 @@ pub(super) fn fetch_bytes(url: &str, max_bytes: usize) -> Result<Vec<u8>, String
 }
 
 pub(super) fn download_verified_file_with<S: FnMut(Duration)>(
-    agent: &ureq::Agent,
+    agent: &Option<reqwest::Client>,
     url: &str,
     dest: &Path,
     expected_sha256: &str,
@@ -215,30 +195,18 @@ pub(super) fn download_verified_file_with<S: FnMut(Duration)>(
             .map_err(|_| FetchError::Fatal)?;
         let mut writer = BufWriter::new(file);
         let mut hasher = Sha256::new();
-        let mut reader = response.into_body().into_reader();
-        let mut buf = [0u8; 64 * 1024];
         let mut total = 0usize;
-        loop {
-            let read = match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(_) => {
-                    let _ = std::fs::remove_file(dest);
-                    return Err(FetchError::Retryable(None));
-                }
-            };
-            total = total.saturating_add(read);
+        if let Err(error) = youtfast_http::consume(response, FetchError::Retryable(None), |chunk| {
+            total = total.saturating_add(chunk.len());
             if total > max_bytes {
-                drop(writer);
-                let _ = std::fs::remove_file(dest);
                 return Err(FetchError::TooLarge);
             }
-            hasher.update(&buf[..read]);
-            if writer.write_all(&buf[..read]).is_err() {
-                drop(writer);
-                let _ = std::fs::remove_file(dest);
-                return Err(FetchError::Fatal);
-            }
+            hasher.update(chunk);
+            writer.write_all(chunk).map_err(|_| FetchError::Fatal)
+        }) {
+            drop(writer);
+            let _ = std::fs::remove_file(dest);
+            return Err(error);
         }
         if writer.flush().is_err() {
             let _ = std::fs::remove_file(dest);

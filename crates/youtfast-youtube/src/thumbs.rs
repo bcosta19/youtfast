@@ -375,21 +375,13 @@ fn retry_after(value: Option<&str>) -> u64 {
 }
 /// One HTTP client for every thumbnail: its connections stay open between
 /// downloads, so a page of thumbnails does not pay a TLS handshake each.
-fn agent() -> &'static ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .timeout_global(Some(std::time::Duration::from_secs(20)))
-            .http_status_as_error(false)
-            .max_idle_connections_per_host(DOWNLOADS)
-            .build()
-            .into()
-    })
-}
-
 fn download(url: &str) -> Result<(Vec<u8>, bool), Failure> {
-    use std::io::Read;
-    let mut response = agent().get(url).call().map_err(|_| Failure::Network)?;
+    static CLIENT: std::sync::LazyLock<Option<reqwest::Client>> = std::sync::LazyLock::new(|| {
+        let timeout = std::time::Duration::from_secs(20);
+        youtfast_http::client(timeout, timeout, reqwest::redirect::Policy::limited(10))
+    });
+    let client = CLIENT.as_ref().ok_or(Failure::Network)?;
+    let response = youtfast_http::send(client.get(url)).map_err(|_| Failure::Network)?;
     let status = response.status().as_u16();
     if status == 204 {
         return Err(Failure::Pending);
@@ -416,13 +408,10 @@ fn download(url: &str) -> Result<(Vec<u8>, bool), Failure> {
                 .split(',')
                 .any(|v| v.trim().eq_ignore_ascii_case("no-store"))
         });
-    let mut bytes = Vec::new();
-    response
-        .body_mut()
-        .as_reader()
-        .take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Failure::Network)?;
+    let bytes = youtfast_http::bounded(response, MAX_BYTES).map_err(|error| match error {
+        youtfast_http::Failure::TooLarge => Failure::TooLarge,
+        _ => Failure::Network,
+    })?;
     validate(&bytes)?;
     Ok((bytes, store))
 }

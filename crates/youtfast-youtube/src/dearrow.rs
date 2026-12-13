@@ -59,15 +59,6 @@ fn thumbnail_url(video_id: &str, timestamp: f64) -> String {
     url.into()
 }
 
-static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(10)))
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .build()
-        .into()
-});
-
 /// Queries DeArrow's default branding endpoint for `video_id` using only its
 /// 4-hex-character SHA-256 prefix.
 pub fn branding(video_id: &str) -> Result<Branding, String> {
@@ -83,20 +74,13 @@ pub fn fetch_from(base: &str, video_id: &str) -> Result<Branding, String> {
         base.trim_end_matches('/'),
         hash_prefix(video_id),
     );
-    let mut response = AGENT
-        .get(url)
-        .call()
-        .map_err(|_| "DeArrow could not be reached".to_owned())?;
+    let response =
+        youtfast_http::metadata(&url).ok_or_else(|| "DeArrow could not be reached".to_owned())?;
     match response.status().as_u16() {
         200 => {
-            let body = response
-                .body_mut()
-                .with_config()
-                .limit(MAX_BRANDING_BYTES)
-                .read_to_vec()
-                .map_err(|_| {
-                    "DeArrow branding response exceeds limits or could not be read".to_owned()
-                })?;
+            let body = youtfast_http::bounded(response, MAX_BRANDING_BYTES).map_err(|_| {
+                "DeArrow branding response exceeds limits or could not be read".to_owned()
+            })?;
             let bucket = serde_json::from_slice(&body)
                 .map_err(|_| "DeArrow returned an invalid branding bucket".to_owned())?;
             Ok(select(&bucket, video_id))

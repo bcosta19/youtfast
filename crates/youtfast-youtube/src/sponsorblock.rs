@@ -5,9 +5,6 @@
 //! so the service learns a bucket of thousands of videos, not which one
 //! plays; the answer is filtered here. Off unless the settings turn it on.
 
-use std::sync::LazyLock;
-use std::time::Duration;
-
 use sha2::{Digest, Sha256};
 
 use youtfast_core::model::{Segment, SegmentAction};
@@ -19,15 +16,6 @@ const MAX_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 /// segments (not the "full video is a sponsor" labels), pre-encoded for query strings.
 const CATEGORIES_PARAM: &str = "%5B%22sponsor%22%2C%22selfpromo%22%2C%22interaction%22%2C%22intro%22%2C%22outro%22%2C%22preview%22%2C%22music_offtopic%22%2C%22filler%22%5D";
 const ACTION_TYPES_PARAM: &str = "%5B%22skip%22%2C%22mute%22%5D";
-
-static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(10)))
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .build()
-        .into()
-});
 
 /// The segments of `id`, in time order. None
 /// known is an empty list, not an error.
@@ -43,17 +31,11 @@ fn segments_from(base: &str, id: &str) -> Result<Vec<Segment>, String> {
         CATEGORIES_PARAM,
         ACTION_TYPES_PARAM,
     );
-    let mut response = AGENT
-        .get(url)
-        .call()
-        .map_err(|_| "SponsorBlock could not be reached".to_owned())?;
+    let response = youtfast_http::metadata(&url)
+        .ok_or_else(|| "SponsorBlock could not be reached".to_owned())?;
     match response.status().as_u16() {
         200 => {
-            let body = response
-                .body_mut()
-                .with_config()
-                .limit(MAX_RESPONSE_BYTES)
-                .read_to_vec()
+            let body = youtfast_http::bounded(response, MAX_RESPONSE_BYTES)
                 .map_err(|_| "SponsorBlock could not be reached".to_owned())?;
             Ok(parse_bytes(&body, id))
         }
@@ -166,7 +148,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
                 .unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut line = String::new();
