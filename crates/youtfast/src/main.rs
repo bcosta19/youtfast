@@ -10,8 +10,15 @@ use youtfast_desktop::{diagnostics, instance};
 
 use std::sync::Arc;
 
+#[cfg(feature = "demo")]
 use clap::Parser;
 
+#[cfg(not(feature = "demo"))]
+mod cli;
+#[cfg(not(feature = "demo"))]
+use cli::Cli;
+
+#[cfg(feature = "demo")]
 #[derive(Parser)]
 #[command(version, about, args_conflicts_with_subcommands = true)]
 struct Cli {
@@ -49,7 +56,7 @@ struct Cli {
     command: Option<Command>,
 }
 
-#[derive(clap::Subcommand)]
+#[cfg_attr(feature = "demo", derive(clap::Subcommand))]
 enum Command {
     /// Asks the running copy to list its palettes again (the Omarchy hook
     /// calls this). Does nothing when YouTFast is not running.
@@ -175,46 +182,21 @@ fn saved_language() -> youtfast_i18n::Locale {
     saved_settings().unwrap_or_default().language
 }
 
-/// The app's mark, the one the desktop entry names: the full drawing, or
-/// its flat variant when small enough that the shading would blur.
-const MARK: &[u8] = include_bytes!("../../../packaging/icons/youtfast.svg");
-const SMALL_MARK: &[u8] = include_bytes!("../../../packaging/icons/youtfast-small.svg");
-const SMALL_BELOW: u32 = 40;
-
-/// The window's icon at `size` pixels, an empty one if the drawing cannot
-/// be rendered.
+/// The same pre-rendered artwork used by the desktop package.
 fn app_icon(size: u32) -> egui::IconData {
-    let mark = if size < SMALL_BELOW { SMALL_MARK } else { MARK };
-    let rgba = render_mark(mark, size).unwrap_or_default();
-    if rgba.is_empty() {
+    let png: &[u8] = match size {
+        24 => include_bytes!(concat!(env!("OUT_DIR"), "/icon-24.png")),
+        128 => include_bytes!(concat!(env!("OUT_DIR"), "/icon-128.png")),
+        _ => return egui::IconData::default(),
+    };
+    let Ok(image) = image::load_from_memory_with_format(png, image::ImageFormat::Png) else {
         return egui::IconData::default();
-    }
+    };
     egui::IconData {
-        rgba,
+        rgba: image.into_rgba8().into_raw(),
         width: size,
         height: size,
     }
-}
-
-fn render_mark(mark: &[u8], size: u32) -> Option<Vec<u8>> {
-    let tree = resvg::usvg::Tree::from_data(mark, &resvg::usvg::Options::default()).ok()?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
-    let scale = size as f32 / tree.size().width();
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
-    );
-    Some(
-        pixmap
-            .pixels()
-            .iter()
-            .flat_map(|pixel| {
-                let color = pixel.demultiply();
-                [color.red(), color.green(), color.blue(), color.alpha()]
-            })
-            .collect(),
-    )
 }
 
 #[cfg(test)]

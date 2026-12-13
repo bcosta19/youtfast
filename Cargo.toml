@@ -42,6 +42,7 @@ youtfast-app = { path = "crates/youtfast-app" }
 youtfast-ui = { path = "crates/youtfast-ui" }
 
 anyhow = "1"
+# Only the optional screenshot harness needs the full argument parser.
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -53,10 +54,10 @@ env_logger = "0.11"
 # `links` lets the native integration open browser URLs emitted by the UI.
 eframe = { version = "0.36", default-features = false, features = ["accesskit", "glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
 egui = "0.36"
-# `http` fetches thumbnails from i.ytimg.com through egui's image loaders;
-# `file` answers the ones the disk cache already kept (crates/youtfast-youtube/src/thumbs.rs).
-# `svg` draws the icons.
-egui_extras = { version = "0.36", features = ["file", "http", "image", "svg"] }
+# Backend supplies bytes, including disk hits; egui only needs decoders.
+egui_extras = { version = "0.36", default-features = false, features = ["image"] }
+# Rasterize the static white icon set at build time, not on the interface thread.
+resvg = { version = "0.45", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 # The wl_display or X11 Display handed to libmpv, so hardware decoding can
 # share frames with the GL context instead of copying them back.
@@ -117,8 +118,6 @@ rfd = "0.18.0"
 keyring-core = "1"
 # Public downloads use Mozilla roots independently of InnerTube's OS verifier.
 webpki-roots = "1"
-# The window's icon, drawn from packaging/icons as in ZapFast.
-resvg = { version = "0.45", default-features = false }
 # Device sync authenticates a shared key and encrypts snapshots with Noise.
 snow = { version = "0.10", default-features = false, features = ["std", "use-chacha20poly1305", "use-curve25519", "use-getrandom", "use-sha2"] }
 # SponsorBlock's lookups name a prefix of the video id's SHA-256, not the id;

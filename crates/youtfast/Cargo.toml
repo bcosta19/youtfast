@@ -17,7 +17,7 @@ path = "src/main.rs"
 
 [features]
 # The offline UI harness (src/demo.rs) and the synthetic images it draws.
-demo = ["youtfast-app/demo", "youtfast-ui/demo"]
+demo = ["dep:clap", "egui_extras/svg", "youtfast-app/demo", "youtfast-ui/demo"]
 
 [dependencies]
 youtfast-app.workspace = true
@@ -30,17 +30,15 @@ youtfast-appearance.workspace = true
 youtfast-core.workspace = true
 youtfast-mpv.workspace = true
 youtfast-i18n.workspace = true
-clap.workspace = true
+clap = { workspace = true, optional = true }
 serde_json.workspace = true
 log.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui_extras.workspace = true
 image.workspace = true
-fastframe-icons.workspace = true
 url.workspace = true
 rfd.workspace = true
-resvg.workspace = true
 
 [lints]
 workspace = true

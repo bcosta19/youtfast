@@ -4,5 +4,6 @@
 pub mod coverage;
 pub mod desktop_font;
 pub mod font_report;
+pub mod icon_loader;
 pub mod icons;
 pub mod theme;

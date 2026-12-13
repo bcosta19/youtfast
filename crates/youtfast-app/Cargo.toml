@@ -26,7 +26,6 @@ anyhow.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui_extras.workspace = true
-fastframe-icons.workspace = true
 fastframe-now-playing.workspace = true
 fastframe-scroll.workspace = true
 fastframe-theme.workspace = true

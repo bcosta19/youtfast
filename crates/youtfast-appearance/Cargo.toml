@@ -14,11 +14,16 @@ egui = { workspace = true, features = ["serde"] }
 fastframe-emoji.workspace = true
 fastframe-fonts.workspace = true
 fastframe-icons.workspace = true
+image.workspace = true
 fastframe-text.workspace = true
 fastframe-theme.workspace = true
 log.workspace = true
 serde.workspace = true
 url.workspace = true
+
+[build-dependencies]
+fastframe-icons.workspace = true
+resvg.workspace = true
 
 [dev-dependencies]
 skrifa.workspace = true

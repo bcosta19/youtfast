@@ -55,8 +55,8 @@ pub fn run(cli: &crate::Cli) -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::install_fonts(&cc.egui_ctx);
-            fastframe_icons::install::<youtfast_appearance::icons::Icon>(&cc.egui_ctx);
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            youtfast_appearance::icon_loader::install(&cc.egui_ctx);
             cc.egui_ctx.data_mut(|d| {
                 d.insert_temp(egui::Id::new("synthetic-images"), true);
                 d.insert_temp(egui::Id::new("synthetic-picture"), player_picture);
@@ -1330,7 +1330,7 @@ mod tests {
             ctx.set_embed_viewports(false);
             ctx.data_mut(|data| data.insert_temp(egui::Id::new("synthetic-images"), true));
             theme::install_fonts(&ctx);
-            fastframe_icons::install::<youtfast_appearance::icons::Icon>(&ctx);
+            youtfast_appearance::icon_loader::install(&ctx);
             let mut frame = eframe::Frame::_new_kittest();
             let mut demo = Demo {
                 state: fixture("watch"),
