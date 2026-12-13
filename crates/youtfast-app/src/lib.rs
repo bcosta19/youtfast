@@ -1,6 +1,7 @@
 //! The application: its state, and the actions the views ask for.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
@@ -281,7 +282,7 @@ struct PlaylistsKey {
 
 struct CachedPlaylists {
     key: PlaylistsKey,
-    items: Vec<PlaylistSummary>,
+    items: Arc<[PlaylistSummary]>,
 }
 
 #[doc(hidden)]
@@ -1345,7 +1346,7 @@ impl State {
     }
 
     /// Device playlists followed by account playlists, matching `playlists_query`.
-    pub fn visible_playlists(&self) -> Vec<PlaylistSummary> {
+    pub fn visible_playlists(&self) -> Arc<[PlaylistSummary]> {
         let account_items = self.playlists.items();
         let key = PlaylistsKey {
             playlists_stamp: self.library.playlists_stamp(),
@@ -1377,7 +1378,7 @@ impl State {
             channel: Some(on_device.clone().into_owned()),
             videos: Some(playlist.videos.len() as u64),
         });
-        let items: Vec<PlaylistSummary> = local
+        let items: Arc<[PlaylistSummary]> = local
             .chain(account_items.iter().cloned())
             .filter(matches)
             .collect();
