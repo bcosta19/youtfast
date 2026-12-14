@@ -1466,6 +1466,33 @@ msgstr "Minirreproductor al desplazarse"
 msgid "Keep the video visible when scrolling down to the comments."
 msgstr "Mantén el vídeo visible al desplazarte hacia los comentarios."
 
+msgid "History sync"
+msgstr "Sincronización del historial"
+
+msgid "Separate"
+msgstr "Por separado"
+
+msgid "Merged in YouTFast"
+msgstr "Combinado en YouTFast"
+
+msgid "Merged and sent to YouTube"
+msgstr "Combinado y enviado a YouTube"
+
+msgid "Keep account and device history separate. Nothing is sent to YouTube."
+msgstr "Mantén separados los historiales de la cuenta y del dispositivo. No se envía nada a YouTube."
+
+msgid "Combine account and device history in YouTFast. Nothing is sent to YouTube."
+msgstr "Combina los historiales de la cuenta y del dispositivo en YouTFast. No se envía nada a YouTube."
+
+msgid "Combine history and send playback reports to Google from your account. Google may treat this as automated access."
+msgstr "Combina los historiales y envía informes de reproducción a Google desde tu cuenta. Google puede considerar que se trata de un acceso automatizado."
+
+msgid "Applies to signed-in accounts only."
+msgstr "Solo se aplica a las cuentas con sesión iniciada."
+
+msgid "Search history"
+msgstr "Buscar en el historial"
+
 msgid "Audio only"
 msgstr "Solo audio"
 
@@ -2748,6 +2775,15 @@ msgstr "Ctrl/Cmd+clic"
 
 msgid "Open in new tab"
 msgstr "Abrir en una pestaña nueva"
+
+msgid "Close tab"
+msgstr "Cerrar pestaña"
+
+msgid "New tab"
+msgstr "Nueva pestaña"
+
+msgid "Next / previous video tab"
+msgstr "Pestaña de vídeo siguiente / anterior"
 
 msgid "Mouse 4 / 5"
 msgstr "Ratón 4 / 5"

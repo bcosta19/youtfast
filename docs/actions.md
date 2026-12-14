@@ -31,8 +31,11 @@ changed file is documentation or website material (Markdown other than
 `assets/screenshots/`, and the site and installer tools), the Linux, macOS and
 Windows builds are skipped. The `docs-and-site` job always runs the Python
 checks for translated documents, release metadata, the website and the
-installers, and `release-gate` accepts skipped builds only when `changes` chose
-to skip them. Pushes to `main`, manual runs, release builds and any change
+installers. The `guardrails` job checks source and architecture policies even
+on documentation-only changes, without building the app. Linux also checks the
+resolved Cargo graph with all features. `release-gate` requires guardrails and
+accepts skipped builds only when `changes` chose to skip them.
+Pushes to `main`, manual runs, release builds and any change
 elsewhere (including workflows) run every platform; an unreadable diff does too.
 Website-only pull requests are also validated by the Website workflow.
 

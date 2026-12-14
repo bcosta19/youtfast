@@ -24,6 +24,19 @@ See [runtime requirements](../README.md) and [distribution](distribution.md).
 
 Arrows express the **allowed downward dependency direction**, not every edge
 in Cargo. A crate must not depend on its own or a higher layer.
+`python3 tools/arch_check.py` reads this diagram as the policy and checks
+every dependency kind in `cargo metadata` against it; a new crate goes into
+the diagram in the same change.
+Keep one numbered node per layer and link consecutive layers from highest to
+lowest. The quick check covers direct path dependencies on every target,
+including build and test dependencies. `python3 tools/guardrails.py --resolved-only`
+also follows resolved package IDs through external packages with all features
+enabled; Cargo may need to fetch sources.
+
+Layer order is necessary but not sufficient. Views dispatch actions instead of
+depending directly on the backend or an HTTP client. Core and logic stay free
+of transport, async runtimes and rendering libraries. Public HTTP must not
+depend on credential stores. Storage may use egui directly in tests only.
 
 ```mermaid
 flowchart TB
@@ -50,9 +63,9 @@ All paths below are relative to [`crates/`](../crates/).
 |---|---|
 | `youtfast` | `src/main.rs`: startup; `src/cli.rs`: production arguments; `src/demo.rs`: offline harness and extended Clap options behind `demo`; `build.rs`: Windows icon embedding and PNG extraction from the packaged ICO |
 | `youtfast-http` | Public downloads on blocking workers, using pooled reqwest clients and a shared single-worker I/O runtime. Bounded metadata reads and streaming archive verification. |
-| `youtfast-ui` | `frame`: views; `palette`: command palette modal; `player`, `watch`, `downloads`, `widgets`, `settings`, `account`: presentation; `bench`: frame-cost harness |
-| `youtfast-app` | `App`, `State`, `Action`; `loading`, `watch`, `downloads`, `selection`, `accounts`, `notifications`, `player`, `images`, `dearrow`, `device_sync`, `now_playing` |
-| `youtfast-backend` | `src/lib.rs`: runtime, request scheduling and persistence writers; `protocol`: `Command`, `Event`, `Slot`; `downloads`: signed-out download queue manager; `sync`: direct peer-to-peer device library listener and client |
+| `youtfast-ui` | `frame`: shell with `topbar`, `sidebar`, `shortcuts` and `toast`; `palette`: command palette modal; `player`, `watch`, `downloads`, `library`, `widgets`, `settings`, `account`: presentation; `bench`: frame-cost harness |
+| `youtfast-app` | `App`: runtime handles; `state`, `snapshots`, `history_cache`, `listing_caches`: view state; `lifecycle`, `frame`, `events`, `apply`: startup, frame loop, backend events and actions; `loading`, `watch`, `downloads`, `selection`, `accounts`, `notifications`, `player`, `images`, `dearrow`, `device_sync`, `now_playing` |
+| `youtfast-backend` | `lib`: interface handle; `protocol`: `Command`, `Event`, `Slot`; `runtime` and `context`: worker startup and shared state; `dispatch`: task ordering; `commands/`: routing and domain handlers; `loading`: deadlines and cancellation; `recommendations`: For you candidates; `sessions`: account changes; `persistence`: background writers and final saves; `downloads`: signed-out download queue manager; `sync`: direct peer-to-peer device library listener and client |
 | `youtfast-cast` | `src/lib.rs`: Google Cast adapter; `dial`: discovery/app lifecycle; `lounge`: YouTube on TV transport |
 | `youtfast-youtube` | `backoff`: shared request circuit; `innertube`: data/account API; `ytdlp`: extraction JSON; `download`: signed-out yt-dlp runner, line parser and progress tracker; `extras`: captions/storyboards; `thumbs`: bounded image cache; `sponsorblock`: segments; `dearrow`: community titles/thumbnails |
 | `youtfast-logic` | `alerts`, `history`, `recommend`, `video_tabs`, `warm_pool`: pure decisions over application data |
@@ -60,10 +73,26 @@ All paths below are relative to [`crates/`](../crates/).
 | `youtfast-desktop` | `instance`: single instance; `diagnostics`: redacted logs; `updater`: verified release installation |
 | `youtfast-core` | `model`, `download`, `util`, `links`, `privacy`: shared types, formatting, URL parsing and controlled errors; no IO or drawing |
 | `youtfast-i18n` | Build script compiles catalogs from `assets/i18n` |
-| `youtfast-mpv` | `ffi`: client API 2.x; `Mpv`: player ownership/status; `render`: OpenGL video surface; `memory`: Linux/glibc allocator tuning, heap trimming and system memory pressure |
+| `youtfast-mpv` | `ffi`: client API 2.x; `Mpv`: handle ownership and native calls; `loading`, `controls`, `events`, `tracks`: load options, playback commands, event ordering and status; `render`: OpenGL video surface; `memory`: Linux/glibc allocator tuning, heap trimming and system memory pressure |
 | `youtfast-appearance` | `theme`, `icons`, `icon_loader`, `desktop_font`, `coverage`: palette, transitions, installed fonts, the bundled emoji and fallback faces, colour emoji, and desktop integration. `build.rs` rasterizes the white Lucide SVGs into 128 px alpha masks (the largest icon, 32 pt, at 4× scale); `icon_loader` serves them at the physical size egui asks for, so production has no runtime SVG renderer |
 
-Large modules split into feature submodules under `crates/youtfast-ui/src/` (`widgets/`, `player/`, `library/`, `settings/`) and `crates/youtfast-desktop/src/updater/` and re-export their public interfaces from the parent module.
+Feature modules keep their public paths stable and delegate to private submodules.
+For example, `youtfast-backend::downloads` owns the queue, `control` processes
+pause, cancellation and deletion, `runner` executes downloads and `files`
+handles local files. `youtfast-storage::settings` keeps the serialized settings
+together while its children own playback, theme, sync, recommendations, downloads
+and sidebar options. In `youtfast-storage::library`, `serialization` reads the
+stored form, `import` merges backups and Takeout, and `device_sync` and `merge`
+reconcile peer snapshots. In `youtfast-ui::watch`, layout, video, actions,
+menus, comments, Shorts and the queue are separate views. `palette` keeps
+its candidate cache separate from command discovery, search, focus, keyboard
+navigation and drawing. `youtfast-appearance::theme` separates interface styles,
+palette construction and derivation, desktop integration and font selection.
+
+In `youtfast-app`, `loading::requests` sends requests and `loading::fill`
+applies replies. `watch` owns opening videos, tab transitions, local playback,
+preloading, buffering, fallback and player events. `player` coordinates
+picture-in-picture, controls and SponsorBlock.
 
 ## Startup and one frame
 
@@ -255,7 +284,7 @@ order when merging device resume metadata.
 
 A history-report failure is `NotReported`, with no URLs, cookies or response
 body exposed. Playback extraction remains independent of history reporting.
-Response-format fixtures belong in [`tests/youtube_api.rs`](../crates/youtfast-youtube/tests/youtube_api.rs)
+Response-format fixtures belong in [`tests/youtube_api/`](../crates/youtfast-youtube/tests/youtube_api/)
 and module tests; format-change records and live-check instructions live in
 [youtube-api-format.md](youtube-api-format.md).
 
@@ -574,6 +603,11 @@ flowchart LR
 | Offline demo | `demo` has no backend, keyring, user files, network, media controls or single-instance channel |
 | Desktop icons | `tools/icons.py` generates Windows/macOS icons from SVG; Windows `build.rs` invokes windres directly, including MSVC-host/GNU-target runners. The window icon reuses the 24 and 128 px PNGs stored in `packaging/icons/youtfast.ico` |
 
+`watch::heights` shares up to 2,048 measured heights between comments and
+replies. A width or content-signature change invalidates the measurement.
+New rows evict the oldest entry unless it was used in the current egui pass;
+long lists then lay out uncached rows without evicting the whole working set.
+
 Watch layout belongs to `ui::watch` / `ui::player`: aspect-aware inline video,
 theater mode, live controls, chapters, segment overlays and Up next. See
 [DESIGN.md](../DESIGN.md) for layout rules and the [user guide](user-guide.md)
@@ -583,6 +617,16 @@ for controls and modes.
 
 Use [the contributor checks](../CONTRIBUTING.md#checks) for the workspace.
 For one crate: `cargo test -p <crate>` builds only that crate and its dependencies.
+
+`python3 tools/guardrails.py` requires Python 3.11+ and Cargo, not a native
+build. It checks manifest inheritance, direct dependency sources and roles,
+unsafe exceptions, HTTP and log handling, persistence, caches, frame hot paths,
+UI translations and the link between documented YouTube changes and tests.
+Source checks recognize specific Rust patterns, not runtime behavior: keep
+behavioral tests, privacy review and frame measurements. Warnings request review
+but do not fail the command. Rust files over 800 physical lines get a warning;
+over 1,500 requires splitting. The same limits apply to production code and
+tests. Keep large test groups in separate files under the feature they cover.
 
 - Response formats: `cargo test -p youtfast-youtube --test youtube_api`.
 - Live public API: `cargo test -p youtfast-youtube --test youtube_api -- --ignored`.

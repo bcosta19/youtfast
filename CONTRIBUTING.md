@@ -66,6 +66,9 @@ Run these before submitting:
 ```sh
 python3 -m unittest discover -s packaging -p 'test_*.py'
 python3 packaging/release.py check
+python3 tools/guardrails.py
+python3 tools/guardrails.py --resolved-only
+python3 -m unittest discover -s tools -p 'test_*.py'
 cargo fmt --all --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-targets --all-features

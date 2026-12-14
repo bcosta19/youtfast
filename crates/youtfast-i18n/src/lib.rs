@@ -146,7 +146,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shortcut_help_uses_translated_palette_and_filter_labels() {
+    fn shortcut_help_and_history_sync_use_translated_labels() {
         for &locale in Locale::ALL.iter().skip(1) {
             for label in [
                 "Command palette",
@@ -154,6 +154,18 @@ mod tests {
                 "Tabs and lists",
                 "Reopen tab",
                 "Open in new tab",
+                "Close tab",
+                "New tab",
+                "Next / previous video tab",
+                "History sync",
+                "Separate",
+                "Merged in YouTFast",
+                "Merged and sent to YouTube",
+                "Keep account and device history separate. Nothing is sent to YouTube.",
+                "Combine account and device history in YouTFast. Nothing is sent to YouTube.",
+                "Combine history and send playback reports to Google from your account. Google may treat this as automated access.",
+                "Applies to signed-in accounts only.",
+                "Search history",
                 "Keyboard shortcuts (? / F1)",
             ] {
                 assert_ne!(gettext(locale, label), label, "{locale:?}: {label}");

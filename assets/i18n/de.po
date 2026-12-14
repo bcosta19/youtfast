@@ -1466,6 +1466,33 @@ msgstr "Miniplayer beim Scrollen"
 msgid "Keep the video visible when scrolling down to the comments."
 msgstr "Das Video bleibt beim Scrollen zu den Kommentaren sichtbar."
 
+msgid "History sync"
+msgstr "Verlauf synchronisieren"
+
+msgid "Separate"
+msgstr "Getrennt"
+
+msgid "Merged in YouTFast"
+msgstr "In YouTFast zusammengeführt"
+
+msgid "Merged and sent to YouTube"
+msgstr "Zusammengeführt und an YouTube gesendet"
+
+msgid "Keep account and device history separate. Nothing is sent to YouTube."
+msgstr "Den Verlauf des Kontos und den des Geräts getrennt halten. Es wird nichts an YouTube gesendet."
+
+msgid "Combine account and device history in YouTFast. Nothing is sent to YouTube."
+msgstr "Den Verlauf des Kontos und den des Geräts in YouTFast zusammenführen. Es wird nichts an YouTube gesendet."
+
+msgid "Combine history and send playback reports to Google from your account. Google may treat this as automated access."
+msgstr "Den Verlauf zusammenführen und Wiedergabeberichte über dein Konto an Google senden. Google kann dies als automatisierten Zugriff einstufen."
+
+msgid "Applies to signed-in accounts only."
+msgstr "Gilt nur für angemeldete Konten."
+
+msgid "Search history"
+msgstr "Verlauf durchsuchen"
+
 msgid "Audio only"
 msgstr "Nur Audio"
 
@@ -2748,6 +2775,15 @@ msgstr "Strg/Cmd+Klick"
 
 msgid "Open in new tab"
 msgstr "In neuem Tab öffnen"
+
+msgid "Close tab"
+msgstr "Tab schließen"
+
+msgid "New tab"
+msgstr "Neuer Tab"
+
+msgid "Next / previous video tab"
+msgstr "Nächster / vorheriger Video-Tab"
 
 msgid "Mouse 4 / 5"
 msgstr "Maus 4 / 5"

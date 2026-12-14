@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::*;
+use crate::{Context, Event};
+use std::sync::mpsc;
+use youtfast_storage::{library::Library, paths::Dirs};
 
 pub(crate) struct Fixture(PathBuf);
 
@@ -40,37 +42,14 @@ pub(crate) fn test_context(library: Library) -> (Context, mpsc::Receiver<(u64, E
     let fixture = Fixture::new("context");
     let dirs = fixture.dirs();
     let (outgoing, events) = mpsc::channel();
-    let ctx = Context {
-        rp: innertube::client().unwrap(),
+    let ctx = Context::new(
         dirs,
-        events: outgoing,
-        epoch: 0,
-        waker: egui::Context::default(),
-        alerts_timer: Arc::default(),
-        update_timer: Arc::default(),
-        library_saves: Arc::new(
-            watch::channel(crate::PendingWrite {
-                save_seq: 0,
-                value: Some(library),
-            })
-            .0,
-        ),
-        settings_saves: Arc::new(watch::channel(crate::PendingWrite::default()).0),
-        downloads_saves: Arc::new(watch::channel(crate::PendingWrite::default()).0),
-        downloads_cmd: tokio::sync::mpsc::unbounded_channel().0,
-        account_writes: Arc::default(),
-        loads: Arc::default(),
-        rss: Arc::default(),
-        recommendation_requests: Arc::default(),
-        recommendation_cache: Arc::default(),
-        thumb_pending: Arc::default(),
-        thumb_sem: Arc::new(tokio::sync::Semaphore::new(
-            youtfast_youtube::thumbs::DOWNLOADS,
-        )),
-        thumb_youtube: Arc::default(),
-        thumb_disk_sem: Arc::new(tokio::sync::Semaphore::new(THUMB_DISK_READS)),
-        dearrow_sem: Arc::new(tokio::sync::Semaphore::new(DEARROW_LOOKUPS)),
-        sync: crate::sync::SyncManager::default(),
-    };
+        outgoing,
+        egui::Context::default(),
+        tokio::sync::mpsc::unbounded_channel().0,
+    )
+    .unwrap();
+    ctx.library_saves
+        .send_modify(|slot| slot.value = Some(library));
     (ctx, events, fixture)
 }

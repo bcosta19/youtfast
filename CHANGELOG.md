@@ -33,6 +33,12 @@ are the distribution record.
 - Clearing device history, the queue, hidden videos or saved channel speeds asks
   for confirmation. Video cards share actions across both menus.
 
+### Fixed
+
+- History sync options, history search and video tab shortcuts no longer fall
+  back to English in German, Spanish, French and Italian.
+- Long comment threads now keep a bounded number of row measurements in memory.
+
 ## [0.13.1] - 2026-12-09
 
 ### Changed

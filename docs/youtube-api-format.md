@@ -7,7 +7,8 @@ response layouts without notice. This file records every such change that broke
 YouTFast, so the next one is recognised quickly and none of them comes back.
 
 Regression tests are named after their entry (`yt<n>_…`) in
-[`crates/youtfast-youtube/tests/youtube_api.rs`](../crates/youtfast-youtube/tests/youtube_api.rs)
+the modules of
+[`crates/youtfast-youtube/tests/youtube_api/`](../crates/youtfast-youtube/tests/youtube_api/)
 and in the `crates/youtfast-youtube/src/innertube/` modules.
 Parser fixtures cover the current format and any supported older format;
 request routing and live latency are not inferred from parser tests.
@@ -36,7 +37,7 @@ public endpoints.
 ## How to investigate
 
 1. Reproduce outside the app with a small test in
-   `crates/youtfast-youtube/tests/youtube_api.rs` (or a unit test next to the
+   a `crates/youtfast-youtube/tests/youtube_api/` module (or a unit test next to the
    reader): call the function that loads the page, and print the raw response
    of `Client::post_raw` for the same endpoint. Keep raw responses out of the
    repository.
@@ -218,10 +219,10 @@ public endpoints.
   once it is available; with mpv 0.42 nothing changes, because the hook has
   already waited. A 403 that never clears surfaces about 11 seconds later.
 - **Tests:** `yt9_a_stream_refused_until_it_is_available_still_loads` in
-  `crates/youtfast-mpv/src/lib.rs`: a local server answers 403 to the first
+  `crates/youtfast-mpv/src/tests.rs`: a local server answers 403 to the first
   two requests for a stream, and it must load at ffmpeg's next attempt. The
   `lavf://` prefix forces the ffmpeg path on every libmpv version (0.42 opens
-  `http` with libcurl). The test is there and not in `tests/youtube_api.rs`
+  `http` with libcurl). The test is there and not in `tests/youtube_api/`
   because the fix is in the player, not in an InnerTube reader. It fails
   without `STREAM_OPTIONS`.
 - **Live comparison:** with libmpv older than 0.42, play a video uploaded the
@@ -253,7 +254,7 @@ public endpoints.
   `yt10_an_unlinked_channel_name_is_not_read_as_a_view_count`,
   `yt10_unlinked_channel_names_like_premier_league_and_tech_reviews_are_preserved`,
   and `yt10_oversized_relative_age_does_not_overflow` in
-  `crates/youtfast-youtube/tests/youtube_api.rs`; the live check on
+  `crates/youtfast-youtube/tests/youtube_api/lockups.rs`; the live check on
   @SamayRainaOfficial's Videos tab reads 11 of the first 30 cards as
   members-only, each with its age and without a view count.
 
@@ -275,7 +276,7 @@ public endpoints.
 - **Tests:** `yt11_a_bot_check_in_http_200_playability_reason_is_a_request_limit`,
   `yt11_a_bot_check_in_http_403_error_message_is_not_an_account_rejection`,
   and `yt11_a_sign_in_reason_without_bot_check_wording_is_not_a_request_limit`
-  in `crates/youtfast-youtube/tests/youtube_api.rs`; the client module's
+  in `crates/youtfast-youtube/tests/youtube_api/watch.rs`; the client module's
   loopback HTTP test also checks that the 200 and 403 cases open the circuit.
   No live check was run for this change.
 
@@ -290,5 +291,5 @@ Copy this outline. Number entries in order, and never reuse a number.
 - **Old format:** what YouTube used to send or accept.
 - **New format:** what it sends or accepts now, and why the old code failed.
 - **Fix:** file and function.
-- **Tests:** `ytn_…` in crates/youtfast-youtube/tests/youtube_api.rs.
+- **Tests:** `ytn_…` in a crates/youtfast-youtube/tests/youtube_api/ module.
 ```

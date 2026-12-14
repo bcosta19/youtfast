@@ -1466,6 +1466,33 @@ msgstr "Mini-lecteur pendant le défilement"
 msgid "Keep the video visible when scrolling down to the comments."
 msgstr "Gardez la vidéo visible lorsque vous faites défiler la page vers les commentaires."
 
+msgid "History sync"
+msgstr "Synchronisation de l’historique"
+
+msgid "Separate"
+msgstr "Historiques séparés"
+
+msgid "Merged in YouTFast"
+msgstr "Fusionné dans YouTFast"
+
+msgid "Merged and sent to YouTube"
+msgstr "Fusionné et envoyé à YouTube"
+
+msgid "Keep account and device history separate. Nothing is sent to YouTube."
+msgstr "Gardez les historiques du compte et de l’appareil séparés. Rien n’est envoyé à YouTube."
+
+msgid "Combine account and device history in YouTFast. Nothing is sent to YouTube."
+msgstr "Fusionnez les historiques du compte et de l’appareil dans YouTFast. Rien n’est envoyé à YouTube."
+
+msgid "Combine history and send playback reports to Google from your account. Google may treat this as automated access."
+msgstr "Fusionnez les historiques et envoyez des rapports de lecture à Google depuis votre compte. Google peut considérer cette activité comme un accès automatisé."
+
+msgid "Applies to signed-in accounts only."
+msgstr "S’applique uniquement aux comptes connectés."
+
+msgid "Search history"
+msgstr "Rechercher dans l’historique"
+
 msgid "Audio only"
 msgstr "Audio seul"
 
@@ -2748,6 +2775,15 @@ msgstr "Ctrl/Cmd+clic"
 
 msgid "Open in new tab"
 msgstr "Ouvrir dans un nouvel onglet"
+
+msgid "Close tab"
+msgstr "Fermer l’onglet"
+
+msgid "New tab"
+msgstr "Nouvel onglet"
+
+msgid "Next / previous video tab"
+msgstr "Onglet vidéo suivant / précédent"
 
 msgid "Mouse 4 / 5"
 msgstr "Souris 4 / 5"

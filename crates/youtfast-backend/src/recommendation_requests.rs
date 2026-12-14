@@ -37,14 +37,14 @@ impl RecommendationRequests {
             }
             let now = Instant::now();
             if now >= latest_start {
-                return Err(super::LOAD_OVERDUE.to_owned());
+                return Err(crate::loading::LOAD_OVERDUE.to_owned());
             }
             *last_start = Some(now);
             Ok(turn)
         };
         let _turn = tokio::time::timeout_at(latest_start, acquire_turn)
             .await
-            .map_err(|_| super::LOAD_OVERDUE.to_owned())??;
+            .map_err(|_| crate::loading::LOAD_OVERDUE.to_owned())??;
         request.await
     }
 }
@@ -57,7 +57,8 @@ mod tests {
 
     #[tokio::test]
     async fn revoked_topic_search_waiting_for_a_turn_never_starts() {
-        use crate::{CandidateLookup, TopicSearchConsent, search_topic_pages};
+        use crate::TopicSearchConsent;
+        use crate::recommendations::{CandidateLookup, search_topic_pages};
         use youtfast_youtube::innertube::SearchOptions;
 
         let requests = RecommendationRequests::default();

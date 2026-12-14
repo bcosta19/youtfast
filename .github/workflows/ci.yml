@@ -99,6 +99,17 @@ jobs:
           python3 packaging/release.py check
           python3 -m unittest discover -s tools -p 'test_*.py'
 
+  guardrails:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check workspace and source policies, including documentation-only changes
+        run: python3 tools/guardrails.py
+
   linux:
     needs: changes
     if: needs.changes.outputs.native == 'true'
@@ -161,6 +172,8 @@ jobs:
           echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$CARGO_DENY.tar.gz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/$CARGO_DENY.tar.gz" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/$CARGO_DENY/cargo-deny" --locked check advisories licenses
+      - name: Resolved dependency paths (all features)
+        run: python3 tools/guardrails.py --resolved-only
       - name: Formatting
         run: cargo fmt --all --check
       - name: Documentation
@@ -237,7 +250,7 @@ jobs:
   release-gate:
     name: release-gate
     if: always() && (github.event_name == 'workflow_dispatch' || github.event.repository.private == false || vars.YOUTFAST_AUTOMATIC_CI == 'true')
-    needs: [changes, docs-and-site, linux, macos, windows]
+    needs: [changes, docs-and-site, guardrails, linux, macos, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -247,10 +260,13 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           NATIVE: ${{ needs.changes.outputs.native }}
           DOCS: ${{ needs.docs-and-site.result }}
+          GUARDRAILS: ${{ needs.guardrails.result }}
           LINUX: ${{ needs.linux.result }}
           MACOS: ${{ needs.macos.result }}
           WINDOWS: ${{ needs.windows.result }}
         run: |
-          test "$CHANGES" = success && test "$DOCS" = success
+          test "$CHANGES" = success
+          test "$DOCS" = success
+          test "$GUARDRAILS" = success
           if [ "$NATIVE" = false ]; then expected=skipped; else expected=success; fi
           test "$LINUX" = "$expected" && test "$MACOS" = "$expected" && test "$WINDOWS" = "$expected"
