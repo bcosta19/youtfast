@@ -13,11 +13,11 @@ scripts and the tests/, benches/ and examples/ directories are ignored.
 
 import re
 
-from rust_scan import line, production_files
+from rust_scan import arguments as scan_arguments, line, matching, production_files
 
 LOG = re.compile(
-    r"(?<![\w:])(?:(?:log|tracing|std)\s*::\s*)?"
-    r"(trace|debug|info|warn|error|eprintln|println|eprint|print|panic|dbg)\s*!\s*\("
+    r"(?<![\w:])(?:::\s*)?(?:(?:log|tracing|std)\s*::\s*)?"
+    r"(trace|debug|info|warn|error|eprintln|println|eprint|print|panic|dbg)\s*!\s*([(\[{])"
 )
 # Words that make a field a credential. Tokens are left out: the model's
 # `*_token` fields are YouTube's pagination cursors.
@@ -53,33 +53,9 @@ def _sensitive(name, words):
     return not segments & HARMLESS_SEGMENTS and bool(segments & words)
 
 
-def _close(code, opening):
-    depth = 0
-    for index in range(opening, len(code)):
-        if code[index] in "([{":
-            depth += 1
-        elif code[index] in ")]}":
-            depth -= 1
-            if not depth:
-                return index
-    return len(code)
-
-
-def _arguments(clean, code, start, end):
-    """Splits code[start:end] at top-level commas into (start, end) spans."""
-    spans, depth, begin = [], 0, start
-    for index in range(start, end):
-        char = code[index]
-        if char in "([{":
-            depth += 1
-        elif char in ")]}":
-            depth -= 1
-        elif char == "," and not depth:
-            spans.append((begin, index))
-            begin = index + 1
-    if clean[begin:end].strip():
-        spans.append((begin, end))
-    return spans
+def _arguments(clean, code, opening):
+    """Splits the call at `opening` into non-empty `(start, end)` argument spans."""
+    return [(start, end) for start, end in scan_arguments(code, opening) if clean[start:end].strip()]
 
 
 def _logs(path, text, clean, code):
@@ -89,8 +65,7 @@ def _logs(path, text, clean, code):
         if macro == "dbg":
             yield f"{where}: dbg! prints raw values to stderr; remove it or log a fixed message"
             continue
-        close = _close(code, match.end() - 1)
-        arguments = _arguments(clean, code, match.end(), close)
+        arguments = _arguments(clean, code, match.end() - 1)
         reported = set()
         for start, end in arguments:
             for problem in _values(code, start, end):
@@ -108,7 +83,7 @@ def _values(code, start, end):
     expression = code[start:end]
     named = re.match(r"\s*[a-z_]\w*\s*=(?![=>])", expression)
     offset = start + (named.end() if named else 0)
-    safe = [(m.start(), _close(code, m.end() - 1)) for m in SANITIZER.finditer(code, offset, end)]
+    safe = [(m.start(), matching(code, m.end() - 1) - 1) for m in SANITIZER.finditer(code, offset, end)]
     for ident in IDENT.finditer(code, offset, end):
         if any(low <= ident.start() <= high for low, high in safe):
             continue
@@ -143,12 +118,15 @@ def _formats(clean, code, arguments):
             expression = code[values[index][0]:values[index][1]].strip() if index < len(values) else ""
         elif key in names:
             expression = names[key]
+            if _sensitive(key, LOGGED) and not SANITIZER.search(expression) and not REDUCED.search(expression):
+                yield (f"`{key}`, which can carry the session, a secret or a URL; "
+                       "log a fixed message or a non-identifying summary")
         else:
             expression = key
             if _sensitive(key, LOGGED):
                 yield (f"`{key}`, which can carry the session, a secret or a URL; "
                        "log a fixed message or a non-identifying summary")
-        head = re.match(r"&*\s*([a-z_]\w*)\s*$", expression)
+        head = re.search(r"(?:^|[.&*\s])([a-z_]\w*)(?:\s*\.\s*(?:as_ref|as_deref)\s*\(\s*\))?\s*$", expression)
         if ("?" in spec or "#" in spec) and head and ERROR_NAME.match(head[1]):
             yield (f"`{head[1]}` with `{{:{spec}}}`, a raw external error's debug text (URLs, "
                    "causes, platform data); log its Display after mapping to a fixed "
@@ -163,7 +141,7 @@ def _debug_types(path, text, code):
         if not item:
             continue
         opening = item.end() - 1
-        body = code[opening:_close(code, opening) + 1]
+        body = code[opening:matching(code, opening)]
         for field in FIELD.finditer(body):
             if _sensitive(field[1], CREDENTIAL):
                 yield (f"{path}:{line(text, opening + field.start(1))}: `{item[2]}` derives Debug "

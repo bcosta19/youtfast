@@ -160,6 +160,45 @@ impl eframe::App for App {
         self.assertEqual(run(storage=self.STORAGE, app="struct Dirs;\nimpl Dirs { fn new() -> Self { Dirs } }\n"
                                                        "fn apply() { let _ = Dirs::new(); }\n"), [])
 
+    def test_array_signatures_and_return_impl_trait_are_parsed_correctly(self):
+        found = run(
+            storage="pub fn read_key(buf: [u8; 32]) { let _ = std::fs::read(\"k\"); }\n",
+            app="use youtfast_storage::paths;\n"
+                "impl App {\n"
+                "    fn items(&self) -> impl Iterator<Item = usize> {\n"
+                "        fn inner() { let _ = paths::read_key([0; 32]); }\n"
+                "        std::iter::empty()\n"
+                "    }\n"
+                "}\n",
+        )
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("`paths::read_key`", found[0])
+        fns = blocking_check.functions(
+            "impl App { fn items(&self) -> impl Iterator<Item = usize> { fn inner() {} } }"
+        )
+        self.assertEqual([(f.name, f.owner) for f in fns], [("items", "App"), ("inner", "App")])
+
+    def test_cross_crate_blocking_wrappers_are_propagated(self):
+        found = run(
+            storage="pub fn load() -> Vec<u8> { std::fs::read(\"x\").unwrap() }\n",
+            **{
+                "crates/youtfast-backend/src/cache.rs":
+                    "use youtfast_storage::paths;\npub fn warm() -> Vec<u8> { paths::load() }\n",
+                APP: "use youtfast_backend::cache;\nfn apply() { let _ = cache::warm(); }\n",
+            },
+        )
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("`cache::warm`", found[0])
+
+    def test_grouped_fs_imports_and_spaced_join_are_reported(self):
+        found = run(app="use std::{fs::read_to_string, path::Path};\nfn f() { let _ = handle.join (); }\n")
+        self.assertEqual([d.split(":")[1] for d in found], ["1", "2"])
+
+    def test_missing_lifecycle_anchor_is_reported(self):
+        lifecycle = "crates/youtfast-app/src/lifecycle.rs"
+        found = run(**{lifecycle: "impl App { pub fn start() -> Self { App } }\n"})
+        self.assertEqual(found, [f"{lifecycle}:1: lifecycle anchor `App::new` not found; update tools/blocking_check.py"])
+
 
 if __name__ == "__main__":
     unittest.main()

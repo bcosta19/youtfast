@@ -36,7 +36,7 @@ action, not per frame) are allowed.
 import re
 from pathlib import PurePosixPath
 
-from rust_scan import line, mask, matching, production
+from rust_scan import item_boundary, line, mask, matching, production, test_only_paths
 
 INTERFACE = ("crates/youtfast-app/src/", "crates/youtfast-ui/src/")
 VIEWS = ("crates/youtfast-ui/src/",)
@@ -52,7 +52,7 @@ PRIMITIVES = [
     (re.compile(r"\breqwest::|\b(?:std|tokio)::net::|\b(?:TcpStream|TcpListener|UdpSocket)::"
                 r"|\bto_socket_addrs\s*\(|\blookup_host\s*\(|\bmdns_sd::|\bsocket2::|\bureq::"),
      "uses the network", None),
-    (re.compile(r"\b(?:std|tokio)::fs\b|\bfs::(?:read\w*|write|copy|rename|remove_\w+|create_dir\w*"
+    (re.compile(r"\b(?:std|tokio)\s*::\s*(?:fs\b|\{[^}]*\bfs\b)|\bfs::(?:read\w*|write|copy|rename|remove_\w+|create_dir\w*"
                 r"|metadata|File|OpenOptions|hard_link)\b|\bFile::(?:open|create|create_new|options)\s*\("
                 r"|\bOpenOptions::new\s*\("),
      "reads or writes files", None),
@@ -63,7 +63,7 @@ PRIMITIVES = [
     (re.compile(r"\bthread::sleep\s*\(|\btokio::time::sleep\b"), "sleeps", None),
     (re.compile(r"\bblock_on\s*\(|\bblocking_(?:recv|send|lock|read|write)\s*\("),
      "blocks on async work", None),
-    (re.compile(r"\.join\(\s*\)"), "joins a thread", None),
+    (re.compile(r"\.join\s*\(\s*\)"), "joins a thread", None),
     (re.compile(r"\.recv(?:_timeout|_deadline)?\s*\("), "waits on a channel",
      "poll it with `try_recv` once a frame"),
     (re.compile(r"\.wait(?:_timeout\w*|_while)?\s*\("), "waits on a process or condition variable",
@@ -76,35 +76,22 @@ VIEW_ONLY = [
      "answer it once, off the frame, and keep the result in the state"),
 ]
 
-FN = re.compile(r"\b(async\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?fn\s+(\w+)")
+FN = re.compile(r"\b(async\s+)?(?:unsafe\s+)?(?:extern\s+)?fn\s+(\w+)")
 IMPL = re.compile(r"\bimpl\b(?:\s*<[^{;]*?>)?\s+(?:[^{;]*?\bfor\s+)?(?:[\w:]+::)?(\w+)\s*(?:<[^{;]*>)?\s*(?:where\b[^{;]*)?\{")
 SPAWN = re.compile(r"\bspawn(?:_blocking|_local)?\s*(\()\s*(?:(?=move\b|\||async\b)|(?:\w+::)*(\w+)\s*\))")
 ASYNC_BLOCK = re.compile(r"\basync\s+(?:move\s+)?\{")
 CALL = re.compile(r"(?<![.\w])(?:(\w+)::)?(\w+)\s*\(")
-MOD_DECL = re.compile(r"\bmod\s+(\w+)\s*;")
 USE = re.compile(r"\buse\s+[^;]*;")
 TYPE_DECL = re.compile(r"\b(?:struct|enum|union|trait|type)\s+(\w+)")
 
 
-def module_dir(path):
-    path = PurePosixPath(path)
-    if path.name in ("lib.rs", "main.rs", "mod.rs"):
-        return path.parent
-    return path.parent / path.stem
+test_only = test_only_paths
 
 
-def test_only(sources):
-    """Paths of the files only reachable through `#[cfg(test)] mod name;`."""
-    roots = []
-    for path, text in sources.items():
-        if not MOD_DECL.search(text):
-            continue
-        code, live = mask(text), mask(production(text))
-        for decl in MOD_DECL.finditer(code):
-            if live[decl.start():decl.end()] != decl[0]:
-                roots.append(str(module_dir(path) / decl[1]))
-    return {path for path in sources for root in roots
-            if path == root + ".rs" or path.startswith(root + "/")}
+def _is_impl_item(code, start):
+    """Distinguish an `impl Type {` item from return/parameter `-> impl Trait {`."""
+    before = code[:start].rstrip()
+    return not before or before[-1] in ";{}]" or before.endswith("unsafe")
 
 
 class Function:
@@ -117,13 +104,13 @@ class Function:
 
 def functions(code):
     """Every `fn` with a body, with the type of the `impl` block holding it."""
-    impls = [(m[1], m.end() - 1, matching(code, m.end() - 1)) for m in IMPL.finditer(code)]
+    impls = [(m[1], m.end() - 1, matching(code, m.end() - 1))
+             for m in IMPL.finditer(code) if _is_impl_item(code, m.start())]
     found = []
     for match in FN.finditer(code):
-        boundary = re.search(r"[;{]", code[match.end():])
-        if not boundary or code[match.end() + boundary.start()] == ";":
+        body = item_boundary(code, match.end())
+        if body < 0 or code[body] == ";":
             continue
-        body = match.end() + boundary.start()
         signature = code[match.end():body]
         owner = next((name for name, start, end in reversed(impls)
                       if start < match.start() < end), None)
@@ -191,6 +178,7 @@ def module_name(path):
 def blocking_functions(sources, skip):
     """Free and associated functions of lower crates that block, keyed by name."""
     files = {}
+    crate_types = {}
     for path, text in sources.items():
         crate = crate_of(path)
         if (path in skip or crate is None or crate == "youtfast" or path.startswith(INTERFACE)
@@ -198,9 +186,12 @@ def blocking_functions(sources, skip):
             continue
         prod, code = scanned(text)
         fns = functions(code)
-        files[path] = (crate, prod, code, fns, off_thread(code, fns))
+        imports = [m[0] for m in USE.finditer(code)]
+        files[path] = (crate, prod, code, fns, off_thread(code, fns), imports)
+        crate_types.setdefault(crate, set()).update(TYPE_DECL.findall(code))
     blocking = {}  # (path, owner, name) -> reason
-    for path, (crate, prod, code, fns, spans) in files.items():
+    methods = {(path, f.owner, f.name) for path, entry in files.items() for f in entry[3] if f.method}
+    for path, (crate, prod, code, fns, spans, _) in files.items():
         for f in fns:
             if f.is_async:
                 continue
@@ -216,7 +207,7 @@ def blocking_functions(sources, skip):
     changed = True
     while changed:
         changed = False
-        for path, (crate, _, code, fns, spans) in files.items():
+        for path, (crate, _, code, fns, spans, imports) in files.items():
             for f in fns:
                 key = (path, f.owner, f.name)
                 if f.is_async or key in blocking:
@@ -225,12 +216,16 @@ def blocking_functions(sources, skip):
                     if call[2] not in by_name or inside(spans, call.start()):
                         continue
                     callee = resolve(call, path, f.owner, crate, by_name[call[2]])
+                    if not callee and call[1] not in crate_types.get(crate, ()):
+                        cross = [(cand, blocking[cand]) for cand in by_name[call[2]]
+                                 if crate_of(cand[0]) != crate and cand not in methods]
+                        found = lower_callee(call, imports, cross)
+                        callee = found[0] if found else None
                     if callee:
                         blocking[key] = blocking[callee]
                         by_name.setdefault(f.name, []).append(key)
                         changed = True
                         break
-    methods = {(path, f.owner, f.name) for path, entry in files.items() for f in entry[3] if f.method}
     return {key: reason for key, reason in blocking.items() if key not in methods}
 
 
@@ -251,7 +246,7 @@ def resolve(call, path, owner, crate, candidates):
 
 
 def check(root, sources):
-    skip = test_only(sources)
+    skip = test_only_paths(sources)
     by_name = {}
     for key, reason in blocking_functions(sources, skip).items():
         by_name.setdefault(key[2], []).append((key, reason))
@@ -260,15 +255,19 @@ def check(root, sources):
     for path, text in sources.items():
         if path.startswith(INTERFACE) and path not in skip:
             local_types[crate_of(path)].update(TYPE_DECL.findall(mask(text)))
+    seen_lifecycle = set()
     for path in sorted(sources):
         if path in skip or not path.startswith(INTERFACE):
             continue
         text = sources[path]
-        for offset, message, fix in sorted(interface_file(path, text, by_name, local_types)):
+        for offset, message, fix in sorted(interface_file(path, text, by_name, local_types, seen_lifecycle)):
             yield f"{path}:{line(text, offset)}: {message} on the interface thread; {fix or OFF_THREAD}"
+    for path, owner, name in sorted(LIFECYCLE - seen_lifecycle):
+        if path in sources:
+            yield f"{path}:1: lifecycle anchor `{owner}::{name}` not found; update tools/blocking_check.py"
 
 
-def interface_file(path, text, by_name, local_types):
+def interface_file(path, text, by_name, local_types, seen_lifecycle=None):
     """(offset, finding, remediation or "") of one file the interface thread runs."""
     prod, code = scanned(text)
     fns = functions(code)
@@ -279,7 +278,13 @@ def interface_file(path, text, by_name, local_types):
             if not inside(spans, match.start()):
                 yield match.start(), f"`{match[0].strip()}` {reason}", fix or ""
     imports = [m[0] for m in USE.finditer(code)]
-    lifecycle = [(f.body, f.end) for f in fns if (path, f.owner, f.name) in LIFECYCLE]
+    lifecycle = []
+    for f in fns:
+        key = (path, f.owner, f.name)
+        if key in LIFECYCLE:
+            lifecycle.append((f.body, f.end))
+            if seen_lifecycle is not None:
+                seen_lifecycle.add(key)
     for call in CALL.finditer(code):
         if (call[2] not in by_name or call[1] in local_types[crate_of(path)]
                 or inside(spans, call.start()) or inside(lifecycle, call.start())):

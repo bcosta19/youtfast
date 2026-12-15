@@ -7,7 +7,7 @@ import dependency_check
 import file_size_check
 import manifest_check
 import unsafe_check
-from rust_scan import mask, production
+from rust_scan import mask, production, test_only_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,3 +101,49 @@ fn live() { unsafe {} }'''
         self.assertIn('lower ceiling', check(1599, limits)[0])
         self.assertIn('remove exception', check(1500, limits)[0])
         self.assertIn('obsolete', next(file_size_check.check(ROOT, {}, limits)))
+
+    def test_production_handles_array_semicolons_combined_cfgs_and_stacked_test_mods(self):
+        text = '''#[cfg(test)]
+fn helper(buf: [u8; 4]) -> [u8; 2] { unsafe { [buf[0], buf[1]] } }
+#[cfg(all(test, unix))]
+const TEST_ONLY: [u8; 2] = [1, 2];
+#[cfg(any(target_os = "linux", test))]
+fn live_on_linux() { unsafe {} }
+'''
+        visible = production(text)
+        self.assertNotIn('buf[0]', visible)
+        self.assertNotIn('TEST_ONLY', visible)
+        self.assertIn('live_on_linux', visible)
+        self.assertEqual(production('#![cfg(test)]\nfn only_tests() { unsafe {} }\n').strip(), '')
+        sources = {
+            'crates/youtfast-app/src/lib.rs': '#[cfg(test)]\n#[allow(clippy::unwrap_used)]\nmod helpers;\n',
+            'crates/youtfast-app/src/helpers.rs': 'fn h() {}\n',
+            'crates/youtfast-app/src/helpers/sub.rs': 'fn s() {}\n',
+        }
+        skipped = test_only_paths(sources)
+        self.assertEqual(skipped, {'crates/youtfast-app/src/helpers.rs',
+                                   'crates/youtfast-app/src/helpers/sub.rs'})
+
+    def test_boundaries_cover_app_credentials_and_grouped_std_io(self):
+        packages = [
+            {'manifest_path': ROOT / 'crates/youtfast-app/Cargo.toml', 'name': 'youtfast-app',
+             'dependencies': [{'name': 'tokio', 'kind': None, 'req': '^1'},
+                              {'name': 'notify-rust', 'kind': None, 'req': '^4'}]},
+            {'manifest_path': ROOT / 'crates/youtfast-desktop/Cargo.toml', 'name': 'youtfast-desktop',
+             'dependencies': [{'name': 'keyring-core', 'kind': None, 'req': '^1'}]},
+        ]
+        sources = {'crates/youtfast-core/src/lib.rs': 'use std::{collections::HashMap, fs};\n'}
+        errors = list(boundaries_check.check(ROOT, packages, sources))
+        self.assertTrue(any('youtfast-app must not depend directly on tokio' in e for e in errors), errors)
+        self.assertTrue(any('youtfast-app must not depend directly on notify-rust' in e for e in errors), errors)
+        self.assertTrue(any('youtfast-desktop must not depend directly on keyring-core' in e for e in errors), errors)
+        self.assertTrue(any('crates/youtfast-core/src/lib.rs:1:' in e for e in errors), errors)
+
+    def test_standalone_test_module_reports_zero_production_lines(self):
+        sources = {
+            'crates/youtfast-ui/src/player.rs': '#[cfg(test)]\nmod tests;\n',
+            'crates/youtfast-ui/src/player/tests.rs': 'fn t() {}\n' * 805,
+        }
+        warnings = list(file_size_check.check(ROOT, sources, {}))
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('~0 nonblank production lines', warnings[0])

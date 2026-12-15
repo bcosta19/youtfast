@@ -11,9 +11,10 @@ import ast
 import re
 from typing import NamedTuple
 
-from rust_scan import line, matching, production_sources
+from rust_scan import item_boundary, line, matching, production_sources
 
 MIB = 1024 * 1024
+RECENT_MAX_LITERAL = 1_000
 GROWABLE = re.compile(r'\b(?:Vec|VecDeque|HashMap|HashSet|BTreeMap|BTreeSet|IndexMap|IndexSet'
                       r'|LinkedList|BinaryHeap|DashMap|DashSet)\b')
 MUTABLE = re.compile(r'\b(?:Mutex|RwLock|RefCell|UnsafeCell|DashMap|DashSet)\b')
@@ -126,21 +127,44 @@ def deserialized(code, start):
     return re.search(r'\bDeserialize\b', code[head + 1:start]) is not None
 
 
+def _struct_body(code, start):
+    """Offset of the `{` or `(` starting a struct body after its name, skipping generics/where."""
+    pos = start
+    while pos < len(code) and code[pos].isspace():
+        pos += 1
+    if pos < len(code) and code[pos] == '<':
+        depth = 0
+        for index in range(pos, len(code)):
+            if code[index] == '<':
+                depth += 1
+            elif code[index] == '>' and code[index - 1] != '-':
+                depth -= 1
+                if not depth:
+                    pos = index + 1
+                    break
+        while pos < len(code) and code[pos].isspace():
+            pos += 1
+    if pos < len(code) and code[pos] == '(':
+        return pos
+    boundary = item_boundary(code, pos)
+    return boundary if boundary >= 0 and code[boundary] == '{' else -1
+
+
 def candidates(code):
     """(offset, name, why) of every declaration that looks like an unbounded cache."""
     for match in re.finditer(r'\bstruct\s+(\w+)', code):
-        body = re.compile(r'[{(;]').search(code, match.end())
-        if not body or code[body.start()] == ';':
+        body = _struct_body(code, match.end())
+        if body < 0:
             continue
-        end = matching(code, body.start())
+        end = matching(code, body)
         if deserialized(code, match.start()):
             continue
-        inner = code[body.start() + 1:end - 1]
+        inner = code[body + 1:end - 1]
         if CACHE_TYPE.search(match[1]) and GROWABLE.search(inner):
             yield match.start(1), match[1], 'a cache type holding a growable collection'
-        if code[body.start()] != '{':
+        if code[body] != '{':
             continue
-        for offset, field in split_top(code, body.start() + 1, end - 1):
+        for offset, field in split_top(code, body + 1, end - 1):
             prefix = re.match(r'(?:#\s*\[[^\]]*\]\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?', field).end()
             declared = re.match(r'(\w+)\s*:(.*)', field[prefix:], re.S)
             if declared and CACHE_FIELD.search(declared[1]) and GROWABLE.search(declared[2]):
@@ -217,6 +241,15 @@ def check(root, sources):
                 yield (f'{path}:{line(text, offset)}: {name} is {why} with no registered bound; give it a size '
                        'limit and eviction, then add it to CACHES in tools/cache_check.py')
         for match in re.finditer(r'\bRecent\s*::\s*new\s*\(\s*([^)]*?)\s*\)', code):
-            if not re.fullmatch(r'[A-Z][A-Z0-9_]*|[\d_]+', match[1]):
-                yield (f'{path}:{line(text, match.start())}: util::Recent needs a fixed capacity; pass a named '
-                       'constant or literal, not a computed one')
+            arg = match[1]
+            if re.fullmatch(r'(?:\w+\s*::\s*)*[A-Z][A-Z0-9_]*', arg):
+                continue
+            if re.fullmatch(r'[\d_]+', arg):
+                cap = int(arg.replace('_', ''))
+                if 0 < cap <= RECENT_MAX_LITERAL:
+                    continue
+                yield (f'{path}:{line(text, match.start())}: util::Recent capacity {cap} must be in '
+                       f'1..={RECENT_MAX_LITERAL} or a named constant registered in CACHES')
+                continue
+            yield (f'{path}:{line(text, match.start())}: util::Recent needs a fixed capacity; pass a named '
+                   'constant or literal, not a computed one')

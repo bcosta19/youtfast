@@ -7,7 +7,11 @@ from pathlib import PurePosixPath
 TOKEN = re.compile(r'''//[^\n]*|/\*|(?:br|cr|r)(?P<hash>\#*)"|"|'(?:\\(?:u\{[\da-fA-F_]+\}|x\w\w|.)|[^'\\\n])' ''', re.X)
 BLOCK = re.compile(r'/\*|\*/')
 STRING_END = re.compile(r'\\.|"', re.S)
-TEST = re.compile(r'#\s*\[\s*(?:cfg\s*\(\s*test\s*\)|(?:tokio::)?test(?:\([^\]]*\))?)\s*\]')
+TEST = re.compile(
+    r'#\s*\[\s*(?:cfg\s*\(\s*(?:test|all\s*\([^)]*\btest\b[^)]*\))\s*\)'
+    r'|(?:tokio::)?test(?:\([^\]]*\))?)\s*\]'
+)
+FILE_TEST = re.compile(r'#!\s*\[\s*cfg\s*\(\s*(?:test|all\s*\([^)]*\btest\b[^)]*\))\s*\)\s*\]')
 
 
 def line(text, offset):
@@ -58,7 +62,6 @@ def mask(text):
 
 BRACKETS = {opening: re.compile(re.escape(opening) + '|' + re.escape(close))
             for opening, close in zip('({[', ')}]')}
-BOUNDARY = re.compile(r'[;{]')
 
 
 def matching(code, opening):
@@ -71,18 +74,62 @@ def matching(code, opening):
     return len(code)
 
 
+def item_boundary(code, start):
+    """Return the offset of the first `;` or `{` outside `()` / `[]` at or after `start`, or -1."""
+    depth = 0
+    for index in range(start, len(code)):
+        char = code[index]
+        if char in '([':
+            depth += 1
+        elif char in ')]':
+            depth = max(0, depth - 1)
+        elif not depth and char in ';{':
+            return index
+    return -1
+
+
+def arguments(code, opening):
+    """Return `(start, end)` spans of top-level comma-separated items inside a group at `opening`."""
+    end = matching(code, opening)
+    spans, depth, start = [], 0, opening + 1
+    for index in range(opening + 1, max(opening + 1, end - 1)):
+        char = code[index]
+        if char in '([{':
+            depth += 1
+        elif char in ')]}':
+            depth -= 1
+        elif char == ',' and not depth:
+            spans.append((start, index))
+            start = index + 1
+    if end > opening + 1:
+        spans.append((start, end - 1))
+    return spans
+
+
+def _at_top_level(code, offset):
+    depth = 0
+    for char in code[:offset]:
+        if char == '{':
+            depth += 1
+        elif char == '}':
+            depth = max(0, depth - 1)
+    return depth == 0
+
+
 @lru_cache(maxsize=512)
 def production(text):
     clean, code = scan(text)
+    for attr in FILE_TEST.finditer(code):
+        if _at_top_level(code, attr.start()):
+            return blank(clean)
     parts = []
     start = 0
     for attr in TEST.finditer(code):
         if attr.start() < start:
             continue
-        boundary = BOUNDARY.search(code, attr.end())
-        if not boundary:
+        pos = item_boundary(code, attr.end())
+        if pos < 0:
             break
-        pos = boundary.start()
         end = pos + 1 if code[pos] == ';' else matching(code, pos)
         parts.extend((clean[start:attr.start()], blank(clean[attr.start():end])))
         start = end
@@ -90,22 +137,37 @@ def production(text):
     return ''.join(parts)
 
 
-TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
+MOD_DECL = re.compile(r'\bmod\s+(\w+)\s*;')
+
+
+def test_only_paths(sources):
+    """Paths of files that belong only to tests, benches, examples or `#[cfg(test)] mod` trees."""
+    test_modules = set()
+    for path, text in sources.items():
+        if 'mod' not in text:
+            continue
+        code = mask(text)
+        live = mask(production(text))
+        for decl in MOD_DECL.finditer(code):
+            if live[decl.start():decl.end()] != decl[0]:
+                file = PurePosixPath(path)
+                base = file.parent if file.name in {"lib.rs", "main.rs", "mod.rs"} else file.with_suffix("")
+                test_modules.add(base / decl[1])
+    skipped = set()
+    for path in sources:
+        file = PurePosixPath(path)
+        if {"tests", "benches", "examples"}.intersection(file.parts[2:-1]):
+            skipped.add(path)
+        elif file.with_suffix("") in test_modules or test_modules.intersection(file.parents):
+            skipped.add(path)
+    return skipped
 
 
 def production_files(sources):
     """Skip standalone test modules as well as inline test code."""
-    test_modules = set()
+    skipped = test_only_paths(sources)
     for path, text in sources.items():
-        for name in TEST_MODULE.findall(mask(text)):
-            file = PurePosixPath(path)
-            base = file.parent if file.name in {"lib.rs", "main.rs", "mod.rs"} else file.with_suffix("")
-            test_modules.add(base / name)
-    for path, text in sources.items():
-        file = PurePosixPath(path)
-        if {"tests", "benches", "examples"}.intersection(file.parts[2:-1]):
-            continue
-        if file.with_suffix("") in test_modules or test_modules.intersection(file.parents):
+        if path in skipped:
             continue
         clean = production(text)
         yield path, text, clean, mask(clean)

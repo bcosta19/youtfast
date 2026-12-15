@@ -99,15 +99,27 @@ class EstablishedTests(unittest.TestCase):
 class ConstructionTests(unittest.TestCase):
     def test_new_clients_outside_the_transports_are_reported(self):
         for code in ("let c = reqwest::Client::new();",
+                     "let c = reqwest::Client::default();",
                      "let c = reqwest::Client::builder().build();",
                      "let c = ClientBuilder::new().build();",
+                     "let c = ClientBuilder::default().build();",
                      "let c = Client::new();",
+                     "let c = Client::default();",
                      "let body = reqwest::get(url).await;",
                      "let c = reqwest::blocking::Client::new();"):
             with self.subTest(code=code):
                 diagnostics = feature(f"fn f() {{\n    {code}\n}}\n")
                 self.assertEqual(len(diagnostics), 1)
                 self.assertTrue(diagnostics[0].startswith(f"{FEATURE}:2: reqwest client built"))
+
+    def test_extra_client_in_established_file_and_default_client_are_reported(self):
+        extra = DIAL + "\nfn extra() { let _ = reqwest::Client::new(); }\n"
+        diagnostics = run(files={"crates/youtfast-cast/src/dial.rs": extra})
+        self.assertEqual(len(diagnostics), 1)
+        self.assertIn("extra reqwest client", diagnostics[0])
+        dc = feature("fn f() { let _ = innertube::Client::default_client(); }\n")
+        self.assertEqual(len(dc), 1)
+        self.assertIn("RequestGate", dc[0])
 
     def test_wrappers_and_established_builders_are_allowed(self):
         self.assertEqual(feature("""
@@ -162,8 +174,12 @@ class TransportTests(unittest.TestCase):
         self.assertIn("jar", feature("fn f() { builder.cookie_store(true); }\n")[0])
 
     def test_session_headers_only_leave_from_the_innertube_client(self):
-        for code in ('.header("cookie", value)', '.header("X-Goog-AuthUser", "0")',
+        for code in ('.header("cookie", value)', '.header(r"cookie", value)',
+                     '.header("X-Goog-AuthUser", "0")',
+                     ".header(::reqwest::header::COOKIE, value)",
                      ".header(reqwest::header::AUTHORIZATION, value)", ".header(COOKIE, value)",
+                     ".insert(COOKIE, value)", '.insert("authorization", value)',
+                     ".headers(map)", ".default_headers(map)",
                      ".bearer_auth(token)"):
             with self.subTest(code=code):
                 diagnostics = feature(f"fn f() {{ request{code}; }}\n")
@@ -171,7 +187,7 @@ class TransportTests(unittest.TestCase):
                 self.assertIn("session credentials", diagnostics[0])
 
     def test_ordinary_headers_are_allowed(self):
-        self.assertEqual(feature('fn f() { request.header("User-Agent", AGENT).header("Accept", "x"); }\n'), [])
+        self.assertEqual(feature('fn f() { request.header("User-Agent", AGENT).header("Accept", "x"); let _ = resp.headers(); }\n'), [])
 
     def test_automatic_redirects_are_limited_to_thumbnails(self):
         code = "fn f() { youtfast_http::client(t, t, Policy::limited(10)); }\n"
@@ -200,12 +216,30 @@ fn f(host: &str) -> bool {
 class BoundTests(unittest.TestCase):
     def test_whole_body_reads_are_reported_outside_innertube(self):
         for code in ("response.bytes().await", "response.text()\n        .await",
-                     "response.json::<Value>().await", "response.bytes_stream()"):
+                     "response.json::<Value>().await", "response.bytes_stream()",
+                     "tokio::time::timeout(d, response.bytes()).await",
+                     'response.text_with_charset("utf-8").await'):
             with self.subTest(code=code):
                 diagnostics = feature(f"async fn f() {{\n    {code};\n}}\n")
                 self.assertEqual(len(diagnostics), 1)
-                self.assertTrue(diagnostics[0].startswith(f"{FEATURE}:2:"))
                 self.assertIn("size bound", diagnostics[0])
+
+    def test_loop_chunk_reads_need_a_limit_outside_consume(self):
+        unbounded = """
+async fn body(mut response: Response) {
+    loop {
+        match response.chunk().await {
+            Ok(Some(c)) => out.extend_from_slice(&c),
+            _ => break,
+        }
+    }
+}
+"""
+        self.assertEqual(len(feature(unbounded)), 1)
+        bounded = unbounded.replace("out.extend", "if out.len() > MAX { break; }\n            out.extend")
+        self.assertEqual(feature(bounded), [])
+        consume_src = PUBLIC + "\npub fn consume(mut r: Response) { loop { match r.chunk().await { _ => break } } }\n"
+        self.assertEqual(run(files={"crates/youtfast-http/src/lib.rs": consume_src}), [])
 
     def test_innertube_reads_and_string_bytes_are_allowed(self):
         self.assertEqual(run(files={

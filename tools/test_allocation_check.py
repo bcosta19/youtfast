@@ -77,6 +77,23 @@ class UploadAndIdTests(unittest.TestCase):
         self.assertEqual(lines(found), ["2", "3", "4"])
         self.assertIn("hash a tuple", found[0])
 
+    def test_push_id_closure_body_and_non_id_with_do_not_false_positive(self):
+        self.assertEqual(run(view="""fn show(ui: &mut egui::Ui, n: usize) {
+    ui.push_id("static", |ui| {
+        ui.label(format!("count: {n}"));
+        let s = n.to_string();
+    });
+    let req = Builder::new().with(String::from("value"));
+}
+"""), [])
+        found = run(view=(
+            'fn show(id: egui::Id, n: usize) {\n'
+            '    let _ = id.with(1).with(format!("k{n}"));\n'
+            '    let _ = egui::Id::new("row").with(format!("c{n}"));\n'
+            '}\n'
+        ))
+        self.assertEqual(lines(found), ["2", "3"])
+
 
 class StateCloneTests(unittest.TestCase):
     def test_growing_state_data_cloned_in_a_view_is_reported(self):
@@ -156,6 +173,28 @@ class RenderPassTests(unittest.TestCase):
         self.assertEqual(run(**{
             "crates/youtfast-ui/src/lib.rs": "#[cfg(test)]\nmod bench;\n",
             "crates/youtfast-ui/src/bench.rs": "fn b(state: &State) { let _ = state.feed.clone(); }\n"}), [])
+
+    def test_multiline_pub_crate_and_option_bulk_fields_and_frame_loop_checks(self):
+        state = """
+pub struct State {
+    pub(crate) cached_feed:
+        Listing<Video>,
+    pub optional_library: Option<Library>,
+}
+"""
+        frame = """
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context) {
+        let _ = self.state.optional_library.clone();
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+    fn ui(&mut self, ui: &mut egui::Ui) {
+        let _ = self.state.cached_feed.clone();
+    }
+}
+"""
+        found = run(app=state, frame=frame)
+        self.assertEqual(lines(found), ["4", "5", "8"])
 
 
 if __name__ == "__main__":

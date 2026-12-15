@@ -9,7 +9,7 @@ which writes a private temporary file, syncs it and renames it over the old one.
 
 import re
 
-from rust_scan import line, mask, matching, production, production_sources
+from rust_scan import item_boundary, line, mask, matching, production, production_sources
 
 PATHS = 'crates/youtfast-storage/src/paths.rs'
 BACKEND = 'crates/youtfast-backend/src/persistence.rs'
@@ -21,7 +21,7 @@ MODELS = {f'{STORAGE}{name}.rs': name.capitalize() for name in MANAGED}
 # write_atomic_cache skips fsync: only disposable files under Dirs::cache may use it.
 CACHE_WRITERS = {PATHS, f'{STORAGE}recommendations.rs', 'crates/youtfast-youtube/src/thumbs.rs'}
 # The updater and diagnostics log own their file handling (verified binary swap, rotation).
-RAW_EXEMPT = ('crates/youtfast-desktop/',)
+RAW_EXEMPT = ('crates/youtfast-desktop/src/diagnostics.rs', 'crates/youtfast-desktop/src/updater/')
 
 # (regex, what it keeps) inside each atomic writer, in the order they must run.
 ATOMIC = {
@@ -53,32 +53,24 @@ ATOMIC = {
 }
 
 FN = re.compile(r'\bfn\s+(\w+)')
-RAW_WRITE = re.compile(r'\b(?:fs\s*::\s*(?:write|rename|copy)|File\s*::\s*create)\s*\('
-                       r'|\.\s*(?:create|create_new|truncate|append)\s*\(\s*true\s*\)')
+RAW_WRITE = re.compile(r'\b(?:fs\s*::\s*(?:write|rename|copy)|File\s*::\s*(?:create|create_new))\s*\('
+                       r'|\.\s*(?:write|create|create_new|truncate|append)\s*\(\s*true\s*\)')
 MANAGED_PATH = re.compile(r'\bdirs\s*\.\s*(library|settings|downloads)\s*\(\s*\)')
 PATH_ARGUMENT = re.compile(r'&?\s*(?:\w+\s*\.\s*)*dirs\s*\.\s*(?:library|settings|downloads)\s*\(\s*\)'
                            r'(?:\s*\.\s*(?:as_path|clone)\s*\(\s*\))?')
 WRITE_CALLS = {'save', 'save_json', 'write_atomic', 'write_atomic_cache', 'write', 'rename',
                'copy', 'create', 'remove_file', 'set_len'}
 CHAIN = re.compile(r'((?:[A-Za-z_]\w*\s*(?:::|\.)\s*)*[A-Za-z_]\w*)\s*$')
+GATE_WRITE = re.compile(r'\b(\w+)_gate\s*\.\s*write\s*\(\s*(true|false)\b')
 
 
 def functions(code):
     """(name, signature start, body start, body end) of every fn with a body."""
     found = []
     for match in FN.finditer(code):
-        depth = 0
-        for index in range(match.end(), len(code)):
-            char = code[index]
-            if char in '([':
-                depth += 1
-            elif char in ')]':
-                depth -= 1
-            elif depth == 0 and char == ';':
-                break
-            elif depth == 0 and char == '{':
-                found.append((match[1], match.start(), index, matching(code, index)))
-                break
+        pos = item_boundary(code, match.end())
+        if pos >= 0 and code[pos] == '{':
+            found.append((match[1], match.start(), pos, matching(code, pos)))
     return found
 
 
@@ -231,7 +223,7 @@ def save_gate(sources):
             if not re.search(rf'\b{name}_{field}\s*:\s*backend\.{name}_{source}\.{method}\(\)', code):
                 yield f'{BACKEND}:1: connect {name}_{field} to backend.{name}_{source}'
     finals = set()
-    for match in re.finditer(r'\b(\w+)_gate\s*\.\s*write\s*\(\s*(true|false)\b', code):
+    for match in GATE_WRITE.finditer(code):
         fn = enclosing_fn(fns, match.start())
         is_final = bool(fn) and 'final' in fn[0]
         if match[2] == 'true' and not is_final:
@@ -315,6 +307,19 @@ def export_guard(sources):
             yield f'{PATHS}:{line(text, fn[1]) if fn else 1}: Dirs::export_path must refuse the managed {name} file'
 
 
+def gate_closes(path, text, code, fns):
+    if path == BACKEND:
+        return
+    for match in GATE_WRITE.finditer(code):
+        fn = enclosing_fn(fns, match.start())
+        is_final = bool(fn) and 'final' in fn[0]
+        if match[2] == 'true' and not is_final:
+            yield (f'{path}:{line(text, match.start())}: only a *final* save may close {match[1]}_gate; '
+                   'closing it early drops every later save')
+        elif match[2] == 'false' and is_final:
+            yield f'{path}:{line(text, match.start())}: the final save must close {match[1]}_gate with write(true, ..)'
+
+
 def check(root, sources):
     yield from atomic_writers(sources)
     yield from model_saves(sources)
@@ -325,3 +330,4 @@ def check(root, sources):
         yield from raw_writes(path, text, code)
         yield from managed_writes(path, text, code, fns)
         yield from exports(path, text, code, fns)
+        yield from gate_closes(path, text, code, fns)

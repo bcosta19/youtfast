@@ -11,15 +11,20 @@ RUNTIME = {'tokio', 'smol', 'async-std', 'async-executor'}
 CREDENTIALS = {'keyring', 'keyring-core', 'zbus-secret-service-keyring-store',
                'apple-native-keyring-store', 'windows-native-keyring-store'}
 DENIED = {
+    'youtfast-i18n': HTTP | GUI | RUNTIME | CREDENTIALS,
     'youtfast-core': HTTP | GUI | RUNTIME | CREDENTIALS | {'directories', 'rusqlite', 'sled'},
     'youtfast-logic': HTTP | GUI | RUNTIME | CREDENTIALS | {'youtfast-desktop'},
     'youtfast-storage': HTTP | (GUI - {'youtfast-appearance'}),
     'youtfast-http': CREDENTIALS | GUI | {'youtfast-storage'},
+    'youtfast-desktop': CREDENTIALS,
+    'youtfast-youtube': CREDENTIALS,
+    'youtfast-cast': CREDENTIALS,
+    'youtfast-app': HTTP | RUNTIME | CREDENTIALS | {'notify-rust'},
     'youtfast-ui': HTTP | RUNTIME | CREDENTIALS | {'youtfast-backend', 'duct', 'subprocess'},
     'youtfast-appearance': HTTP | RUNTIME | CREDENTIALS | {'youtfast-youtube', 'rustypipe'},
     'youtfast-mpv': HTTP | RUNTIME | CREDENTIALS,
 }
-IO = re.compile(r'\bstd\s*::\s*(?:fs|net|process)\b')
+IO = re.compile(r'\bstd\s*::\s*(?:(?:fs|net|process)\b|\{[^}]*\b(?:fs|net|process)\b)')
 
 
 def check(root, packages, sources):

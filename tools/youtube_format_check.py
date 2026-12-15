@@ -100,6 +100,9 @@ def check(root, sources):
         yield f"{DOC}:1: missing; restore the record of YouTube format changes"
         return
     doc = document.read_text(encoding="utf-8")
+    if "\n## Known changes" not in FENCE.sub(_blank, doc):
+        yield f"{DOC}:1: missing '## Known changes' section; restore the record of YouTube format changes"
+        return
     known = tests(sources)
     listed = {}
     expected = 1

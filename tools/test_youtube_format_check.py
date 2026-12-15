@@ -150,6 +150,11 @@ class YoutubeFormatCheckTests(unittest.TestCase):
         doc = document(entry(1, "`yt1_a`") + fence)
         self.assertEqual(self.check(doc, {API: test_fn("yt1_a")}), [])
 
+    def test_a_missing_known_changes_section_is_reported(self):
+        errors = self.check("# YouTube response formats\n\n## Overview\n", {})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("missing '## Known changes' section", errors[0])
+
 
 if __name__ == "__main__":
     unittest.main()

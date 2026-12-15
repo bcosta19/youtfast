@@ -116,10 +116,23 @@ struct TestCache(Mutex<Vec<u8>>);
 
     def test_recent_needs_a_fixed_capacity(self):
         path = 'crates/youtfast-app/src/accounts.rs'
-        source = 'fn a() { Recent::new(DETAILS_KEPT); Recent::new(16); }\nfn b() { util::Recent::new(n * 2); }\n'
+        source = (
+            'fn a() { Recent::new(DETAILS_KEPT); Recent::new(super::DETAILS_KEPT); Recent::new(16); }\n'
+            'fn b() { util::Recent::new(n * 2); }\n'
+            'fn c() { Recent::new(0); Recent::new(50_000); }\n'
+        )
         diagnostics = run({LRU: SOURCE, path: source})
-        self.assertEqual(len(diagnostics), 1)
+        self.assertEqual(len(diagnostics), 3, diagnostics)
         self.assertTrue(diagnostics[0].startswith(f'{path}:2: util::Recent needs a fixed capacity'))
+        self.assertIn('capacity 0 must be in', diagnostics[1])
+        self.assertIn('capacity 50000 must be in', diagnostics[2])
+
+    def test_cache_struct_with_fn_trait_where_clause_is_detected(self):
+        path = 'crates/youtfast-ui/src/views.rs'
+        source = 'struct HookCache<F> where F: Fn() -> usize {\n    entries: HashMap<String, F>,\n}\n'
+        diagnostics = run({LRU: SOURCE, path: source})
+        self.assertEqual(len(diagnostics), 1, diagnostics)
+        self.assertTrue(diagnostics[0].startswith(f'{path}:1: HookCache is a cache type'))
 
     def test_evaluate_reads_only_literal_arithmetic(self):
         self.assertEqual(cache_check.evaluate('128 * 1024 * 1024'), 128 * 1024 * 1024)

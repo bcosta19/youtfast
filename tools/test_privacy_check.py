@@ -45,6 +45,17 @@ class SensitiveValueTests(unittest.TestCase):
     def test_one_value_is_reported_once_per_statement(self):
         self.assertEqual(len(body('log::warn!("{cookie} {cookie:?}", cookie = cookie);')), 1)
 
+    def test_bracket_delimiters_leading_colons_and_named_sensitive_keys_are_reported(self):
+        for statement in ('log::error!["{cookie}"];',
+                          'eprintln!{"{token}"};',
+                          '::log::warn!("{cookie}");',
+                          'log::info!("auth {cookie}", cookie = value);'):
+            with self.subTest(statement=statement):
+                self.assertEqual(len(body(statement)), 1)
+        self.assertEqual(body('log::info!("auth {cookie}", cookie = redact_log(&value));'), [])
+        self.assertEqual(body('log::info!("auth {cookie}", cookie = value.len());'), [])
+        self.assertEqual(len(body('dbg![secret];')), 1)
+
 
 class RawErrorTests(unittest.TestCase):
     def test_debug_or_alternate_errors_are_reported(self):
@@ -52,7 +63,9 @@ class RawErrorTests(unittest.TestCase):
                           'log::warn!("request failed: {:?}", err);',
                           'log::warn!("{} failed: {:#?}", what, &e);',
                           'log::error!("{1:?} {0}", what, io_error);',
-                          'log::warn!("{error:#}");'):
+                          'log::warn!("{error:#}");',
+                          'log::error!("failed: {:?}", self.error);',
+                          'log::warn!("failed: {:#}", err.as_ref());'):
             with self.subTest(statement=statement):
                 diagnostics = body(statement)
                 self.assertEqual(len(diagnostics), 1)

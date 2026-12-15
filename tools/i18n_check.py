@@ -20,7 +20,7 @@ are allowed in a widget literal; see `UNTRANSLATED_WORDS`.
 
 import re
 
-from rust_scan import line, mask, production, production_files
+from rust_scan import arguments, line, mask, production, production_files
 
 CATALOGS = "assets/i18n"
 I18N_CRATE = "crates/youtfast-i18n/src/"
@@ -36,26 +36,31 @@ MESSAGE_ARGUMENTS = {"gettext": (1,), "format": (1,), "ngettext": (1, 2)}
 # The argument holding the shown text, by widget method or constructor.
 WIDGET_METHODS = {
     "label": 0, "button": 0, "small_button": 0, "heading": 0, "small": 0, "strong": 0,
-    "weak": 0, "monospace": 0, "hyperlink_to": 0, "menu_button": 0, "collapsing": 0,
+    "weak": 0, "monospace": 0, "hyperlink_to": 0, "link": 0, "menu_button": 0, "collapsing": 0,
     "on_hover_text": 0, "on_disabled_hover_text": 0, "on_hover_text_at_pointer": 0,
     "hint_text": 0, "selected_text": 0, "alt_text": 0, "set_title": 0,
-    "checkbox": 1, "radio": 1, "selectable_label": 1, "radio_value": 2, "selectable_value": 2,
+    "checkbox": 1, "radio": 1, "selectable_label": 1, "toggle_value": 1,
+    "radio_value": 2, "selectable_value": 2,
 }
 WIDGET_CONSTRUCTORS = {
-    "RichText::new": 0, "Button::new": 0, "Label::new": 0, "Window::new": 0,
-    "CollapsingHeader::new": 0, "ComboBox::from_label": 0, "Checkbox::new": 1,
+    "RichText::new": 0, "Button::new": 0, "Button::image_and_text": 1, "Label::new": 0,
+    "Window::new": 0, "CollapsingHeader::new": 0, "ComboBox::from_label": 0,
+    "Hyperlink::from_label_and_url": 0, "Checkbox::new": 1,
     "SelectableLabel::new": 1, "RadioButton::new": 1, "WidgetInfo::labeled": 2,
 }
 
-USE = re.compile(r"\buse\s+youtfast_i18n::(?:\{([^}]*)\}|(\w+(?:\s+as\s+\w+)?))\s*;")
+USE = re.compile(r"\buse\s+youtfast_i18n::(?:\{([^}]*)\}|(\*|\w+(?:\s+as\s+\w+)?))\s*;")
 GLOB_SUPER = re.compile(r"\buse\s+super\s*::\s*\*\s*;")
 QUALIFIED = re.compile(r"\byoutfast_i18n::(gettext|format|ngettext)\s*\(")
 WIDGET = re.compile(
     r"\.\s*(" + "|".join(WIDGET_METHODS) + r")\s*\("
     r"|\b(" + "|".join(name.replace("::", r"\s*::\s*") for name in WIDGET_CONSTRUCTORS) + r")\s*\(")
 LITERAL = re.compile(r'(?:r(#*)"(.*?)"\1|"((?:\\.|[^"\\])*)")', re.S)
+STRING_WRAP = re.compile(r"(?:\b(?:std::string::)?String::from|\b(?:std::borrow::)?Cow::Borrowed)\s*\(\s*")
 FORMAT_MACRO = re.compile(r"(?:\w+::)*format\s*!\s*\(\s*")
 PLACEHOLDER = re.compile(r"\{\{|\}\}|\{[^{}]*\}")
+PO_PLACEHOLDER = re.compile(r"\{[^{}]*\}")
+URL = re.compile(r"\S+://\S+")
 WORD = re.compile(r"[^\W\d_]{2,}")
 ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F_]+)\}|x([0-9a-fA-F]{2})|\n\s*|(.))", re.S)
 SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", "'": "'", '"': '"'}
@@ -84,20 +89,24 @@ def po_string(text):
 
 
 def catalog(text):
-    """Maps each msgid to {"line", "plural", "strings", "fuzzy"}; obsolete entries are left out."""
+    """Maps each msgid to {"line", "plural", "strings", "fuzzy", "duplicates"}; obsolete entries are left out."""
     entries = {}
     entry, key, fuzzy = None, None, False
 
     def finish():
         if entry is not None and entry.get("msgid"):
-            entries[entry["msgid"]] = {
+            msgid = entry["msgid"]
+            duplicates = list(entries[msgid]["duplicates"]) + [entry["line"]] if msgid in entries else []
+            entries[msgid] = {
                 "line": entry["line"], "plural": entry.get("msgid_plural"),
                 "strings": [value for name, value in entry.items() if name.startswith("msgstr")],
-                "fuzzy": entry["fuzzy"]}
+                "fuzzy": entry["fuzzy"], "duplicates": duplicates}
 
     for number, raw in enumerate(text.splitlines(), 1):
         stripped = raw.strip()
         if not stripped:
+            finish()
+            entry, key, fuzzy = None, None, False
             continue
         if stripped.startswith("#"):
             if stripped.startswith("#,") and "fuzzy" in stripped:
@@ -125,39 +134,32 @@ def catalogs(root):
             for path in sorted((root / CATALOGS).glob("*.po"))}
 
 
-def problem(entry, plural):
+def placeholders(text):
+    return sorted(PO_PLACEHOLDER.findall(text.replace("{{", "").replace("}}", "")))
+
+
+def problem(entry, plural, msgid=None):
     """Why an entry does not translate a message, or None."""
     if entry is None:
         return "missing"
     if entry["fuzzy"]:
         return "fuzzy"
-    if plural is not None and entry["plural"] != plural:
-        return "plural differs"
+    if plural is not None:
+        if entry["plural"] != plural:
+            return "plural differs"
+        if len(entry["strings"]) < 2:
+            return "missing plural form"
     if not entry["strings"] or not all(entry["strings"]):
         return "untranslated"
+    if msgid is not None:
+        if plural is None:
+            if placeholders(entry["strings"][0]) != placeholders(msgid):
+                return "placeholder mismatch"
+        else:
+            allowed = set(placeholders(msgid)) | set(placeholders(plural))
+            if any(not set(placeholders(form)).issubset(allowed) for form in entry["strings"]):
+                return "placeholder mismatch"
     return None
-
-
-def arguments(code, opening):
-    """(start, end) of each top-level argument of the call whose `(` is at `opening`.
-
-    A masked literal is blank, so the last span is kept even when it looks
-    empty; after a trailing comma it is an empty argument.
-    """
-    spans, depth, start = [], 0, opening + 1
-    for index in range(opening, len(code)):
-        char = code[index]
-        if char in "([{":
-            depth += 1
-        elif char in ")]}":
-            depth -= 1
-            if not depth:
-                spans.append((start, index))
-                return spans
-        elif char == "," and depth == 1:
-            spans.append((start, index))
-            start = index + 1
-    return spans
 
 
 def parent_module(path, sources):
@@ -194,6 +196,9 @@ def i18n_functions(path, sources, cache):
     if path.startswith(I18N_CRATE):
         names.update({name: name for name in MESSAGE_ARGUMENTS})
     for use in USE.finditer(code):
+        if use[2] == "*":
+            names.update({name: name for name in MESSAGE_ARGUMENTS})
+            continue
         for item in (use[1] or use[2]).split(","):
             parts = item.split()
             if parts and parts[0] in MESSAGE_ARGUMENTS:
@@ -224,6 +229,8 @@ def literal(text):
 def shown_literal(text):
     """The literal a widget argument shows untranslated, if any."""
     text = text.strip().lstrip("&*").strip()
+    if wrapped := STRING_WRAP.match(text):
+        text = text[wrapped.end():].strip()
     macro = FORMAT_MACRO.match(text)
     if macro:
         match = LITERAL.match(text, macro.end())
@@ -235,9 +242,8 @@ def shown_literal(text):
 
 
 def needs_translation(text):
-    if "://" in text:
-        return False
-    return any(word not in UNTRANSLATED_WORDS for word in WORD.findall(text))
+    stripped = URL.sub(" ", text)
+    return any(word not in UNTRANSLATED_WORDS for word in WORD.findall(stripped))
 
 
 def source_messages(sources):
@@ -285,19 +291,23 @@ def check(root, sources):
         if not needs_translation(message) and plural is None:
             continue  # Key names such as "Ctrl/Cmd+R" read the same in every language.
         missing = [f"{language} ({why})" for language, (_, entries) in loaded.items()
-                   if (why := problem(entries.get(message), plural))]
+                   if (why := problem(entries.get(message), plural, message))]
         if missing:
             yield (f"{path}:{at}: {message!r} is not translated in {', '.join(missing)}; "
                    f"add a finished entry to each {CATALOGS}/<language>.po")
     union = {}
-    for language, (_, entries) in loaded.items():
+    for language, (po, entries) in loaded.items():
+        relative = po.relative_to(root).as_posix()
         for message, entry in entries.items():
+            for dup_line in entry.get("duplicates", ()):
+                yield (f"{relative}:{dup_line}: duplicate msgid {message!r}; "
+                       "keep one entry per message")
             union.setdefault(message, (language, entry))
     for language, (po, entries) in loaded.items():
         relative = po.relative_to(root).as_posix()
         for message, (source, other) in union.items():
             entry = entries.get(message)
-            why = problem(entry, other["plural"])
+            why = problem(entry, other["plural"], message)
             if why:
                 at = entry["line"] if entry else 1
                 yield (f"{relative}:{at}: {message!r} is {why} here but present in {source}.po; "

@@ -31,8 +31,8 @@ any `if`, `match`, loop or closure counts as conditional.
 
 import re
 
-from blocking_check import functions, hits, scanned, test_only
-from rust_scan import line, matching
+from blocking_check import functions, hits, scanned
+from rust_scan import arguments, line, matching, test_only_paths
 
 VIEWS = "crates/youtfast-ui/src/"
 APP = "crates/youtfast-app/src/state.rs"
@@ -49,17 +49,32 @@ UPLOADS = [
 ]
 ID = re.compile(r"(?:\bId::new|\.(?:id_salt|push_id|id_source|make_persistent_id|with))\s*\(")
 OWNED = re.compile(r"\bformat!|\.to_(?:string|owned)\s*\(\s*\)|\bString::from\b")
-REPAINT = re.compile(r"\.request_repaint\s*\(\s*\)")
+REPAINT = re.compile(r"\.request_repaint(?:_of\s*\([^)]*\)|\s*\(\s*\))")
 ALLOCATIONS = re.compile(
     r"\bvec!\s*\[|\b(?:Vec|String|VecDeque|HashMap|HashSet|BTreeMap|BTreeSet)::(?:with_capacity|from)\s*\("
     r"|\bformat!|\.to_(?:string|owned|vec)\s*\(\s*\)|\b(?:Box|Arc|Rc|CString)::new\s*\("
     r"|\.collect\b")
 LOG = re.compile(r"\b(?:log::)?(?:error|warn|info|debug|trace)!\s*\(")
 BULK = re.compile(
-    r"\b(?:Listing|HashMap|HashSet|BTreeMap|BTreeSet|VecDeque|VideoTabs)\s*<|^(?:\w+::)*(?:Library|Downloads|Settings)$"
+    r"\b(?:Listing|HashMap|HashSet|BTreeMap|BTreeSet|VecDeque|VideoTabs)\s*<|\b(?:Library|Downloads|Settings)\b"
     r"|\bVec\s*<[^>]*(?:Video|Channel|Playlist|History|Comment|String)")
 STATE = re.compile(r"\bpub\s+struct\s+State\s*\{")
-FIELD = re.compile(r"^\s*pub\s+(\w+)\s*:\s*(.+?),?\s*$", re.M)
+FIELD = re.compile(r"(?:#\s*\[[^\]]*\]\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?(\w+)\s*:(.*)", re.S)
+
+
+def _split_fields(body):
+    items, depth, begin = [], 0, 0
+    for index, char in enumerate(body):
+        if char in "([{<":
+            depth += 1
+        elif char in ")]}" or (char == ">" and index > 0 and body[index - 1] != "-"):
+            depth -= 1
+        elif char == "," and depth == 0:
+            items.append(body[begin:index].strip())
+            begin = index + 1
+    if tail := body[begin:].strip():
+        items.append(tail)
+    return items
 
 
 def bulk_fields(sources):
@@ -70,8 +85,13 @@ def bulk_fields(sources):
     found = STATE.search(code)
     if not found:
         return None
-    body = code[found.end():matching(code, found.end() - 1)]
-    return {name for name, kind in FIELD.findall(body) if BULK.search(kind.strip())}
+    body = code[found.end():matching(code, found.end() - 1) - 1]
+    fields = set()
+    for item in _split_fields(body):
+        declared = FIELD.match(item)
+        if declared and BULK.search(declared[2].strip()):
+            fields.add(declared[1])
+    return fields
 
 
 def block_start(code, offset):
@@ -88,13 +108,51 @@ def block_start(code, offset):
     return -1
 
 
+def _is_id_receiver(code, dot):
+    """Whether the receiver expression before `.with(` looks like an egui `Id`."""
+    pos = dot
+    while pos > 0:
+        while pos > 0 and code[pos - 1].isspace():
+            pos -= 1
+        if pos > 0 and code[pos - 1] == ")":
+            depth = 0
+            for index in range(pos - 1, -1, -1):
+                if code[index] == ")":
+                    depth += 1
+                elif code[index] == "(":
+                    depth -= 1
+                    if not depth:
+                        pos = index
+                        break
+            else:
+                return False
+        ident = re.search(r"(?:(\w+)\s*::\s*)?(\w+)\s*$", code[:pos])
+        if not ident:
+            return False
+        qualifier, name = ident[1], ident[2]
+        if (qualifier == "Id" and name == "new") or name == "id" or name.endswith("_id"):
+            return True
+        if name == "with":
+            before = code[:ident.start()].rstrip()
+            if before.endswith("."):
+                pos = len(before) - 1
+                continue
+        return False
+    return False
+
+
 def owned_id(code, match):
-    argument = code[match.end():matching(code, match.end() - 1)]
-    return OWNED.search(argument)
+    if match[0].lstrip().startswith(".with") and not _is_id_receiver(code, match.start()):
+        return None
+    spans = arguments(code, match.end() - 1)
+    if not spans:
+        return None
+    start, end = spans[0]
+    return OWNED.search(code[start:end])
 
 
 def check(root, sources):
-    skip = test_only(sources)
+    skip = test_only_paths(sources)
     fields = bulk_fields(sources)
     if fields is None and any(p.startswith(VIEWS) for p in sources):
         yield f"{APP}:1: `pub struct State` not found; update tools/allocation_check.py"
@@ -119,10 +177,12 @@ def scan_file(path, text, view, clone, seen):
     prod, code = scanned(text)
     fns = functions(code)
     frame_spans = []
+    frame_bodies = set()
     for f in fns:
         key = (path, f.owner, f.name)
         if key in FRAME_LOOP:
             frame_spans.append((f.body, f.end))
+            frame_bodies.add(f.body)
             seen.add(key)
         if key in RENDER_PASS:
             seen.add(key)
@@ -132,7 +192,9 @@ def scan_file(path, text, view, clone, seen):
                     yield match.start(), (f"`{match[0].strip()}` allocates in the video render pass, "
                                           "which runs on every painted frame; keep the buffer in the "
                                           "renderer and reuse it")
-    for start, end in [(0, len(code))] if view else frame_spans:
+    spans = [(0, len(code))] if view else frame_spans
+    bodies = {f.body for f in fns} if view else frame_bodies
+    for start, end in spans:
         for pattern, reason in UPLOADS:
             for match in hits(pattern, prod, code, start, end):
                 yield match.start(), (f"`{match[0].strip()}` {reason} while drawing a frame; cache it "
@@ -142,14 +204,11 @@ def scan_file(path, text, view, clone, seen):
             if owned:
                 yield match.start(), (f"widget id built with `{owned[0].strip()}` allocates every frame; "
                                       "hash a tuple such as `(\"row\", index)` or a `&str` instead")
-    if not view:
-        return
-    if clone:
-        for match in hits(clone, prod, code):
-            yield match.start(), (f"`state.{match[1]}` is cloned while drawing a frame; borrow it, "
-                                  "or cache what is derived from it in the state's caches")
-    bodies = {f.body for f in fns}
-    for match in hits(REPAINT, prod, code):
-        if block_start(code, match.start()) in bodies:
-            yield match.start(), ("unconditional `request_repaint()` redraws every frame; repaint only "
-                                  "when something changed, or use `request_repaint_after`")
+        if clone:
+            for match in hits(clone, prod, code, start, end):
+                yield match.start(), (f"`state.{match[1]}` is cloned while drawing a frame; borrow it, "
+                                      "or cache what is derived from it in the state's caches")
+        for match in hits(REPAINT, prod, code, start, end):
+            if block_start(code, match.start()) in bodies:
+                yield match.start(), ("unconditional `request_repaint()` redraws every frame; repaint only "
+                                      "when something changed, or use `request_repaint_after`")

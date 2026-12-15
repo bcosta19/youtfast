@@ -316,6 +316,25 @@ class PersistenceCheckTests(unittest.TestCase):
         self.assertReports(edit(persistence_check.INSTALL, 'fn replace_prepared_file', 'fn replace_file'),
                            'atomic writer fn replace_prepared_file is missing')
 
+    def test_create_new_write_true_desktop_scope_and_cross_file_gate_close_are_reported(self):
+        sources = tree()
+        sources['crates/youtfast-desktop/src/instance.rs'] = (
+            'fn a() { let _ = std::fs::File::create_new(p); }\n'
+            'fn b() { let _ = std::fs::OpenOptions::new().write(true).open(p); }\n'
+        )
+        sources['crates/youtfast-desktop/src/diagnostics.rs'] = (
+            'fn rotate() { let _ = std::fs::OpenOptions::new().write(true).open(p); }\n'
+        )
+        sources['crates/youtfast-backend/src/extra.rs'] = (
+            'fn oops(backend: &Backend) { let _ = backend.library_gate.write(true, || Ok(())); }\n'
+        )
+        diagnostics = list(persistence_check.check(Path('.'), sources))
+        self.assertReports(diagnostics,
+                           'instance.rs:1: raw file write',
+                           'instance.rs:2: raw file write',
+                           'extra.rs:1: only a *final* save may close library_gate')
+        self.assertFalse(any('diagnostics.rs' in d for d in diagnostics), diagnostics)
+
 
 if __name__ == '__main__':
     unittest.main()

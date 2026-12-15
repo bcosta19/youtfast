@@ -41,8 +41,8 @@ class I18nCheckTests(unittest.TestCase):
         return list(i18n_check.check(self.root, sources))
 
     def test_translated_messages_under_any_alias_pass(self):
-        entries = (message("Retry"), message("Loading {what}…"),
-                   plural("{count} view", "{count} views"))
+        entries = (message("Retry"), message("Loading {what}…", "Lade {what}…"),
+                   plural("{count} view", "{count} views", ("{count} Aufruf", "{count} Aufrufe")))
         self.catalogs(de=po(*entries), pt_BR=po(*entries))
         code = IMPORT + (
             'fn f(locale: Locale) {\n'
@@ -156,6 +156,46 @@ class I18nCheckTests(unittest.TestCase):
 
     def test_no_catalogs_is_reported(self):
         self.assertEqual(len(list(i18n_check.check(self.root, {}))), 1)
+
+    def test_obsolete_fuzzy_does_not_bleed_and_duplicates_plurals_and_placeholders_are_checked(self):
+        self.catalogs(
+            de=po('#, fuzzy\n#~ msgid "Gone"\n#~ msgstr "Weg"\n',
+                  message("Live", "Aktiv"),
+                  message("Loading {what}…", "Lade {quem}…"),
+                  message("Dup", "A"),
+                  message("Dup", "B"),
+                  'msgid "{count} item"\nmsgid_plural "{count} items"\nmsgstr[0] "{count} Eintrag"\n'),
+            es=po(message("Live", "Activo"),
+                  message("Loading {what}…", "Cargando {what}…"),
+                  message("Dup", "A"),
+                  plural("{count} item", "{count} items", ("{count} elemento", "{count} elementos"))),
+        )
+        errors = self.check({UI: IMPORT + 'fn f() { tr(locale, "Live"); }\n'})
+        self.assertFalse(any("'Live'" in e for e in errors), errors)
+        self.assertTrue(any("duplicate msgid 'Dup'" in e for e in errors), errors)
+        self.assertTrue(any("placeholder mismatch" in e and "'Loading {what}…'" in e for e in errors), errors)
+        self.assertTrue(any("missing plural form" in e and "'{count} item'" in e for e in errors), errors)
+
+    def test_glob_import_new_widgets_string_from_and_sentences_with_urls_are_checked(self):
+        self.catalogs(de=po(message("Known")))
+        code = (
+            'use youtfast_i18n::*;\n'
+            'fn f() {\n'
+            '    gettext(locale, "Missing");\n'
+            '    ui.link("Read docs");\n'
+            '    ui.toggle_value(&mut on, "Autoplay");\n'
+            '    egui::Hyperlink::from_label_and_url("Install guide", "https://example.org");\n'
+            '    egui::Button::image_and_text(img, String::from("Download"));\n'
+            '    ui.label("Open https://example.org in browser");\n'
+            '    ui.label("https://example.org/docs");\n'
+            '}\n'
+        )
+        errors = self.check({UI: code})
+        self.assertTrue(any("'Missing' is not translated" in e for e in errors), errors)
+        shown = [e.split(": the widget shows ")[1].split(" untranslated")[0]
+                 for e in errors if ": the widget shows " in e]
+        self.assertEqual(shown, ["'Read docs'", "'Autoplay'", "'Install guide'",
+                                 "'Download'", "'Open https://example.org in browser'"])
 
 
 if __name__ == "__main__":

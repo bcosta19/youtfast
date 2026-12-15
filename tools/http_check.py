@@ -12,7 +12,7 @@ files and the tests/, benches/ and examples/ directories are ignored.
 
 import re
 
-from rust_scan import line, production_files
+from rust_scan import item_boundary, line, matching, production_files
 
 # File -> (pattern on masked code, what it guarantees). Each file is the one
 # place a kind of reqwest client is built; dropping a guarantee is an error.
@@ -55,10 +55,11 @@ REDIRECTS_ALLOWED = {
 }
 
 CONSTRUCTION = re.compile(
-    r"\breqwest\s*::\s*(?:blocking\b|get\s*\(|Client\s*::\s*(?:new|builder)\s*\("
-    r"|ClientBuilder\s*::\s*new\s*\()"
-    r"|(?<![\w:])(?:ClientBuilder\s*::\s*new\s*\(|Client\s*::\s*builder\s*\(\s*\)|Client\s*::\s*new\s*\(\s*\))"
+    r"\breqwest\s*::\s*(?:blocking\b|get\s*\(|Client\s*::\s*(?:new|builder|default)\s*\("
+    r"|ClientBuilder\s*::\s*(?:new|default)\s*\()"
+    r"|(?<![\w:])(?:ClientBuilder\s*::\s*(?:new|default)\s*\(|Client\s*::\s*(?:builder|new|default)\s*\(\s*\))"
 )
+DEFAULT_CLIENT = re.compile(r"\bdefault_client\s*\(\s*\)")
 OTHER_CLIENT = re.compile(
     r"\b(ureq|hyper|hyper_util|isahc|attohttpc|surf|curl|minreq|awc|reqwest_middleware|http_req)\s*::"
 )
@@ -68,32 +69,26 @@ WEAK_TLS = re.compile(
     r"|https_only\s*\(\s*false)"
 )
 COOKIE_JAR = re.compile(r"\.\s*(cookie_store|cookie_provider)\s*\(")
-SESSION_HEADER_NAME = re.compile(r"\.\s*header\s*\(\s*(?:\w+\s*::\s*)*(COOKIE|AUTHORIZATION)\b")
-SESSION_HEADER_TEXT = re.compile(r'\.\s*header\s*\(\s*"(?i:cookie|authorization|x-goog-authuser)"')
+SESSION_HEADER_NAME = re.compile(
+    r"\.\s*(?:header|insert|append)\s*\(\s*(?:::\s*)?(?:\w+\s*::\s*)*(COOKIE|AUTHORIZATION)\b"
+)
+SESSION_HEADER_TEXT = re.compile(
+    r'\.\s*(?:header|insert|append)\s*\(\s*(?:r#*)?"(?i:cookie|authorization|x-goog-authuser)"'
+)
+SESSION_HEADER_MAP = re.compile(r"\.\s*(?:default_headers|headers)\s*\(\s*[^)\s]")
 SESSION_AUTH = re.compile(r"\.\s*(bearer_auth|basic_auth)\s*\(")
 FOLLOW_REDIRECTS = re.compile(r"\bPolicy\s*::\s*(limited|default)\s*\(")
 WHOLE_BODY = re.compile(
-    r"\.\s*(bytes|text|json)\s*(?:::\s*<[^()]*>)?\s*\(\s*\)\s*\.\s*await\b"
-    r"|\.\s*(bytes_stream|copy_to)\s*\("
+    r"\.\s*(bytes|text|json)\s*(?:::\s*<[^()]*>)?\s*\(\s*\)\s*(?:\.\s*await\b|\)\s*\.\s*await\b)"
+    r"|\.\s*(bytes_stream|copy_to|text_with_charset)\s*\("
 )
 CHUNK = re.compile(r"\.\s*chunk\s*\(\s*\)")
 WHILE = re.compile(r"\bwhile\b")
+LOOP = re.compile(r"\bloop\s*\{")
 CONSUME = re.compile(r"\byoutfast_http\s*::\s*consume\s*\(")
 LIMIT_CHECK = re.compile(r"(?i)[<>]=?\s*\(?\s*[\w.:]*(?:limit|max)|(?:limit|max)\w*\s*\)?\s*[<>]")
 PLAIN_HTTP = re.compile(r'"http://(\[[^\]"]*\]|[^/"{:\s\[]+)')
 LOCAL_HOSTS = re.compile(r"(?i)^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|www\.w3\.org)$")
-
-
-def _paren_end(code, opening):
-    depth = 0
-    for index in range(opening, len(code)):
-        if code[index] in "([{":
-            depth += 1
-        elif code[index] in ")]}":
-            depth -= 1
-            if not depth:
-                return index + 1
-    return len(code)
 
 
 def _loop_body(code, start):
@@ -106,7 +101,7 @@ def _loop_body(code, start):
         elif char in ")]":
             depth -= 1
         elif char == "{" and not depth:
-            return index, _paren_end(code, index)
+            return index, matching(code, index)
     return len(code), len(code)
 
 
@@ -122,11 +117,21 @@ def check(root, sources):
 
 
 def _construction(path, text, code):
-    for match in CONSTRUCTION.finditer(code):
-        if path not in ESTABLISHED:
+    constructions = list(CONSTRUCTION.finditer(code))
+    if path not in ESTABLISHED:
+        for match in constructions:
             yield (f"{path}:{line(text, match.start())}: reqwest client built outside the "
                    "established transports; use youtfast_http::client/metadata for public "
                    "downloads or youtfast_youtube::innertube::http() for YouTube")
+    elif len(constructions) > 1:
+        for match in constructions[1:]:
+            yield (f"{path}:{line(text, match.start())}: extra reqwest client built inside "
+                   "established transport file; reuse the established builder instead")
+    if path != SESSION_CLIENT:
+        for match in DEFAULT_CLIENT.finditer(code):
+            yield (f"{path}:{line(text, match.start())}: `default_client()` creates an independent "
+                   "YouTube client without the shared RequestGate; use rp.public_client() or "
+                   "rp.fresh_session()")
     for match in OTHER_CLIENT.finditer(code):
         yield (f"{path}:{line(text, match.start())}: HTTP client crate `{match[1]}` bypasses "
                "the workspace's reqwest transports; go through youtfast-http or innertube::http()")
@@ -146,7 +151,7 @@ def _transport(path, text, clean, code):
                "jar; the session lives only in the InnerTube client's memory")
     if path != SESSION_CLIENT:
         for match in (*SESSION_HEADER_NAME.finditer(code), *SESSION_HEADER_TEXT.finditer(clean),
-                      *SESSION_AUTH.finditer(code)):
+                      *SESSION_HEADER_MAP.finditer(code), *SESSION_AUTH.finditer(code)):
             yield (f"{path}:{line(text, match.start())}: session credentials attached outside "
                    f"{SESSION_CLIENT}; public and LAN requests carry no cookies or authorization")
     if path not in REDIRECTS_ALLOWED:
@@ -157,6 +162,17 @@ def _transport(path, text, clean, code):
         if not LOCAL_HOSTS.match(match[1]):
             yield (f"{path}:{line(text, match.start())}: plaintext http:// URL to a remote host; "
                    "use https:// (plain HTTP is for loopback or validated LAN endpoints only)")
+
+
+def _consume_span(path, code):
+    """The body span of `youtfast_http::consume`, whose callers enforce the size check."""
+    if path != "crates/youtfast-http/src/lib.rs":
+        return None
+    fn = re.search(r"\bfn\s+consume\b", code)
+    if not fn:
+        return None
+    opening = item_boundary(code, fn.end())
+    return (opening, matching(code, opening)) if opening >= 0 and code[opening] == "{" else None
 
 
 def _bounds(path, text, code):
@@ -170,8 +186,17 @@ def _bounds(path, text, code):
         if CHUNK.search(code, match.end(), opening) and not LIMIT_CHECK.search(code, opening, end):
             yield (f"{path}:{line(text, match.start())}: response chunk loop without a size "
                    "check; compare the running length against a LIMIT/MAX constant before copying")
+    consume_span = _consume_span(path, code)
+    for match in LOOP.finditer(code):
+        if consume_span and consume_span[0] <= match.start() < consume_span[1]:
+            continue
+        opening = match.end() - 1
+        end = matching(code, opening)
+        if CHUNK.search(code, opening, end) and not LIMIT_CHECK.search(code, opening, end):
+            yield (f"{path}:{line(text, match.start())}: response chunk loop without a size "
+                   "check; compare the running length against a LIMIT/MAX constant before copying")
     for match in CONSUME.finditer(code):
-        end = _paren_end(code, match.end() - 1)
+        end = matching(code, match.end() - 1)
         if not LIMIT_CHECK.search(code, match.end(), end):
             yield (f"{path}:{line(text, match.start())}: youtfast_http::consume without a size "
                    "check in its consumer; reject bytes beyond a LIMIT/MAX before writing them")
