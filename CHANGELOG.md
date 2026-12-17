@@ -8,6 +8,8 @@ are the distribution record.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-17
+
 ### Added
 
 - Press F1 for shortcuts covering search, grid navigation, video tabs and playback.
@@ -640,7 +642,8 @@ macOS Apple Silicon. Interactive Windows/macOS qualification is still pending.
 These exclusions are scope decisions, not completed features promised for a
 specific next version. See [ROADMAP.md](ROADMAP.md) for follow-up gates.
 
-[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.13.1...HEAD
+[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/bcosta19/youtfast/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/bcosta19/youtfast/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/bcosta19/youtfast/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/bcosta19/youtfast/compare/v0.11.0...v0.12.0

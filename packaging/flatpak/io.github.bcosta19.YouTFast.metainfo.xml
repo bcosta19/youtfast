@@ -15,6 +15,9 @@
   <url type="bugtracker">https://github.com/bcosta19/youtfast/issues</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.14.0" date="2026-12-17">
+      <description><p>Keyboard shortcuts help, a richer command palette, video tab and playback controls, lower memory use, and Back to the previous video from the watch page.</p></description>
+    </release>
     <release version="0.13.1" date="2026-12-09">
       <description><p>Lower playback memory use and keep downloads and accounts visible when deletion fails.</p></description>
     </release>
