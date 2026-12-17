@@ -53,7 +53,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | /; ? | Suche fokussieren; Hilfe zu Tastaturkürzeln öffnen |
 | Alt+← / →; Maustaste zurück / vor | Zurück / vor navigieren (Alt-Tasten unter Linux/Windows) |
 | Strg/Cmd+R | Aktuelle Seite neu laden |
-| Esc | Menü/Hilfe/Countdown schließen, Vollbild verlassen oder zurückgehen |
+| Esc | Menü/Hilfe/Countdown schließen, Vollbild verlassen, die Videoseite verlassen oder zurückgehen |
 | Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Suchtext auswählen, sichtbaren Filter fokussieren, markierten Vorschlag übernehmen, Tastenkürzel anzeigen |
 | Cmd+[ / Cmd+] | Zurück / vor unter macOS |
 | PageUp / PageDown, Home / End | Seitenweise blättern, ohne Liste oder Player zum Anfang oder Ende springen |
@@ -88,7 +88,11 @@ Zeitstempel und das Öffnen des Videos im Browser.
 Die Suche nutzt direkt die InnerTube-Schnittstelle von YouTube, mit getrennten
 Ergebnissen für Videos, Kanäle und Playlists. Videofilter umfassen Datum, Dauer,
 Live-Status und Sortierung. Zurück/Vor stellt Seite, Suchbegriff, Filter,
-Auswahl und Scrollposition wieder her. Karten haben Kanallinks, ein Menü und
+Auswahl und Scrollposition wieder her. Jedes von der Videoseite aus geöffnete Video
+(ein ähnliches Video, das nächste oder vorherige oder die automatische Wiedergabe)
+ist eine eigene Seite: Zurück kehrt im selben Tab zum vorherigen Video zurück. Esc
+und der Miniplayer verlassen die Videoseite zu der Seite, von der aus sie geöffnet
+wurde. Karten haben Kanallinks, ein Menü und
 Schnellaktionen für „Später ansehen“ und die Warteschlange. Die Warteschlange
 lässt sich umsortieren oder kürzen; der Miniplayer ist ein kompaktes, rahmenloses
 16:9-Videofeld in der unteren rechten Ecke (klicken, um zur Wiedergabeseite

@@ -75,6 +75,7 @@ impl App {
             Action::SetPlaybackBuffer(buffer) => self.set_playback_buffer(buffer),
             Action::Back => self.travel(ctx, false),
             Action::Forward => self.travel(ctx, true),
+            Action::LeaveWatch => self.leave_watch(ctx),
             Action::Navigate(view) => self.navigate(ctx, view),
             Action::OpenChannel(channel) => {
                 self.open_page(ctx, View::Channel, Page::Channel(channel))

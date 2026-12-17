@@ -38,6 +38,10 @@ are the distribution record.
 - History sync options, history search and video tab shortcuts no longer fall
   back to English in German, Spanish, French and Italian.
 - Long comment threads now keep a bounded number of row measurements in memory.
+- Back (Alt+←, Cmd+[ on macOS, the mouse's back button) from a video opened on
+  the watch page (a related video, the next or previous one, or autoplay) returns
+  to the previous video in the same tab instead of the page underneath. Esc and
+  the mini player still leave the watch page for the page it was opened from.
 
 ## [0.13.1] - 2026-12-09
 

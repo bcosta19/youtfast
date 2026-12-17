@@ -277,6 +277,11 @@ fn paging_and_browsing_leave_playback_alone() {
     };
     assert!(press(&mut state, Key::PageDown, egui::Modifiers::NONE).is_empty());
     assert!(state.page_scroll < 0.);
+    // Esc leaves the watch page; Back would replay the video opened before.
+    assert_eq!(
+        press(&mut state, Key::Escape, egui::Modifiers::NONE),
+        vec![Action::LeaveWatch]
+    );
     state.view = View::Settings;
     assert_eq!(
         press(&mut state, Key::Escape, egui::Modifiers::NONE),

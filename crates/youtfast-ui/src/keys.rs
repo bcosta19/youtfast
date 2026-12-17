@@ -518,7 +518,7 @@ pub(super) fn handle(
             } else if state.fullscreen {
                 Action::ExitFullscreen
             } else {
-                Action::Back
+                Action::LeaveWatch
             });
         }
     });

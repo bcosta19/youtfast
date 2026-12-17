@@ -64,6 +64,9 @@ pub enum Action {
     /// Goes back to where the current page was opened from.
     Back,
     Forward,
+    /// Leaves the watch page for the page it was opened from, even after
+    /// videos opened over one another there (Esc).
+    LeaveWatch,
     Navigate(View),
     OpenChannel(Channel),
     OpenPlaylist {

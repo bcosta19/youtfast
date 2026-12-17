@@ -1,6 +1,7 @@
 //! Bounded in-memory browser navigation. Never restores a library snapshot or
 //! account state, and pending requests are invalidated when a location returns.
 use super::*;
+use crate::watch::OpenOrigin;
 
 #[derive(Clone)]
 pub(super) struct Location {
@@ -31,6 +32,9 @@ pub(super) struct Location {
     up_next: Vec<Video>,
     playing_playlist: Option<String>,
     playing_more: Option<innertube::More>,
+    /// The video that took this watch page's place in its tab: going back
+    /// to it from that video's watch page plays it in the same tab.
+    replaced_by: Option<String>,
 }
 
 impl Location {
@@ -63,11 +67,38 @@ impl Location {
             up_next: s.up_next.clone(),
             playing_playlist: s.playing_playlist.clone(),
             playing_more: s.playing_more.clone(),
+            replaced_by: None,
         }
     }
     /// Whether going back here would play `id` on the watch page.
     fn plays(&self, id: &str) -> bool {
-        self.view == View::Watch && self.watching.as_ref().is_some_and(|v| v.id == id)
+        self.video() == Some(id)
+    }
+
+    /// The video going back here would play on the watch page.
+    fn video(&self) -> Option<&str> {
+        watch_video(self.view, self.watching.as_ref())
+    }
+
+    /// The watch page as it is before `next` opens over it, a page of its
+    /// own to go back to; `None` away from the watch page. Unless `next`
+    /// keeps its tab apart, it takes this one's place.
+    pub(super) fn step(s: &State, next: &str, keeps_tab: bool) -> Option<Self> {
+        watch_video(s.view, s.watching.as_ref()).filter(|id| *id != next)?;
+        Some(Self {
+            replaced_by: (!keeps_tab).then(|| next.to_owned()),
+            ..Self::capture(s)
+        })
+    }
+
+    /// Whether going here from the watch page `s` plays this video in
+    /// the tab of the video that replaced it, as Back does in a browser
+    /// tab, rather than in a tab of its own.
+    fn returns_in_tab_of(&self, s: &State) -> bool {
+        self.video()
+            .is_some_and(|id| s.video_tabs.video(id).is_none())
+            && self.replaced_by.is_some()
+            && self.replaced_by.as_deref() == watch_video(s.view, s.watching.as_ref())
     }
 
     pub(super) fn restore(self, s: &mut State) -> Option<Video> {
@@ -119,6 +150,28 @@ impl Location {
         }
         watching
     }
+}
+
+/// The video the watch page plays, when `view` is the watch page.
+fn watch_video(view: View, watching: Option<&Video>) -> Option<&str> {
+    watching
+        .filter(|_| view == View::Watch)
+        .map(|v| v.id.as_str())
+}
+
+/// The page the watch pages on top of `back` were opened from.
+fn page_under_watch(back: &[Location]) -> Option<usize> {
+    back.iter().rposition(|l| l.view != View::Watch)
+}
+
+/// Back and Forward each keep this many locations, dropping the oldest.
+const HISTORY_LIMIT: usize = 30;
+
+fn push_bounded(stack: &mut Vec<Location>, location: Location) {
+    if stack.len() >= HISTORY_LIMIT {
+        stack.remove(0);
+    }
+    stack.push(location);
 }
 
 impl State {
@@ -203,11 +256,22 @@ impl State {
 
 impl App {
     pub(super) fn push_location(&mut self) {
-        if self.back.len() >= 30 {
-            self.back.remove(0);
-        }
-        self.back.push(Location::capture(&self.state));
+        self.push(Location::capture(&self.state));
+    }
+    pub(super) fn push(&mut self, location: Location) {
+        push_bounded(&mut self.back, location);
         self.forward.clear();
+    }
+    /// Leaves the watch page for the page it was opened from, past the
+    /// videos opened over one another there, which Back would replay.
+    pub(super) fn leave_watch(&mut self, ctx: &egui::Context) {
+        match page_under_watch(&self.back) {
+            Some(page) => {
+                self.back.truncate(page + 1);
+                self.travel(ctx, false);
+            }
+            None => self.apply(ctx, Action::Navigate(View::Home)),
+        }
     }
     /// A closed tab's video does not come back through Back or Forward.
     pub(super) fn forget_locations_of(&mut self, id: &str) {
@@ -225,16 +289,19 @@ impl App {
             return;
         };
         self.leave_video(ctx);
-        let current = Location::capture(&self.state);
+        // From the watch page of the video that replaced it in its tab, a
+        // video comes back in that tab, as in a browser tab's history.
+        let same_tab = target.returns_in_tab_of(&self.state);
+        let current = Location {
+            replaced_by: target.video().filter(|_| same_tab).map(str::to_owned),
+            ..Location::capture(&self.state)
+        };
         let stack = if forward {
             &mut self.back
         } else {
             &mut self.forward
         };
-        if stack.len() >= 30 {
-            stack.remove(0);
-        }
-        stack.push(current);
+        push_bounded(stack, current);
         let video = target.restore(&mut self.state);
         self.generation += 1;
         self.generations.insert(Slot::Search, self.generation);
@@ -253,10 +320,10 @@ impl App {
             {
                 // History is shared by the tabs: a video whose tab is gone
                 // comes back in a tab of its own, never over another one.
-                if self.state.video_tabs.video(&video.id).is_none() {
+                if !same_tab && self.state.video_tabs.video(&video.id).is_none() {
                     self.state.video_tabs.request_new_tab();
                 }
-                self.open(video);
+                self.open_video(video, true, OpenOrigin::Restore);
             } else {
                 self.return_to_watch();
             }
@@ -272,7 +339,13 @@ impl App {
             && (!self.state.mini_closed || self.state.pip_open))
             .then_some(self.state.view);
         self.state.view = View::Watch;
-        self.open_with_intent(video, allow_probe);
+        // The page browsed under the mini player is no step to go back to.
+        let origin = if browsing.is_some() {
+            OpenOrigin::Restore
+        } else {
+            OpenOrigin::List
+        };
+        self.open_video(video, allow_probe, origin);
         if let Some(view) = browsing {
             self.state.view = view;
         }
@@ -440,6 +513,77 @@ mod tests {
         s.playing_more = None;
         assert!(!s.needs_playlist_page());
     }
+    #[test]
+    fn a_video_opened_over_the_watch_page_is_a_step_back_in_its_tab() {
+        let a = Video::from_id("aaaaaaaaaaa".into());
+        let mut s = State {
+            view: View::Watch,
+            watching: Some(a.clone()),
+            ..State::default()
+        };
+        s.video_tabs.open(a);
+        let step = Location::step(&s, "bbbbbbbbbbb", false).expect("a page to go back to");
+        assert_eq!(step.video(), Some("aaaaaaaaaaa"));
+        assert_eq!(step.replaced_by.as_deref(), Some("bbbbbbbbbbb"));
+        // Reopening the same video, or opening from a list, is no step here.
+        assert!(Location::step(&s, "aaaaaaaaaaa", false).is_none());
+        s.view = View::Home;
+        assert!(Location::step(&s, "bbbbbbbbbbb", false).is_none());
+        s.view = View::Watch;
+        // A video that keeps a tab of its own leaves this one in place.
+        let step = Location::step(&s, "ccccccccccc", true).expect("a page to go back to");
+        assert_eq!(step.replaced_by, None);
+    }
+
+    #[test]
+    fn going_back_from_the_replacing_video_reuses_its_tab_and_never_another() {
+        let a = Video::from_id("aaaaaaaaaaa".into());
+        let b = Video::from_id("bbbbbbbbbbb".into());
+        let mut s = State {
+            view: View::Watch,
+            watching: Some(a.clone()),
+            ..State::default()
+        };
+        s.video_tabs.open(a.clone());
+        let back = Location::step(&s, &b.id, false).unwrap();
+        s.video_tabs.open(b.clone());
+        s.watching = Some(b.clone());
+        assert_eq!(s.video_tabs.videos().count(), 1, "B took A's tab");
+        assert!(back.returns_in_tab_of(&s));
+        // Browsing under the mini player, A comes back in a tab of its own.
+        s.view = View::Home;
+        assert!(!back.returns_in_tab_of(&s));
+        s.view = View::Watch;
+        // So it does from another tab's watch page, which it never replaced.
+        let c = Video::from_id("ccccccccccc".into());
+        s.video_tabs.request_new_tab();
+        s.video_tabs.open(c.clone());
+        s.watching = Some(c);
+        assert!(!back.returns_in_tab_of(&s));
+        // A video with a tab of its own is selected there instead.
+        s.watching = Some(b);
+        s.video_tabs.add(a);
+        assert!(!back.returns_in_tab_of(&s));
+    }
+
+    #[test]
+    fn leaving_the_watch_page_skips_the_videos_opened_over_one_another() {
+        let mut s = State {
+            view: View::Home,
+            ..State::default()
+        };
+        let home = Location::capture(&s);
+        s.view = View::Watch;
+        s.watching = Some(Video::from_id("aaaaaaaaaaa".into()));
+        let watch = Location::capture(&s);
+        let stack = [home.clone(), watch.clone(), watch.clone()];
+        assert_eq!(page_under_watch(&stack), Some(0));
+        let stack = [watch.clone(), home, watch.clone()];
+        assert_eq!(page_under_watch(&stack), Some(1));
+        assert_eq!(page_under_watch(&[watch]), None);
+        assert_eq!(page_under_watch(&[]), None);
+    }
+
     #[test]
     fn only_watch_locations_of_a_video_play_it_again() {
         let a = Video::from_id("aaaaaaaaaaa".into());

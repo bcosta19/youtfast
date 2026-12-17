@@ -54,7 +54,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | /; ? | Enfocar la búsqueda; abrir la ayuda de atajos |
 | Alt+← / →; botones atrás / adelante del ratón | Navegar atrás / adelante (teclas Alt en Linux/Windows) |
 | Ctrl/Cmd+R | Actualizar la página actual |
-| Esc | Cerrar un menú/la ayuda/una cuenta atrás, salir de pantalla completa o volver atrás |
+| Esc | Cerrar un menú/la ayuda/una cuenta atrás, salir de pantalla completa, salir de la página del vídeo o volver atrás |
 | Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Seleccionar la búsqueda, enfocar un filtro visible, completar la sugerencia resaltada, mostrar atajos |
 | Cmd+[ / Cmd+] | Atrás / adelante en macOS |
 | PageUp / PageDown, Home / End | Desplazarse por página, ir a los extremos en páginas sin lista ni reproductor |
@@ -89,7 +89,11 @@ La búsqueda usa directamente la interfaz InnerTube de YouTube, con resultados
 separados de vídeos, canales y listas de reproducción. Los filtros de vídeo incluyen
 fecha, duración, estado en directo y orden.
 Atrás/adelante restaura la página, la consulta, los filtros, la selección y la
-posición de desplazamiento. Las tarjetas tienen enlaces al canal, un menú y acciones
+posición de desplazamiento. Cada vídeo abierto desde la página del vídeo (un vídeo
+relacionado, el siguiente o el anterior, o la reproducción automática) es una
+página propia: Atrás vuelve al vídeo anterior, en la misma pestaña. Esc y el
+minirreproductor salen de la página del vídeo a la página desde la que se abrió.
+Las tarjetas tienen enlaces al canal, un menú y acciones
 rápidas de Ver más tarde/cola. La cola se puede reordenar o recortar; el
 minirreproductor es un recuadro de vídeo 16:9 compacto y sin marco en la esquina
 inferior derecha (haz clic para volver a la página del vídeo, o pasa el ratón por

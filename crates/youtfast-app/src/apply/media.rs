@@ -32,10 +32,8 @@ impl App {
         if self.state.pip_open {
             self.close_pip(ctx, false);
         }
-        if self.state.view == View::Watch && self.back.is_empty() {
-            self.apply(ctx, Action::Navigate(View::Home));
-        } else if self.state.view == View::Watch {
-            self.apply(ctx, Action::Back);
+        if self.state.view == View::Watch {
+            self.leave_watch(ctx);
         } else {
             self.return_to_watch();
         }

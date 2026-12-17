@@ -54,7 +54,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | / ; ? | Activer la recherche ; ouvrir l'aide des raccourcis |
 | Alt+← / → ; boutons précédent / suivant de la souris | Naviguer en arrière / en avant (touches Alt sous Linux/Windows) |
 | Ctrl/Cmd+R | Actualiser la page actuelle |
-| Échap | Fermer un menu, l'aide ou un compte à rebours, quitter le plein écran ou revenir en arrière |
+| Échap | Fermer un menu, l'aide ou un compte à rebours, quitter le plein écran, quitter la page de la vidéo ou revenir en arrière |
 | Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Sélectionner la recherche, activer un filtre visible, compléter la suggestion en surbrillance, afficher les raccourcis |
 | Cmd+[ / Cmd+] | Retour / suivant sur macOS |
 | PageUp / PageDown, Home / End | Défiler par page, atteindre les extrémités sans liste ni lecteur |
@@ -89,7 +89,11 @@ La recherche utilise directement l'interface InnerTube de YouTube, avec des
 résultats séparés pour les vidéos, les chaînes et les playlists. Les filtres
 vidéo portent sur la date, la durée, le direct et le tri.
 Précédent/suivant restaure la page, la requête, les filtres, la sélection et la
-position de défilement. Les vignettes comportent des liens vers la chaîne, un
+position de défilement. Chaque vidéo ouverte depuis la page de la vidéo (une vidéo
+similaire, la suivante ou la précédente, ou la lecture automatique) est une page à
+part entière : Précédent revient à la vidéo précédente, dans le même onglet. Échap
+et le mini-lecteur quittent la page de la vidéo pour la page d'où elle a été
+ouverte. Les vignettes comportent des liens vers la chaîne, un
 menu et des actions rapides À regarder plus tard/file d'attente. La file
 d'attente peut être réordonnée ou réduite ; le mini-lecteur est une petite
 fenêtre vidéo 16:9 sans bordure dans le coin inférieur droit (cliquez pour

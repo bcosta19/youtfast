@@ -52,7 +52,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | /; ? | Attiva la ricerca; apri l'aiuto delle scorciatoie |
 | Alt+← / →; pulsanti indietro / avanti del mouse | Naviga indietro / avanti (tasti Alt su Linux/Windows) |
 | Ctrl/Cmd+R | Aggiorna la pagina corrente |
-| Esc | Chiudi un menu/l'aiuto/un conto alla rovescia, esci dallo schermo intero o torna indietro |
+| Esc | Chiudi un menu/l'aiuto/un conto alla rovescia, esci dallo schermo intero, esci dalla pagina del video o torna indietro |
 | Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Seleziona la ricerca, attiva un filtro visibile, completa il suggerimento evidenziato, mostra le scorciatoie |
 | Cmd+[ / Cmd+] | Indietro / avanti su macOS |
 | PageUp / PageDown, Home / End | Scorri per pagina, vai agli estremi senza elenco o lettore |
@@ -87,6 +87,10 @@ La ricerca usa direttamente l'interfaccia InnerTube di YouTube, con risultati
 separati per video, canali e playlist. I filtri dei video includono data, durata,
 stato della diretta e ordinamento.
 Indietro/avanti ripristina pagina, query, filtri, selezione e posizione di scorrimento.
+Ogni video aperto dalla pagina del video (un video correlato, il successivo o il
+precedente, o la riproduzione automatica) è una pagina a sé: Indietro torna al
+video precedente, nella stessa scheda. Esc e il miniplayer escono dalla pagina del
+video verso la pagina da cui è stata aperta.
 Le schede hanno link al canale, un menu e azioni rapide per Guarda più tardi e per
 la coda. La coda si può riordinare o accorciare; il miniplayer è un riquadro video
 compatto 16:9 senza bordi nell'angolo in basso a destra (fai clic per tornare alla

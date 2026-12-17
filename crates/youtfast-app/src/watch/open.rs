@@ -7,13 +7,20 @@ use super::{
     Page, PlaybackRequest, State, Video, View, WarmSlot, apply_playback_buffer, history_sync, mpv,
     player, take_bot_check_retry, util,
 };
+use crate::navigation::Location;
 use youtfast_logic::warm_pool::AcquireResult;
 
-/// How a video open was triggered: from a listing/link or by selecting a tab.
+/// How a video open was triggered, which decides what Back returns to.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum OpenOrigin {
+pub(crate) enum OpenOrigin {
+    /// A listing, link, Next/Previous or autoplay: the page left, the watch
+    /// page included, is a place to go back to.
     List,
+    /// Selecting a tab.
     Tab,
+    /// Back or Forward, or the mini player advancing under the page
+    /// browsed: records nothing.
+    Restore,
 }
 
 impl State {
@@ -58,7 +65,7 @@ impl App {
         self.open_video(video, allow_probe, OpenOrigin::List);
     }
 
-    pub(super) fn open_video(&mut self, mut video: Video, allow_probe: bool, origin: OpenOrigin) {
+    pub(crate) fn open_video(&mut self, mut video: Video, allow_probe: bool, origin: OpenOrigin) {
         let local_file = (!video.live)
             .then(|| self.state.local_download_file(&video.id))
             .flatten();
@@ -92,6 +99,11 @@ impl App {
             && self.state.player_error.is_none();
         let keep_outgoing = matches!(origin, OpenOrigin::Tab)
             || self.state.video_tabs.will_keep_active_on_open(&video.id);
+        // A video opened over the watch page makes the page left a place to
+        // go back to; captured before the outgoing tab stashes its list.
+        let step = (origin == OpenOrigin::List)
+            .then(|| Location::step(&self.state, &video.id, keep_outgoing))
+            .flatten();
         let outgoing_id = if keep_outgoing
             && let Some(playing) = self.state.watching.as_ref().map(|v| v.id.clone())
             && playing != video.id
@@ -213,11 +225,13 @@ impl App {
                 self.state
                     .give_playing_context(playing_context.unwrap_or_default());
             }
-            OpenOrigin::List => {
-                if self.state.view != View::Watch {
+            OpenOrigin::List | OpenOrigin::Restore => {
+                if origin == OpenOrigin::List && self.state.view != View::Watch {
                     self.playing_generation += 1;
                     self.state.play_from_list(&video);
                     self.push_location();
+                } else if let Some(step) = step {
+                    self.push(step);
                 }
                 self.state.playing_waiting = None;
             }

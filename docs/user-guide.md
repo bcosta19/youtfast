@@ -49,7 +49,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | /; ? | Focus search; open shortcut help |
 | Alt+← / →; mouse back / forward | Browse back / forward (Alt keys on Linux/Windows) |
 | Ctrl/Cmd+R | Refresh the current page |
-| Esc | Dismiss a menu/help/countdown, leave full screen, or go back |
+| Esc | Dismiss a menu/help/countdown, leave full screen, leave the watch page, or go back |
 | Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Select search text, focus a visible filter, fill the highlighted suggestion, show shortcuts |
 | Cmd+[ / Cmd+] | Back / forward on macOS |
 | PageUp / PageDown, Home / End | Scroll by page, jump to the edges on pages without a list or player |
@@ -80,6 +80,10 @@ size/background, copying a timestamped link, and opening the video in a browser.
 Search uses YouTube's InnerTube interface directly, with separate video,
 channel and playlist results. Video filters include date, duration, live status and ordering.
 Back/forward restores the page, query, filters, selection and scroll position.
+Each video opened from the watch page (a related video, the next or previous
+one, or autoplay) is a page of its own: Back returns to the previous video, in
+the same tab. Esc and the mini player leave the watch page for the page it was
+opened from.
 Cards have channel links, a menu and quick Watch later/queue actions. The queue
 can be reordered or trimmed; the mini player is a compact frameless 16:9 video
 box in the bottom-right corner (click to return to the watch page, or hover for

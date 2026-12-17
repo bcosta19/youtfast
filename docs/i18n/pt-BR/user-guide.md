@@ -52,7 +52,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | /; ? | Focar a pesquisa; abrir a ajuda dos atalhos |
 | Alt+← / →; botões voltar / avançar do mouse | Navegar para trás / para frente (teclas Alt no Linux/Windows) |
 | Ctrl/Cmd+R | Atualizar a página atual |
-| Esc | Fechar um menu/ajuda/contagem regressiva, sair da tela cheia ou voltar |
+| Esc | Fechar um menu/ajuda/contagem regressiva, sair da tela cheia, sair da página do vídeo ou voltar |
 | Ctrl/Cmd+L, Ctrl/Cmd+F, Tab, F1 | Selecionar a pesquisa, focar um filtro visível, preencher a sugestão destacada, mostrar atalhos |
 | Cmd+[ / Cmd+] | Voltar / avançar no macOS |
 | PageUp / PageDown, Home / End | Rolar por página, ir aos extremos em páginas sem lista nem player |
@@ -86,7 +86,10 @@ A pesquisa usa diretamente a interface InnerTube do YouTube, com resultados
 separados de vídeos, canais e playlists. Os filtros de vídeo incluem data,
 duração, transmissão ao vivo e ordenação.
 Voltar/avançar restaura a página, a consulta, os filtros, a seleção e a posição
-de rolagem. Os cards têm links para o canal, um menu e ações rápidas de Assistir
+de rolagem. Cada vídeo aberto a partir da página do vídeo (um vídeo relacionado,
+o próximo ou o anterior, ou a reprodução automática) é uma página própria: Voltar
+retorna ao vídeo anterior, na mesma aba. Esc e o miniplayer saem da página do
+vídeo para a página de onde ele foi aberto. Os cards têm links para o canal, um menu e ações rápidas de Assistir
 mais tarde/fila. A fila pode ser reordenada ou enxugada; o miniplayer é uma caixa
 de vídeo compacta 16:9, sem moldura, no canto inferior direito (clique para voltar
 à página do vídeo, ou passe o mouse para ver os controles de reproduzir/pausar e
