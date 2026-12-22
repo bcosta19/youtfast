@@ -48,15 +48,15 @@ impl ImageLoader for Masks {
         )
         .expect("fixed-size mask");
         let pixels = image::imageops::thumbnail(&mask, size, size);
-        let mut icon = ColorImage::new(
+        let icon = ColorImage::new(
             [size as usize; 2],
             pixels
                 .as_raw()
                 .iter()
                 .map(|&a| egui::Color32::from_white_alpha(a))
                 .collect(),
-        );
-        icon.source_size = egui::Vec2::splat(24.);
+        )
+        .with_source_size(egui::Vec2::splat(24.));
         Ok(ImagePoll::Ready {
             image: Arc::new(icon),
         })
@@ -81,8 +81,8 @@ mod tests {
                 else {
                     panic!("missing icon")
                 };
-                assert_eq!(image.size, [size as usize; 2]);
-                assert!(image.pixels.iter().any(|p| p.a() > 0));
+                assert_eq!(image.resolution(), [size as usize; 2]);
+                assert!(image.pixels().iter().any(|p| p.a() > 0));
             }
         }
     }

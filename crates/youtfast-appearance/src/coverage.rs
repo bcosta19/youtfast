@@ -158,7 +158,7 @@ mod tests {
     ) -> Option<String> {
         fonts.families[family].iter().find_map(|name| {
             let data = &fonts.font_data[name];
-            let font = skrifa::FontRef::from_index(&data.font, data.index).ok()?;
+            let font = skrifa::FontRef::from_index(data.font.as_ref().as_ref(), data.index).ok()?;
             font.charmap()
                 .map(c)
                 .is_some_and(|glyph| glyph.to_u32() != 0)
@@ -169,8 +169,12 @@ mod tests {
     /// The fonts with nothing borrowed from the machine: what every
     /// platform is sure to have.
     fn bundled_only() -> egui::FontDefinitions {
-        let mut fonts =
-            register(fastframe_fonts::FontSetup::default().system_fallbacks(false)).definitions();
+        let mut fonts = register(
+            fastframe_fonts::FontSetup::default()
+                .primary(fastframe_fonts::Primary::Inter)
+                .system_fallbacks(false),
+        )
+        .definitions();
         append_fallback(&mut fonts);
         fonts
     }
@@ -236,6 +240,7 @@ mod tests {
     #[test]
     fn the_emoji_face_follows_the_interface_face_and_the_fallback_comes_last() {
         let mut fonts = register(fastframe_fonts::FontSetup::default())
+            .primary(fastframe_fonts::Primary::Inter)
             .system_fallbacks(false)
             .definitions();
         append_fallback(&mut fonts);
@@ -295,7 +300,7 @@ mod tests {
         let defaults = egui::FontDefinitions::default();
         if let Some(builtin) = defaults.font_data.get("NotoEmoji-Regular") {
             assert!(
-                (advance(&builtin.font, '😀') * builtin.tweak.scale
+                (advance(builtin.font.as_ref().as_ref(), '😀') * builtin.tweak.scale
                     - advance(NOTO_EMOJI, '😀') * EMOJI_SCALE)
                     .abs()
                     < 1e-3

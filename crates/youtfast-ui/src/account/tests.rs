@@ -112,7 +112,7 @@ fn rename_keeps_a_draft_until_enter_and_escape_cancels() {
         renaming: Some((1, account.name.clone())),
         ..State::default()
     };
-    ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("rename account")));
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("rename account")));
     let frame = |state: &mut State, events| {
         let mut actions = Vec::new();
         let mut output = ctx.run_ui(
@@ -149,7 +149,7 @@ fn rename_keeps_a_draft_until_enter_and_escape_cancels() {
     );
 
     state.renaming = Some((1, "discard me".into()));
-    ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("rename account")));
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("rename account")));
     frame(&mut state, vec![]);
     assert_eq!(
         frame(&mut state, vec![key(egui::Key::Escape)]),

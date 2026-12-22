@@ -50,7 +50,7 @@ impl Heights {
     pub(super) fn for_pass(ctx: &Context) -> Self {
         let pass = ctx.cumulative_pass_nr();
         let cache = ctx.data_mut(|data| {
-            let id = Id::new("comment-heights");
+            let id = Id::unique("comment-heights");
             Arc::clone(data.get_temp_mut_or_default::<Arc<Mutex<CommentHeightsCache>>>(id))
         });
         Self { cache, pass }
@@ -87,10 +87,10 @@ mod tests {
     fn a_long_pass_keeps_measured_rows_and_a_new_page_reclaims_old_slots() {
         let mut heights = Heights::for_pass(&Context::default());
         for index in 0..=COMMENT_HEIGHT_LIMIT {
-            heights.record(Id::new(index), 500.0, 1, 40.0);
+            heights.record(Id::unique(index), 500.0, 1, 40.0);
         }
-        let first = Id::new(0_usize);
-        let extra = Id::new(COMMENT_HEIGHT_LIMIT);
+        let first = Id::unique(0_usize);
+        let extra = Id::unique(COMMENT_HEIGHT_LIMIT);
         assert_eq!(heights.get(extra, 500.0, 1), None);
         heights.pass += 1;
         assert_eq!(heights.get(first, 500.0, 1), Some(40.0));
@@ -110,7 +110,7 @@ mod tests {
     fn remeasuring_replaces_one_slot_and_invalidates_old_layouts() {
         let ctx = Context::default();
         let heights = Heights::for_pass(&ctx);
-        let key = Id::new("comment");
+        let key = Id::unique("comment");
         heights.record(key, 400.0, 1, 80.0);
         let replies = Heights::for_pass(&ctx);
         assert_eq!(replies.get(key, 400.0, 1), Some(80.0));

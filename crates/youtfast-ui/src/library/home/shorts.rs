@@ -37,7 +37,7 @@ pub(super) fn shorts_shelf(ui: &mut Ui, state: &State, actions: &mut Vec<Action>
         return;
     }
 
-    let shelf_id = egui::Id::new("shorts-shelf-state");
+    let shelf_id = egui::Id::unique("shorts-shelf-state");
     let mut shelf = ui
         .ctx()
         .data(|d| d.get_temp::<ShortsShelfState>(shelf_id))
@@ -132,7 +132,7 @@ pub(super) fn shorts_shelf(ui: &mut Ui, state: &State, actions: &mut Vec<Action>
                         }
                     });
                 });
-                shelf.offset = output.state.offset.x.clamp(0.0, max_offset);
+                shelf.offset = output.state.clamped_offset().x.clamp(0.0, max_offset);
             }
         });
     ui.ctx().data_mut(|d| d.insert_temp(shelf_id, shelf));

@@ -20,11 +20,11 @@ const MENU_WIDTH: f32 = 280.0;
 const MENU_ROW: f32 = 36.0;
 
 fn row_ids() -> egui::Id {
-    egui::Id::new("player-menu-rows")
+    egui::Id::unique("player-menu-rows")
 }
 
 fn caption_slider_id() -> egui::Id {
-    egui::Id::new("player-menu-caption-slider")
+    egui::Id::unique("player-menu-caption-slider")
 }
 
 fn register_row(ctx: &egui::Context, response: &egui::Response) {
@@ -117,7 +117,7 @@ pub(super) fn menu(
         d.insert_temp(row_ids(), Vec::<egui::Id>::new());
         d.remove::<egui::Id>(caption_slider_id());
     });
-    egui::Area::new(ui.id().with("player-settings-menu"))
+    egui::Area::new(ui.scope_id().with("player-settings-menu"))
         .fixed_pos(rect.min)
         .order(egui::Order::Foreground)
         .movable(false)
@@ -129,7 +129,7 @@ pub(super) fn menu(
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(12), Color32::from_black_alpha(225));
             // The menu takes its clicks before the video under it.
-            ui.interact(rect, ui.id().with("player-menu-back"), Sense::click());
+            ui.interact(rect, ui.scope_id().with("player-menu-back"), Sense::click());
             let mut ui = ui.new_child(
                 UiBuilder::new()
                     .max_rect(rect.shrink2(vec2(0.0, 8.0)))
@@ -498,8 +498,7 @@ fn menu_switch_row(
     on: bool,
 ) -> bool {
     let (rect, response) = menu_row(ui);
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, label));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
     let pill_size = vec2(34.0, 18.0);
     let pill = Rect::from_center_size(
         pos2(rect.right() - 16.0 - pill_size.x / 2.0, rect.center().y),

@@ -123,7 +123,7 @@ pub(super) fn library_video_toolbar(
         tr(locale, "Filter videos").as_ref(),
         locale,
         widgets::SearchField::new(
-            egui::Id::new(search_salt),
+            egui::Id::unique(search_salt),
             220.0_f32.min(ui.available_width()),
         ),
     );

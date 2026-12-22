@@ -114,7 +114,7 @@ pub(super) fn keys_overlay(ctx: &egui::Context, state: &mut State) {
 
     let palette = state.palette;
     let mut close = false;
-    let id = egui::Id::new("keys");
+    let id = egui::Id::unique("keys");
     // The area's first sizing pass otherwise caps the modal at egui's
     // default height, so the list below would scroll despite the room.
     let height = (ctx.content_rect().height() - 64.0).clamp(240.0, 720.0);

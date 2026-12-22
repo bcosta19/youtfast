@@ -53,11 +53,11 @@ struct PendingClick {
 }
 
 fn hold_id() -> egui::Id {
-    egui::Id::new("player-speed-hold")
+    egui::Id::unique("player-speed-hold")
 }
 
 fn click_id() -> egui::Id {
-    egui::Id::new("player-pending-click")
+    egui::Id::unique("player-pending-click")
 }
 
 pub(super) fn focused_control(ctx: &egui::Context, id: egui::Id) -> bool {
@@ -70,7 +70,7 @@ pub(super) fn focused_control(ctx: &egui::Context, id: egui::Id) -> bool {
 
 pub(super) fn keyboard_video_focus(response: &egui::Response) -> bool {
     let ctx = &response.ctx;
-    let id = egui::Id::new("player-keyboard-navigation");
+    let id = egui::Id::unique("player-keyboard-navigation");
     let (tab, pointer) = ctx.input(|input| {
         (
             input.key_pressed(egui::Key::Tab),
@@ -89,7 +89,7 @@ pub(super) fn keyboard_video_focus(response: &egui::Response) -> bool {
 pub(super) fn remember_control_focus(response: &egui::Response) {
     response.ctx.data_mut(|data| {
         let controls =
-            data.get_temp_mut_or_default::<Vec<egui::Id>>(egui::Id::new("player-control-focus"));
+            data.get_temp_mut_or_default::<Vec<egui::Id>>(egui::Id::unique("player-control-focus"));
         if !controls.contains(&response.id) {
             controls.push(response.id);
         }
@@ -97,7 +97,7 @@ pub(super) fn remember_control_focus(response: &egui::Response) {
 }
 
 fn controls_have_focus(ctx: &egui::Context) -> bool {
-    focused_control(ctx, egui::Id::new("player-control-focus"))
+    focused_control(ctx, egui::Id::unique("player-control-focus"))
 }
 
 pub(super) fn control_button(ui: &mut Ui, icon: Icon, size: f32, hint: &str) -> egui::Response {
@@ -316,9 +316,9 @@ pub fn player(
         });
         return;
     }
-    let response = ui.interact(rect, ui.id().with("video"), Sense::click_and_drag());
+    let response = ui.interact(rect, ui.scope_id().with("video"), Sense::click_and_drag());
     ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::new("video-keyboard-focus"), response.id));
+        .data_mut(|d| d.insert_temp(egui::Id::unique("video-keyboard-focus"), response.id));
     surface::picture(ui, rect, state, status, surface);
     let Some(status) = status else {
         return;
@@ -447,7 +447,7 @@ pub fn player(
     let live = state.watching_live();
     ui.ctx().data_mut(|data| {
         data.insert_temp(
-            egui::Id::new("player-control-focus"),
+            egui::Id::unique("player-control-focus"),
             Vec::<egui::Id>::new(),
         )
     });

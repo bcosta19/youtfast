@@ -127,7 +127,7 @@ fn subscription_toolbar(
             tr(locale, "Filter channels").as_ref(),
             locale,
             widgets::SearchField::new(
-                egui::Id::new("subscriptions search"),
+                egui::Id::unique("subscriptions search"),
                 260.0_f32.min(ui.available_width()),
             ),
         );

@@ -53,7 +53,7 @@ use youtfast_storage::settings::SidebarButton;
 
 /// The search field's widget id, so `/` can focus it.
 fn command_line_id() -> egui::Id {
-    egui::Id::new("command-line")
+    egui::Id::unique("command-line")
 }
 
 /// One frame of the views: everything drawn, then a held speed-up released
@@ -69,7 +69,7 @@ pub fn frame(
     palette::restore_focus(ui.ctx(), state);
     keys::remember_editor(ui.ctx());
     ui.ctx()
-        .data_mut(|d| d.remove::<bool>(egui::Id::new("focus-filter")));
+        .data_mut(|d| d.remove::<bool>(egui::Id::unique("focus-filter")));
     release_speed_hold(ui.ctx(), state, actions);
 }
 

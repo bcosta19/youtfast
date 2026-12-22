@@ -57,11 +57,11 @@ impl App {
         let mut custom_themes = theme::Catalog::default();
         theme::enable_desktop_themes(&mut custom_themes);
         let theme_ctx = ctx.clone();
-        let theme_waker = fastframe_theme::Waker::new(move || theme_ctx.request_repaint());
+        let wake_ctx = ctx.clone();
         custom_themes.start(
             dirs.config.join("themes"),
             themes::selected_theme(&settings),
-            &theme_waker,
+            move || wake_ctx.request_repaint(),
         );
         let palette = settings.palette();
         let applied_style = settings.interface_style;
@@ -120,7 +120,7 @@ impl App {
             back: Vec::new(),
             forward: Vec::new(),
             custom_themes,
-            theme_waker,
+            theme_ctx,
             theme_transition: fastframe_theme::Transition::default(),
             cursor_key: (View::default(), 0),
             volume_changed: None,

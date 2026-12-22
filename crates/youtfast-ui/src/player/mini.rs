@@ -26,7 +26,7 @@ const MINI_RECT_ID: &str = "mini-player-shown-rect";
 
 /// The miniplayer window's rectangle when it was drawn on the current frame.
 pub(crate) fn active_rect(ctx: &egui::Context) -> Option<Rect> {
-    ctx.data(|data| data.get_temp::<(u64, Rect)>(egui::Id::new(MINI_RECT_ID)))
+    ctx.data(|data| data.get_temp::<(u64, Rect)>(egui::Id::unique(MINI_RECT_ID)))
         .filter(|(frame, _)| *frame == ctx.cumulative_frame_nr())
         .map(|(_, rect)| rect)
 }
@@ -65,7 +65,7 @@ pub fn mini(
             color: Color32::from_black_alpha(150),
         });
     let shown = egui::Window::new(tr(locale, "Miniplayer"))
-        .id(egui::Id::new("mini-player"))
+        .id(egui::Id::unique("mini-player"))
         .title_bar(false)
         .frame(frame)
         .default_pos(position)
@@ -84,19 +84,21 @@ pub fn mini(
             let radius = CornerRadius::same(pic_r);
             let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
             ctx.data_mut(|data| {
-                data.insert_temp(egui::Id::new("mini-video-keyboard-focus"), response.id)
+                data.insert_temp(egui::Id::unique("mini-video-keyboard-focus"), response.id)
             });
             picture_rounded(ui, rect, radius, state, Some(status), surface);
             video_context_menu(&response, state, status, actions);
             let mut control_clicked = false;
-            let mini_controls = egui::Id::new("mini-player-control-focus");
+            let mini_controls = egui::Id::unique("mini-player-control-focus");
             let keyboard_focus = keyboard_video_focus(&response);
             let controls_visible = ui.rect_contains_pointer(rect)
                 || status.paused
                 || keyboard_focus
                 || focused_control(ctx, mini_controls);
-            let overlay_fade =
-                ctx.animate_bool(egui::Id::new("mini-player-overlay-fade"), controls_visible);
+            let overlay_fade = ctx.animate_bool(
+                egui::Id::unique("mini-player-overlay-fade"),
+                controls_visible,
+            );
             if overlay_fade > 0.0 {
                 ui.painter().rect_filled(
                     rect,
@@ -292,7 +294,7 @@ pub fn mini(
     if let Some(inner) = shown {
         let frame = ctx.cumulative_frame_nr();
         ctx.data_mut(|data| {
-            data.insert_temp(egui::Id::new(MINI_RECT_ID), (frame, inner.response.rect))
+            data.insert_temp(egui::Id::unique(MINI_RECT_ID), (frame, inner.response.rect))
         });
     }
 }
@@ -339,11 +341,13 @@ mod tests {
         draw(vec![tab()]);
         draw(vec![]);
         let video = ctx
-            .data(|data| data.get_temp::<egui::Id>(egui::Id::new("mini-video-keyboard-focus")))
+            .data(|data| data.get_temp::<egui::Id>(egui::Id::unique("mini-video-keyboard-focus")))
             .unwrap();
         assert_eq!(ctx.memory(|memory| memory.focused()), Some(video));
         let controls = ctx
-            .data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::new("mini-player-control-focus")))
+            .data(|data| {
+                data.get_temp::<Vec<egui::Id>>(egui::Id::unique("mini-player-control-focus"))
+            })
             .expect("miniplayer controls are visible");
         assert!(!controls.is_empty());
         draw(vec![egui::Event::Key {
@@ -357,12 +361,12 @@ mod tests {
         draw(vec![]);
         assert!(focused_control(
             &ctx,
-            egui::Id::new("mini-player-control-focus")
+            egui::Id::unique("mini-player-control-focus")
         ));
         draw(vec![]);
         assert!(focused_control(
             &ctx,
-            egui::Id::new("mini-player-control-focus")
+            egui::Id::unique("mini-player-control-focus")
         ));
         draw(vec![egui::Event::Key {
             key: egui::Key::Enter,

@@ -23,10 +23,11 @@ impl App {
 
     /// Lists the themes folder again, reading the selected palette first.
     pub(super) fn load_themes(&mut self) {
+        let wake_ctx = self.theme_ctx.clone();
         self.custom_themes.start(
             self.dirs.config.join("themes"),
             selected_theme(&self.state.settings),
-            &self.theme_waker,
+            move || wake_ctx.request_repaint(),
         );
         self.refresh_theme_list();
     }

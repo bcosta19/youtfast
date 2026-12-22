@@ -148,7 +148,7 @@ pub(super) fn device_sync_card(ui: &mut Ui, state: &State, actions: &mut Vec<Act
                     palette,
                     &mut pairing_key,
                     widgets::TextInputConfig {
-                        id: egui::Id::new("device-sync-pairing-key"),
+                        id: egui::Id::unique("device-sync-pairing-key"),
                         width: 180.0,
                         hint: "",
                         password: true,
@@ -179,7 +179,7 @@ pub(super) fn device_sync_card(ui: &mut Ui, state: &State, actions: &mut Vec<Act
                     palette,
                     &mut peer,
                     widgets::TextInputConfig {
-                        id: egui::Id::new("device-sync-peer"),
+                        id: egui::Id::unique("device-sync-peer"),
                         width: 220.0,
                         hint: "100.64.0.2:38452",
                         password: false,
@@ -194,7 +194,7 @@ pub(super) fn device_sync_card(ui: &mut Ui, state: &State, actions: &mut Vec<Act
         );
 
         widgets::hairline_divider(ui, palette);
-        let port_id = egui::Id::new("device-sync-port");
+        let port_id = egui::Id::unique("device-sync-port");
         let (mut port_text, mut port_synced) = ui.data_mut(|data| {
             data.get_temp::<(String, String)>(port_id)
                 .unwrap_or_else(|| (state.sync_port_draft.clone(), state.sync_port_draft.clone()))

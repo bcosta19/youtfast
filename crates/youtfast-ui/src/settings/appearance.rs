@@ -173,7 +173,7 @@ fn interface_font_picker(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) 
             ui.close();
         }
     };
-    let search = egui::Id::new("interface-font-search");
+    let search = egui::Id::unique("interface-font-search");
     let combo = egui::ComboBox::from_id_salt("interface-font")
         .width(200.0)
         .selected_text(RichText::new(name(current)).font(theme::regular(14.0)));

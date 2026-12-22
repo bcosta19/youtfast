@@ -565,10 +565,14 @@ pub(super) fn seek_bar(
     status: &Status,
     actions: &mut Vec<Action>,
 ) {
-    let response = ui.interact(rect, ui.id().with("seek-bar"), Sense::click_and_drag());
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with("seek-bar"),
+        Sense::click_and_drag(),
+    );
     remember_control_focus(&response);
     ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::new("timeline-keyboard-focus"), response.id));
+        .data_mut(|d| d.insert_temp(egui::Id::unique("timeline-keyboard-focus"), response.id));
     let duration = status.duration;
     let at_pointer = |pointer: egui::Pos2| {
         f64::from(((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0)) * duration

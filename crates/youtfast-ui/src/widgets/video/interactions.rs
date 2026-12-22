@@ -24,8 +24,7 @@ fn overlay_icon_button(
         .interact(rect, id, Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(hint);
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), hint));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), hint));
     let hover = hover_fade(ui, &response);
     let press = press_fade(ui, &response);
     let radius = CornerRadius::same(RADIUS);
@@ -131,12 +130,7 @@ pub fn video_interactions_at(
             let checked = state.selection.contains(&video.id);
             response.widget_info(|| {
                 let label = video_accessible_label(state, video, locale);
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::Checkbox,
-                    ui.is_enabled(),
-                    checked,
-                    label,
-                )
+                egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), checked, label)
             });
             paint_selection_overlay(ui, response, state, video);
             if response.hovered() {
@@ -157,7 +151,7 @@ pub fn video_interactions_at(
     let mut handled = false;
     response.widget_info(|| {
         let label = video_accessible_label(state, video, locale);
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label)
     });
     // `put` advances its Ui's layout cursor. These controls overlay a card
     // already allocated by the parent, so keep their layout and automatic
@@ -210,7 +204,7 @@ pub fn video_interactions_at(
         .on_hover_text(tr(locale, "More actions").as_ref());
     menu.widget_info(|| {
         egui::WidgetInfo::labeled(
-            egui::WidgetType::Button,
+            egui::Role::Button,
             ui.is_enabled(),
             tr(locale, "More actions").as_ref(),
         )

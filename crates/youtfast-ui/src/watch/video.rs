@@ -254,7 +254,7 @@ pub(super) fn description(ui: &mut Ui, state: &State, watching: &Video, actions:
             return;
         };
         let collapsed =
-            !open && widgets::spans_truncated(ui, ui.id().with("description"), spans, 3);
+            !open && widgets::spans_truncated(ui, ui.scope_id().with("description"), spans, 3);
         let max_rows = if collapsed { Some(3) } else { None };
         if let Some(action) = widgets::rich_text(ui, &state.palette, spans, max_rows, locale) {
             actions.push(action);

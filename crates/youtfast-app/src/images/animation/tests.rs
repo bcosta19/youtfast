@@ -59,8 +59,8 @@ fn gif_webp_colors_delays_and_static_webp() {
         let clip = prepare(&mut stream).unwrap();
         assert!(!clip.streaming);
         assert_eq!(clip.frames.len(), 2);
-        assert_eq!(clip.frames[0].image.pixels[0], egui::Color32::RED);
-        assert_eq!(clip.frames[1].image.pixels[0], egui::Color32::BLUE);
+        assert_eq!(clip.frames[0].image.pixels()[0], egui::Color32::RED);
+        assert_eq!(clip.frames[1].image.pixels()[0], egui::Color32::BLUE);
         assert_eq!(clip.frames[0].delay, Duration::from_millis(100));
         assert_eq!(clip.frames[1].delay, Duration::from_millis(200));
         drop((stream, clip));
@@ -175,7 +175,7 @@ fn rendered_animation_reuses_texture_pauses_and_releases_offscreen_work() {
             .as_ref()
             .unwrap()
             .image
-            .pixels[0],
+            .pixels()[0],
         egui::Color32::RED
     );
     draw(&ctx, bytes.clone(), 0.15, Vec::new());
@@ -185,7 +185,7 @@ fn rendered_animation_reuses_texture_pauses_and_releases_offscreen_work() {
             .as_ref()
             .unwrap()
             .image
-            .pixels[0],
+            .pixels()[0],
         egui::Color32::BLUE
     );
     assert_eq!(
@@ -218,7 +218,7 @@ fn rendered_animation_reuses_texture_pauses_and_releases_offscreen_work() {
             .as_ref()
             .unwrap()
             .image
-            .pixels[0],
+            .pixels()[0],
         egui::Color32::BLUE
     );
     for _ in 0..3 {

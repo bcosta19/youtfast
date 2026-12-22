@@ -119,7 +119,7 @@ pub(super) fn skip_button(
         rect.bottom() - 16.0
     };
     let button = Rect::from_min_size(pos2(rect.right() - 16.0 - size.x, bottom - size.y), size);
-    let response = ui.interact(button, ui.id().with("skip-segment"), Sense::click());
+    let response = ui.interact(button, ui.scope_id().with("skip-segment"), Sense::click());
     remember_control_focus(&response);
     let fill = if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

@@ -93,7 +93,7 @@ pub fn launch(request: &str) -> Launch {
             _claim: claim,
         }),
         fastframe_instance::Claim::Running(_) => Launch::Handed,
-        fastframe_instance::Claim::Declined | fastframe_instance::Claim::Unanswered => {
+        fastframe_instance::Claim::Declined | fastframe_instance::Claim::Unanswered | _ => {
             Launch::Declined
         }
     }

@@ -239,7 +239,9 @@ pub(super) fn save_menu(ui: &mut Ui, state: &State, watching: &Video, actions: &
         (Icon::Bookmark, tr(locale, "Save"))
     };
     let response = widgets::icon_text_button(ui, palette, Some(icon), &label, style);
-    let draft_id = ui.id().with(("save-new-playlist", watching.id.as_str()));
+    let draft_id = ui
+        .scope_id()
+        .with(("save-new-playlist", watching.id.as_str()));
     egui::Popup::menu(&response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {

@@ -62,8 +62,8 @@ pub fn run(cli: &crate::Cli) -> eframe::Result {
             egui_extras::install_image_loaders(&cc.egui_ctx);
             youtfast_appearance::icon_loader::install(&cc.egui_ctx);
             cc.egui_ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::new("synthetic-images"), true);
-                d.insert_temp(egui::Id::new("synthetic-picture"), player_picture);
+                d.insert_temp(egui::Id::unique("synthetic-images"), true);
+                d.insert_temp(egui::Id::unique("synthetic-picture"), player_picture);
             });
             let mut state = fixture(&page);
             if page == "player-error" {
@@ -315,7 +315,7 @@ impl eframe::App for Demo {
         let mut actions = self.state.pip_bridge.take_actions();
         if self.state.pip_open {
             let synthetic = ui.ctx().data(|d| {
-                d.get_temp::<bool>(egui::Id::new("synthetic-images"))
+                d.get_temp::<bool>(egui::Id::unique("synthetic-images"))
                     .unwrap_or(false)
             });
             self.state
@@ -662,7 +662,7 @@ impl eframe::App for Demo {
                 Action::MarkRenaming { id, name } => {
                     self.state.renaming = Some((id, name));
                     ui.ctx().memory_mut(|memory| {
-                        memory.request_focus(egui::Id::new("rename account"));
+                        memory.request_focus(egui::Id::unique("rename account"));
                     });
                 }
                 Action::SetRenameDraft { id, name } => {
@@ -755,36 +755,27 @@ impl eframe::App for Demo {
         } else {
             self.frames >= 300
         };
-        if capture_ready && self.capture.is_some() {
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
-        }
-        let capture = ui.input(|i| {
-            i.events.iter().find_map(|e| {
-                if let egui::Event::Screenshot { image, .. } = e {
-                    Some(image.clone())
-                } else {
-                    None
+        if capture_ready && let Some(path) = self.capture.take() {
+            let ctx = ui.ctx().clone();
+            ui.ctx().request_screenshot(move |image| {
+                let bytes: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_array()).collect();
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
                 }
-            })
-        });
-        if let (Some(path), Some(image)) = (&self.capture, capture) {
-            let bytes: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if image::save_buffer(
-                path,
-                &bytes,
-                image.width() as u32,
-                image.height() as u32,
-                image::ColorType::Rgba8,
-            )
-            .is_err()
-            {
-                eprintln!("could not save demo capture");
-            }
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                if image::save_buffer(
+                    &path,
+                    &bytes,
+                    image.width() as u32,
+                    image.height() as u32,
+                    image::ColorType::Rgba8,
+                )
+                .is_err()
+                {
+                    eprintln!("could not save demo capture");
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                ctx.request_repaint();
+            });
         }
         if self.capture.is_some() {
             ui.ctx().request_repaint();

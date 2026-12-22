@@ -31,7 +31,7 @@ pub(crate) fn grid(ui: &Ui, state: &State, columns: usize, groups: Vec<usize>) {
         columns: columns.max(1),
         groups,
     };
-    ui.data_mut(|data| data.insert_temp(egui::Id::new("listing grid"), grid));
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique("listing grid"), grid));
 }
 
 impl Grid {
@@ -123,7 +123,7 @@ pub(crate) fn listing_keys(
         });
         return true;
     }
-    let Some(grid) = ctx.data(|d| d.get_temp::<Grid>(egui::Id::new("listing grid"))) else {
+    let Some(grid) = ctx.data(|d| d.get_temp::<Grid>(egui::Id::unique("listing grid"))) else {
         return false;
     };
     if grid.frame + 1 != ctx.cumulative_frame_nr() || grid.view != state.view {

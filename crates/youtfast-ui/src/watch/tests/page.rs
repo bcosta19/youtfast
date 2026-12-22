@@ -27,6 +27,7 @@ fn short_actions_scroll_to_details_without_switching_video_in_a_small_window() {
             events.push(egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 delta: vec2(0.0, -1000.0),
                 modifiers: egui::Modifiers::NONE,
             });
@@ -206,6 +207,7 @@ fn scrolling_miniplayer_is_optional_and_returning_reveals_the_video() {
                         egui::Event::MouseWheel {
                             unit: egui::MouseWheelUnit::Point,
                             phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
                             delta: vec2(0.0, wheel),
                             modifiers: egui::Modifiers::NONE,
                         },

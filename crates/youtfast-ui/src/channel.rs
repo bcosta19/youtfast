@@ -255,7 +255,7 @@ fn tab_bar(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 ui.allocate_exact_size(vec2(galley.size().x, height), Sense::click());
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
+                    egui::Role::Button,
                     ui.is_enabled(),
                     tab_label(&tab, locale),
                 )
@@ -305,7 +305,7 @@ fn channel_search(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
         tr(locale, "Search this channel").as_ref(),
         locale,
         widgets::SearchField::new(
-            egui::Id::new("channel search"),
+            egui::Id::unique("channel search"),
             240.0_f32.min(ui.available_width()),
         ),
     );

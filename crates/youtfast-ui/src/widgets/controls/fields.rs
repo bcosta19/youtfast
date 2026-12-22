@@ -72,7 +72,7 @@ pub fn text_input(
         .password(config.password)
         .frame(egui::Frame::NONE)
         .hint_text(egui::RichText::new(config.hint).color(palette.secondary))
-        .vertical_align(egui::Align::Center)
+        .align(egui::Align2::LEFT_CENTER)
         .desired_width(inner.width());
     if config.monospace {
         edit = edit.font(egui::TextStyle::Monospace);
@@ -193,16 +193,15 @@ pub fn search_field_with_submit(
             .frame(egui::Frame::NONE)
             .hint_text(egui::RichText::new(hint).color(palette.secondary))
             .font(theme::regular(14.0))
-            .vertical_align(egui::Align::Center)
+            .align(egui::Align2::LEFT_CENTER)
             .desired_width(field_rect.width()),
     );
     let search_center = pos2(rect.left() + 20.0, rect.center().y);
     let submitted = if let Some(label) = submit_label {
         let button = Rect::from_center_size(search_center, vec2(28.0, 28.0));
         let submit = ui.interact(button, id.with("submit"), Sense::click());
-        submit.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
-        });
+        submit
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
         paint_search_button(ui, palette, &submit, Icon::Search, 16.0);
         submit.clicked()
     } else {
@@ -217,7 +216,7 @@ pub fn search_field_with_submit(
         let clear_response = ui.interact(button, id.with("clear"), Sense::click());
         clear_response.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 ui.is_enabled(),
                 format!("{}: {hint}", tr(locale, "Clear")),
             )

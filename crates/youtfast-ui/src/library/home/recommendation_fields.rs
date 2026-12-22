@@ -27,7 +27,7 @@ pub(super) fn recommendation_header_toggle(
     let height = galley.size().y.max(24.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), open, title)
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), open, title)
     });
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -72,7 +72,7 @@ pub(super) fn recommendation_subtoggle(
         Sense::click(),
     );
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), open, title)
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), open, title)
     });
     if ui.is_enabled() && response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -146,7 +146,7 @@ pub(super) fn recommendation_switch_row(
         let (rect, response) = ui.allocate_exact_size(vec2(36.0, 20.0), Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *value, label)
+            egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, *value, label)
         });
         if enabled && response.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -272,31 +272,54 @@ pub(super) fn recommendation_choice<T: Copy + PartialEq>(
         .position(|(value, _)| value == current)
         .unwrap_or(0);
 
-    ui.vertical(|ui| {
-        ui.label(
-            RichText::new(tr(locale, label).as_ref())
-                .font(theme::semibold(12.0))
-                .color(palette.secondary),
-        );
-        ui.add_space(4.0);
-        if let Some(chosen) = widgets::segmented_control_if_fits(
-            ui,
-            palette,
-            egui::Id::new(("recommendation-choice", label)),
-            &refs,
-            selected,
-        ) {
-            if let Some(index) = chosen {
-                *current = choices[index].0;
+    let heading = tr(locale, label);
+    let label_width = ui
+        .painter()
+        .layout_no_wrap(
+            heading.as_ref().to_owned(),
+            theme::semibold(12.0),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x;
+    let max_row_width = ui.max_rect().width().max(1.0);
+    let control_width = widgets::segmented_control_width(ui, &refs, selected);
+    let desired_width = if control_width <= max_row_width {
+        control_width.max(label_width)
+    } else {
+        label_width.max(160.0).min(max_row_width)
+    }
+    .ceil();
+
+    ui.allocate_ui_with_layout(
+        vec2(desired_width, 0.0),
+        egui::Layout::top_down(egui::Align::LEFT),
+        |ui| {
+            ui.label(
+                RichText::new(heading.as_ref())
+                    .font(theme::semibold(12.0))
+                    .color(palette.secondary),
+            );
+            ui.add_space(4.0);
+            if let Some(chosen) = widgets::segmented_control_if_fits(
+                ui,
+                palette,
+                egui::Id::unique(("recommendation-choice", label)),
+                &refs,
+                selected,
+            ) {
+                if let Some(index) = chosen {
+                    *current = choices[index].0;
+                }
+            } else {
+                egui::ComboBox::from_id_salt(("recommendation-choice-combo", label))
+                    .selected_text(refs[selected])
+                    .show_ui(ui, |ui| {
+                        for (&(value, _), &text) in choices.iter().zip(&refs) {
+                            ui.selectable_value(current, value, text);
+                        }
+                    });
             }
-        } else {
-            egui::ComboBox::from_id_salt(("recommendation-choice-combo", label))
-                .selected_text(refs[selected])
-                .show_ui(ui, |ui| {
-                    for (&(value, _), &text) in choices.iter().zip(&refs) {
-                        ui.selectable_value(current, value, text);
-                    }
-                });
-        }
-    });
+        },
+    );
 }

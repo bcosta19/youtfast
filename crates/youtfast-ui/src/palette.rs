@@ -33,7 +33,7 @@ const DISPLAY_LIMIT: usize = 200;
 
 /// Widget ID for the command palette's search text field.
 pub fn input_id() -> egui::Id {
-    egui::Id::new("command-palette-input")
+    egui::Id::unique("command-palette-input")
 }
 
 /// One candidate entry in the command palette.
@@ -169,7 +169,7 @@ struct PaletteCache {
 struct PaletteCacheHandle(std::sync::Arc<std::sync::Mutex<PaletteCache>>);
 
 fn cache_id() -> egui::Id {
-    egui::Id::new("command-palette-cache")
+    egui::Id::unique("command-palette-cache")
 }
 
 fn matching_items_cached(

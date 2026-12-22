@@ -480,7 +480,7 @@ mod tests {
             .library
             .record_watch(Video::from_id("device00001".into()), 1);
         let ctx = egui::Context::default();
-        let menu = egui::Id::new("private-playlist-menu");
+        let menu = egui::Id::unique("private-playlist-menu");
         egui::Popup::open_id(&ctx, menu);
         assert!(egui::Popup::is_id_open(&ctx, menu));
         state.forget_account_data(&ctx);

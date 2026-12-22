@@ -128,7 +128,7 @@ pub(super) fn comment_row_cached(
         !state.comments_open.contains(&comment.id) && !state.replies.contains_key(&comment.id);
     // One entry per comment, replaced when the width changes. Its signature
     // covers what else decides the height without hashing the whole text.
-    let key = egui::Id::new(("comment-layout", comment.id.as_str()));
+    let key = egui::Id::unique(("comment-layout", comment.id.as_str()));
     let signature = if closed {
         comment_signature(
             comment,
@@ -178,7 +178,7 @@ pub(super) fn comment_row_cached(
             let collapsed = !open
                 && widgets::spans_truncated(
                     ui,
-                    ui.id().with(("comment", &comment.id)),
+                    ui.scope_id().with(("comment", &comment.id)),
                     &comment.text,
                     COMMENT_ROWS,
                 );
@@ -381,7 +381,7 @@ pub(super) fn comment_footer(
             if ui
                 .interact(
                     toggle.rect,
-                    ui.id().with(("replies", &comment.id)),
+                    ui.scope_id().with(("replies", &comment.id)),
                     Sense::click(),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)

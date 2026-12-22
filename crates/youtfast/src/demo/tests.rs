@@ -6,7 +6,7 @@ fn pip_to_fullscreen_preserves_playing_and_paused_states() {
     for paused in [false, true] {
         let ctx = egui::Context::default();
         ctx.set_embed_viewports(false);
-        ctx.data_mut(|data| data.insert_temp(egui::Id::new("synthetic-images"), true));
+        ctx.data_mut(|data| data.insert_temp(egui::Id::unique("synthetic-images"), true));
         theme::install_fonts(&ctx);
         youtfast_appearance::icon_loader::install(&ctx);
         let mut frame = eframe::Frame::_new_kittest();

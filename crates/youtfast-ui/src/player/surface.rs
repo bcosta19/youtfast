@@ -114,12 +114,12 @@ pub(super) fn picture_rounded(
         });
     let demo_synthetic_images = cfg!(feature = "demo")
         && ui.ctx().data(|d| {
-            d.get_temp::<bool>(egui::Id::new("synthetic-picture"))
+            d.get_temp::<bool>(egui::Id::unique("synthetic-picture"))
                 .unwrap_or(true)
         })
         && ui
             .ctx()
-            .data(|d| d.get_temp::<bool>(egui::Id::new("synthetic-images")))
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("synthetic-images")))
             .unwrap_or(false);
     let retry_hint = state
         .player_error
@@ -263,7 +263,7 @@ pub(super) fn progress_strip(
     let response = ui
         .interact(
             hit,
-            ui.id().with("compact-seek"),
+            ui.scope_id().with("compact-seek"),
             egui::Sense::CLICK | egui::Sense::DRAG,
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand);

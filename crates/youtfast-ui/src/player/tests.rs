@@ -52,7 +52,7 @@ fn floating_dock_keeps_transport_buttons_inside_the_player() {
         );
         output.textures_delta.clear();
         let ids = ctx
-            .data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::new("player-control-focus")))
+            .data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::unique("player-control-focus")))
             .expect("paused player registered controls");
         let mut buttons: Vec<_> = ids
             .into_iter()
@@ -122,7 +122,7 @@ fn a_real_volume_slider_keeps_keyboard_focus_after_controls_timeout() {
     };
     draw(&ctx, &mut state, &status, Vec::new());
     let controls = ctx
-        .data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::new("player-control-focus")))
+        .data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::unique("player-control-focus")))
         .unwrap();
     let slider = controls
         .into_iter()
@@ -158,7 +158,7 @@ fn a_real_volume_slider_keeps_keyboard_focus_after_controls_timeout() {
             .any(|action| matches!(action, Action::SetVolume(value) if *value > 65.0)),
         "focused Slider stopped receiving arrows: {actions:?}"
     );
-    let outside = egui::Id::new("an-unrelated-field");
+    let outside = egui::Id::unique("an-unrelated-field");
     ctx.memory_mut(|memory| memory.request_focus(outside));
     assert!(
         !controls_have_focus(&ctx),
@@ -437,11 +437,11 @@ fn keyboard_focus_reveals_playing_video_controls() {
         output.textures_delta.clear();
     }
     let video = ctx
-        .data(|data| data.get_temp::<egui::Id>(egui::Id::new("video-keyboard-focus")))
+        .data(|data| data.get_temp::<egui::Id>(egui::Id::unique("video-keyboard-focus")))
         .unwrap();
     assert_eq!(ctx.memory(|memory| memory.focused()), Some(video));
     assert!(
-        ctx.data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::new("player-control-focus")))
+        ctx.data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::unique("player-control-focus")))
             .is_some_and(|controls| !controls.is_empty())
     );
 }

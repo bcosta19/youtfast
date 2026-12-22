@@ -244,7 +244,7 @@ impl State {
             Some(Page::Playlist { id, .. }) => id.as_str(),
             None => "",
         };
-        egui::Id::new((
+        egui::Id::unique((
             self.view as u8,
             page,
             &self.channel_tab,

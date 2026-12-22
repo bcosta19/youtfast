@@ -150,10 +150,10 @@ pub(super) fn rating_pill(
         egui::CursorIcon::Default
     };
     let like = ui
-        .interact(like_rect, ui.id().with("like"), sense)
+        .interact(like_rect, ui.scope_id().with("like"), sense)
         .on_hover_cursor(cursor);
     let dislike = ui
-        .interact(dislike_rect, ui.id().with("dislike"), sense)
+        .interact(dislike_rect, ui.scope_id().with("dislike"), sense)
         .on_hover_cursor(cursor);
     let radius = (height / 2.0) as u8;
     let painter = ui.painter();

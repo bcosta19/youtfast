@@ -19,7 +19,7 @@ pub(super) fn sidebar(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action
     let spec = state.applied_interface_style.spec();
     let width = if spec.sidebar_animate {
         let collapsed_t = ui.ctx().animate_bool_with_easing(
-            egui::Id::new("sidebar-collapsed-t"),
+            egui::Id::unique("sidebar-collapsed-t"),
             collapsed,
             egui::emath::easing::cubic_out,
         );

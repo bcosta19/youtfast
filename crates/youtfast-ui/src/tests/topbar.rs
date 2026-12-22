@@ -304,10 +304,10 @@ fn notice_toast_lifts_above_watch_scroll_miniplayer_and_returns_when_hidden() {
         .clear();
     }
     let mini = ctx
-        .memory(|m| m.area_rect(egui::Id::new("mini-player")))
+        .memory(|m| m.area_rect(egui::Id::unique("mini-player")))
         .expect("miniplayer area");
     let lifted = ctx
-        .memory(|m| m.area_rect(egui::Id::new("notice")))
+        .memory(|m| m.area_rect(egui::Id::unique("notice")))
         .expect("notice area");
     assert!(
         lifted.bottom() <= mini.top(),
@@ -326,7 +326,7 @@ fn notice_toast_lifts_above_watch_scroll_miniplayer_and_returns_when_hidden() {
         .clear();
     }
     let resting = ctx
-        .memory(|m| m.area_rect(egui::Id::new("notice")))
+        .memory(|m| m.area_rect(egui::Id::unique("notice")))
         .expect("resting notice area");
     assert!(resting.bottom() > mini.top());
 }

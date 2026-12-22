@@ -133,7 +133,7 @@ pub struct App {
     custom_themes: theme::Catalog,
     /// Wakes the window when a theme scan finishes or a watched file
     /// changes.
-    theme_waker: fastframe_theme::Waker,
+    theme_ctx: egui::Context,
     /// A change of palette revealed from the middle of the window outwards.
     theme_transition: fastframe_theme::Transition,
     /// The cursor's reset marker: the view and listing it was zeroed for.

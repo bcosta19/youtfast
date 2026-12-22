@@ -21,7 +21,7 @@ pub(super) fn shorts(
     let Some(watching) = state.watching.clone() else {
         return;
     };
-    let panel_id = ui.id().with("short-details");
+    let panel_id = ui.scope_id().with("short-details");
     let mut details_open = ui
         .ctx()
         .data(|data| data.get_temp::<bool>(panel_id))
@@ -198,7 +198,7 @@ pub(super) fn shorts(
     if ui.rect_contains_pointer(video) && !state.scrolling.gliding() {
         let delta = ui.input(|input| input.smooth_scroll_delta.y);
         let now = ui.input(|input| input.time);
-        let wheel_id = ui.id().with("short-wheel-at");
+        let wheel_id = ui.scope_id().with("short-wheel-at");
         let previous = ui
             .ctx()
             .data(|data| data.get_temp::<f64>(wheel_id))
@@ -231,7 +231,7 @@ pub(super) fn shorts(
                 });
         } else {
             egui::Window::new(tr(locale, "Description and comments"))
-                .id(ui.id().with("short-details-window"))
+                .id(ui.scope_id().with("short-details-window"))
                 .open(&mut details_open)
                 .default_width(360.0)
                 .resizable(true)

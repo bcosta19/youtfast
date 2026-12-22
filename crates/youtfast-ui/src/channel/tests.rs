@@ -117,7 +117,7 @@ fn narrow_channel_keeps_tabs_and_search_in_the_available_width() {
             "tab {label} extends outside the window"
         );
     }
-    ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("channel search")));
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("channel search")));
     let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -192,6 +192,7 @@ fn mouse_wheel_outside_video_box_scrolls_channel() {
         let scroll_event = egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             delta: egui::vec2(0.0, -20.0),
             modifiers: egui::Modifiers::NONE,
         };

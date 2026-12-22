@@ -251,9 +251,9 @@ fn playlists_toolbar(
 ) {
     let locale = state.settings.language;
     let palette = &state.palette;
-    let new_open_id = ui.id().with("new-playlist-open");
-    let new_name_id = ui.id().with("new-playlist-name");
-    let new_input_id = ui.id().with("new-playlist-input");
+    let new_open_id = ui.scope_id().with("new-playlist-open");
+    let new_name_id = ui.scope_id().with("new-playlist-name");
+    let new_input_id = ui.scope_id().with("new-playlist-input");
     let mut creating = ui
         .ctx()
         .data(|d| d.get_temp::<bool>(new_open_id))
@@ -275,7 +275,7 @@ fn playlists_toolbar(
                 tr(locale, "Filter playlists").as_ref(),
                 locale,
                 widgets::SearchField::new(
-                    egui::Id::new("playlists search"),
+                    egui::Id::unique("playlists search"),
                     220.0_f32.min(ui.available_width()),
                 ),
             );
@@ -396,10 +396,16 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             .map(|details| details.name.as_str())
             .unwrap_or(name)
             .to_owned();
-        let rename_open_id = ui.id().with(("local-playlist-rename-open", id.as_str()));
-        let rename_draft_id = ui.id().with(("local-playlist-rename-draft", id.as_str()));
-        let rename_input_id = ui.id().with(("local-playlist-rename-input", id.as_str()));
-        let delete_confirm_id = ui.id().with(("local-playlist-delete", id.as_str()));
+        let rename_open_id = ui
+            .scope_id()
+            .with(("local-playlist-rename-open", id.as_str()));
+        let rename_draft_id = ui
+            .scope_id()
+            .with(("local-playlist-rename-draft", id.as_str()));
+        let rename_input_id = ui
+            .scope_id()
+            .with(("local-playlist-rename-input", id.as_str()));
+        let delete_confirm_id = ui.scope_id().with(("local-playlist-delete", id.as_str()));
         let mut renaming = ui
             .ctx()
             .data(|d| d.get_temp::<bool>(rename_open_id))

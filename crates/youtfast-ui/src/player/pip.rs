@@ -97,9 +97,13 @@ fn show_pip_contents(
         .unwrap_or(16.0 / 9.0) as f32;
     let video_rect = fit_aspect(rect, aspect);
 
-    let response = ui.interact(rect, ui.id().with("pip-surface"), Sense::click_and_drag());
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with("pip-surface"),
+        Sense::click_and_drag(),
+    );
     ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::new("pip-video-keyboard-focus"), response.id));
+        .data_mut(|d| d.insert_temp(egui::Id::unique("pip-video-keyboard-focus"), response.id));
 
     let pip_r = snapshot.interface_style.spec().pip_radius;
     picture_content(
@@ -118,7 +122,7 @@ fn show_pip_contents(
         surface,
     );
 
-    let pip_controls = egui::Id::new("pip-player-control-focus");
+    let pip_controls = egui::Id::unique("pip-player-control-focus");
     let keyboard_focus = keyboard_video_focus(&response);
     let paused = status.is_some_and(|s| s.paused);
     let controls_visible = ui.rect_contains_pointer(rect)
@@ -138,9 +142,10 @@ fn show_pip_contents(
     }
 
     let mut control_clicked = false;
-    let overlay_fade = ui
-        .ctx()
-        .animate_bool(egui::Id::new("pip-player-overlay-fade"), controls_visible);
+    let overlay_fade = ui.ctx().animate_bool(
+        egui::Id::unique("pip-player-overlay-fade"),
+        controls_visible,
+    );
     if overlay_fade > 0.0 {
         ui.painter().rect_filled(
             rect,

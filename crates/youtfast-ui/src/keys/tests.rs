@@ -153,10 +153,10 @@ fn video_tab_shortcuts_cycle_and_close_without_player_actions() {
 fn focused_volume_slider_owns_arrows_and_focused_video_space_pauses_once() {
     for video_focus in [false, true] {
         let ctx = egui::Context::default();
-        let id = egui::Id::new("focused-control");
+        let id = egui::Id::unique("focused-control");
         ctx.memory_mut(|m| m.request_focus(id));
         if video_focus {
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("video-keyboard-focus"), id));
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("video-keyboard-focus"), id));
         }
         let mut state = State {
             view: View::Watch,

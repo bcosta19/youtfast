@@ -124,7 +124,7 @@ pub(super) fn seek_preview(
     let bounds = ui.ctx().content_rect();
     let left = (pointer.x - size.x / 2.0)
         .clamp(bounds.left(), (bounds.right() - size.x).max(bounds.left()));
-    egui::Area::new(ui.id().with("seek-preview"))
+    egui::Area::new(ui.scope_id().with("seek-preview"))
         .order(egui::Order::Tooltip)
         .interactable(false)
         .fixed_pos(egui::pos2(

@@ -245,7 +245,7 @@ impl App {
             }
             Action::MarkRenaming { id, name } => {
                 self.state.renaming = Some((id, name));
-                ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("rename account")));
+                ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("rename account")));
             }
             Action::MarkRemoving(id) => self.state.removing = Some(id),
             Action::CancelRemoving => self.state.removing = None,

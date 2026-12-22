@@ -395,7 +395,7 @@ fn rows(ui: &mut Ui, state: &State, actions: &mut Vec<Action>, page: bool) {
                     response.widget_info(|| {
                         let label = widgets::video_accessible_label(state, video, locale);
                         egui::WidgetInfo::selected(
-                            egui::WidgetType::Checkbox,
+                            egui::Role::CheckBox,
                             ui.is_enabled(),
                             checked,
                             label,

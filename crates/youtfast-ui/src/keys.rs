@@ -20,7 +20,7 @@ const DIGITS: [Key; 9] = [
 // owned the keystroke so it cannot also close playback or navigate away.
 pub(super) fn remember_editor(ctx: &egui::Context) {
     let editing = ctx.text_edit_focused();
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("editing-last-frame"), editing));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("editing-last-frame"), editing));
 }
 
 fn search_cursor(ctx: &egui::Context, query: &str, select: bool) {
@@ -43,7 +43,7 @@ fn search_cursor(ctx: &egui::Context, query: &str, select: bool) {
 pub(super) fn focus_filter(ui: &egui::Ui, field: &egui::Response) {
     if ui
         .ctx()
-        .data_mut(|d| d.remove_temp::<bool>(egui::Id::new("focus-filter")))
+        .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("focus-filter")))
         .unwrap_or(false)
     {
         field.request_focus();
@@ -82,7 +82,7 @@ pub(super) fn handle(
     }
     if !state.keys_open && state.player_menu == youtfast_app::PlayerMenu::Closed {
         if ctx
-            .data(|d| d.get_temp::<bool>(egui::Id::new("editing-last-frame")))
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("editing-last-frame")))
             .unwrap_or(false)
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
@@ -95,7 +95,7 @@ pub(super) fn handle(
             return;
         }
         if !state.fullscreen && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) {
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("focus-filter"), true));
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("focus-filter"), true));
             return;
         }
         if ctx.memory(|m| m.had_focus_last_frame(command_line_id()))
@@ -182,8 +182,8 @@ pub(super) fn handle(
     let focus = ctx.memory(|m| m.focused());
     let focused = focus.is_some();
     let player_focused = focus.is_some_and(|id| {
-        ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::new("video-keyboard-focus"))) == Some(id)
-            || ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::new("timeline-keyboard-focus")))
+        ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("video-keyboard-focus"))) == Some(id)
+            || ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("timeline-keyboard-focus")))
                 == Some(id)
     });
     let controls_focused = focused && !player_focused;

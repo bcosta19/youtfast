@@ -15,7 +15,7 @@ fn search_clear_button_has_a_localized_accessible_name() {
             &mut query,
             "Pesquisar",
             Locale::PortugueseBrazil,
-            SearchField::new(Id::new("search"), 240.0),
+            SearchField::new(Id::unique("search"), 240.0),
         );
     });
     output.textures_delta.clear();
@@ -44,7 +44,7 @@ fn embedded_search_button_has_a_name_and_submits_on_click_or_enter() {
     theme::install_fonts(&ctx);
     let locale = Locale::PortugueseBrazil;
     let label = tr(locale, "Search (Enter)");
-    let id = Id::new("embedded search");
+    let id = Id::unique("embedded search");
     let mut query = "texto".to_owned();
     let mut draw = |events| {
         let mut result = (pos2(0.0, 0.0), false);
@@ -186,7 +186,13 @@ fn segmented_thumb_moves_with_track_without_waiting_for_animation() {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(space);
-                segmented_control(ui, &palette, Id::new("segments"), &["5 min", "15 min"], 1);
+                segmented_control(
+                    ui,
+                    &palette,
+                    Id::unique("segments"),
+                    &["5 min", "15 min"],
+                    1,
+                );
             });
         });
         output.textures_delta.clear();

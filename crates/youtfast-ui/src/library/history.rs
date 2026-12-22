@@ -47,7 +47,7 @@ pub fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                 tr(locale, hint).as_ref(),
                 locale,
                 widgets::SearchField::new(
-                    egui::Id::new("history search"),
+                    egui::Id::unique("history search"),
                     220.0_f32.min(ui.available_width()),
                 ),
             );
@@ -252,7 +252,7 @@ fn history_run_heights_cache(
     ctx.data_mut(|data| {
         std::sync::Arc::clone(
             &data
-                .get_temp_mut_or_default::<HistoryRunHeightsHandle>(egui::Id::new(
+                .get_temp_mut_or_default::<HistoryRunHeightsHandle>(egui::Id::unique(
                     "history-run-heights",
                 ))
                 .0,

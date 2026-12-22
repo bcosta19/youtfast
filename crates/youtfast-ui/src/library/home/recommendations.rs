@@ -116,7 +116,7 @@ struct RecommendationPanelState {
 
 #[cfg(test)]
 pub(crate) fn open_recommendation_panel(ctx: &egui::Context) {
-    let panel_id = egui::Id::new("local recommendation settings panel");
+    let panel_id = egui::Id::unique("local recommendation settings panel");
     ctx.data_mut(|data| {
         data.insert_temp(
             panel_id,
@@ -134,7 +134,7 @@ pub(super) fn recommendation_controls(ui: &mut Ui, state: &State, actions: &mut 
     let saved = &state.settings.recommendations;
     let defaults = Recommendations::default();
 
-    let panel_id = egui::Id::new("local recommendation settings panel");
+    let panel_id = egui::Id::unique("local recommendation settings panel");
     let mut panel = ui
         .ctx()
         .data(|data| data.get_temp::<RecommendationPanelState>(panel_id))
@@ -296,8 +296,11 @@ pub(super) fn recommendation_controls(ui: &mut Ui, state: &State, actions: &mut 
 
                 // Ranking & duration segmented filters with clear stacked headings
                 let mut next_choices = saved.clone();
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(18.0, 12.0);
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), 0.0),
+                    Layout::left_to_right(Align::TOP).with_main_wrap(true),
+                    |ui| {
+                        ui.spacing_mut().item_spacing = vec2(18.0, 12.0);
                     recommendation_choice(
                         ui,
                         palette,

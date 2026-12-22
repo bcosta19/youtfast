@@ -11,7 +11,8 @@ mod video;
 pub use controls::{
     ButtonStyle, SearchField, TextInputConfig, button, chip, icon_button, icon_button_lazy,
     icon_text_button, label_pill, nav_item, paint_switch, search_field, search_field_with_submit,
-    segmented_control, segmented_control_if_fits, status_pill, subscribe, text_input, toggle_chip,
+    segmented_control, segmented_control_if_fits, segmented_control_width, status_pill, subscribe,
+    text_input, toggle_chip,
 };
 pub use playlist::{playlist_card, playlist_card_height, playlist_row};
 pub use rich_text::{rich_text, spans_truncated};

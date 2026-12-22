@@ -195,7 +195,7 @@ fn counting_figures_keep_inters_digits_with_either_face() {
         other.families[&egui::FontFamily::Proportional][..]
     );
     assert!(same_font(
-        &other.font_data[TABULAR].font,
+        other.font_data[TABULAR].font.as_ref().as_ref(),
         fastframe_fonts::INTER
     ));
 }

@@ -136,7 +136,7 @@ pub fn show(
                 ui.add_space(24.0);
             }
         });
-        state.watch_scroll_offset = scroll_output.state.offset.y;
+        state.watch_scroll_offset = scroll_output.state.clamped_offset().y;
         if scrolled_past_video
             && state.settings.scroll_miniplayer
             && !state.mini_closed

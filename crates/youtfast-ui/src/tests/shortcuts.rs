@@ -30,7 +30,7 @@ fn the_shortcuts_modal_fits_its_columns_and_keeps_the_padding() {
     let general = text_x("General").expect("the general column is named");
     let player = text_x("Player").expect("the player column is named");
     let rect = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("keys")))
+        .memory(|memory| memory.area_rect(egui::Id::unique("keys")))
         .expect("the modal has an area");
     let right = output
         .shapes
@@ -100,7 +100,7 @@ fn the_shortcuts_modal_follows_a_resized_window() {
             );
             output.textures_delta.clear();
         }
-        ctx.memory(|memory| memory.area_rect(egui::Id::new("keys")))
+        ctx.memory(|memory| memory.area_rect(egui::Id::unique("keys")))
             .expect("the modal has an area")
     };
 

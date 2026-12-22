@@ -6,23 +6,23 @@ use youtfast_app::{PlayerMenu, State};
 use super::{PaletteCacheHandle, cache_id, input_id};
 
 pub(super) fn clear_queue_id() -> egui::Id {
-    egui::Id::new("palette-clear-queue")
+    egui::Id::unique("palette-clear-queue")
 }
 
 fn moved_id() -> egui::Id {
-    egui::Id::new("command-palette-cursor-moved")
+    egui::Id::unique("command-palette-cursor-moved")
 }
 
 pub(super) fn was_open_id() -> egui::Id {
-    egui::Id::new("command-palette-was-open")
+    egui::Id::unique("command-palette-was-open")
 }
 
 pub(super) fn focus_pending_id() -> egui::Id {
-    egui::Id::new("command-palette-focus-pending")
+    egui::Id::unique("command-palette-focus-pending")
 }
 
 fn previous_focus_id() -> egui::Id {
-    egui::Id::new("command-palette-previous-focus")
+    egui::Id::unique("command-palette-previous-focus")
 }
 
 pub(super) fn mark_cursor_moved(ctx: &egui::Context) {

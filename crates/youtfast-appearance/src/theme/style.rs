@@ -618,7 +618,7 @@ pub struct StyleSpec {
 }
 
 fn style_id() -> egui::Id {
-    egui::Id::new("youtfast-interface-style")
+    egui::Id::unique("youtfast-interface-style")
 }
 
 /// The active [`InterfaceStyle`] stored on `ctx`, defaulting to [`InterfaceStyle::default`].

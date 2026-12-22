@@ -11,7 +11,7 @@ pub(super) fn notice_toast(ctx: &egui::Context, state: &State, actions: &mut Vec
     let locale = state.settings.language;
 
     let reveal = ctx.animate_bool_with_easing(
-        egui::Id::new("notice-visible"),
+        egui::Id::unique("notice-visible"),
         state.notice.is_some(),
         egui::emath::easing::cubic_out,
     );
@@ -34,7 +34,7 @@ pub(super) fn notice_toast(ctx: &egui::Context, state: &State, actions: &mut Vec
             0.0
         }
     });
-    egui::Area::new(egui::Id::new("notice"))
+    egui::Area::new(egui::Id::unique("notice"))
         .order(egui::Order::Foreground)
         .anchor(
             egui::Align2::RIGHT_BOTTOM,
