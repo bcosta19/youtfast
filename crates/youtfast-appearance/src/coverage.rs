@@ -158,7 +158,7 @@ mod tests {
     ) -> Option<String> {
         fonts.families[family].iter().find_map(|name| {
             let data = &fonts.font_data[name];
-            let font = skrifa::FontRef::from_index(data.font.as_ref().as_ref(), data.index).ok()?;
+            let font = skrifa::FontRef::from_index(data.bytes(), data.index).ok()?;
             font.charmap()
                 .map(c)
                 .is_some_and(|glyph| glyph.to_u32() != 0)
@@ -300,7 +300,7 @@ mod tests {
         let defaults = egui::FontDefinitions::default();
         if let Some(builtin) = defaults.font_data.get("NotoEmoji-Regular") {
             assert!(
-                (advance(builtin.font.as_ref().as_ref(), '😀') * builtin.tweak.scale
+                (advance(builtin.bytes(), '😀') * builtin.tweak.scale
                     - advance(NOTO_EMOJI, '😀') * EMOJI_SCALE)
                     .abs()
                     < 1e-3

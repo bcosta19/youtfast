@@ -141,11 +141,11 @@ fn shorts_shelf_and_hide_watched_chip_respect_filters() {
     assert_eq!(actions, [Action::SetHideWatched(false)]);
 }
 
-fn find_text_center(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<egui::Pos2> {
-    fn visit(shape: &egui::Shape, needle: &str) -> Option<egui::Pos2> {
+fn find_text_rect(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<Rect> {
+    fn visit(shape: &egui::Shape, needle: &str) -> Option<Rect> {
         match shape {
             egui::Shape::Text(text) if text.galley.text() == needle => {
-                Some(Rect::from_min_size(text.pos, text.galley.size()).center())
+                Some(Rect::from_min_size(text.pos, text.galley.size()))
             }
             egui::Shape::Vec(children) => children.iter().find_map(|child| visit(child, needle)),
             _ => None,
@@ -156,19 +156,29 @@ fn find_text_center(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Opti
         .find_map(|clipped| visit(&clipped.shape, needle))
 }
 
+fn find_text_center(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<egui::Pos2> {
+    find_text_rect(shapes, needle).map(|rect| rect.center())
+}
+
 struct RecommendationControlsDriver<'a> {
     ctx: egui::Context,
     state: &'a State,
+    width: f32,
     actions: Vec<Action>,
 }
 
 impl<'a> RecommendationControlsDriver<'a> {
     fn new(state: &'a State) -> Self {
+        Self::with_width(state, 900.0)
+    }
+
+    fn with_width(state: &'a State, width: f32) -> Self {
         let ctx = egui::Context::default();
         youtfast_appearance::theme::install_fonts(&ctx);
         Self {
             ctx,
             state,
+            width,
             actions: Vec::new(),
         }
     }
@@ -176,7 +186,10 @@ impl<'a> RecommendationControlsDriver<'a> {
     fn frame(&mut self, time: f64, events: Vec<egui::Event>) -> egui::FullOutput {
         let mut output = self.ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 600.0))),
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(self.width, 600.0),
+                )),
                 time: Some(time),
                 events,
                 ..Default::default()
@@ -298,5 +311,46 @@ fn signed_in_loading_account_feed_keeps_local_topic_chips_disabled() {
     assert!(
         driver.actions.is_empty(),
         "disabled chip must not emit SetRecommendations while account feed is loading"
+    );
+}
+
+#[test]
+fn recommendation_choices_wrap_onto_next_row_with_full_segmented_controls() {
+    let state = State::default();
+    let mut driver = RecommendationControlsDriver::with_width(&state, 700.0);
+    let output = driver.open();
+
+    let duration = find_text_rect(&output.shapes, "Duration").expect("Duration heading");
+    let channels = find_text_rect(&output.shapes, "Channels").expect("Channels heading");
+    let priority =
+        find_text_rect(&output.shapes, "Ranking priority").expect("Ranking priority heading");
+    assert!(
+        channels.top() > duration.bottom(),
+        "Channels ({channels:?}) should wrap below Duration ({duration:?})"
+    );
+    assert!(
+        (channels.left() - duration.left()).abs() < 1.0,
+        "wrapped Channels ({channels:?}) should align with Duration's left edge ({duration:?})"
+    );
+    assert!(
+        priority.top() > channels.bottom(),
+        "Ranking priority ({priority:?}) should wrap below Channels ({channels:?})"
+    );
+    assert!(
+        (priority.left() - duration.left()).abs() < 1.0,
+        "wrapped Ranking priority ({priority:?}) should align with Duration's left edge ({duration:?})"
+    );
+
+    let discover = find_text_rect(&output.shapes, "Discover new channels")
+        .expect("Channels segmented control should stay expanded on its wrapped row");
+    let familiar = find_text_rect(&output.shapes, "Favor familiar channels")
+        .expect("Channels segmented control should stay expanded on its wrapped row");
+    assert!(
+        (discover.center().y - familiar.center().y).abs() < 1.0,
+        "wrapped Channels segments should stay on one row: {discover:?} vs {familiar:?}"
+    );
+    assert!(
+        familiar.right() <= 700.0,
+        "wrapped Channels control overflowed the container: {familiar:?}"
     );
 }

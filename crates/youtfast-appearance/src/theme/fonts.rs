@@ -123,7 +123,7 @@ pub(super) fn draws_with_inter(fonts: &egui::FontDefinitions) -> bool {
     fonts
         .font_data
         .get(fastframe_fonts::INTER_REGULAR)
-        .is_some_and(|data| same_font(data.font.as_ref().as_ref(), fastframe_fonts::INTER))
+        .is_some_and(|data| same_font(data.bytes(), fastframe_fonts::INTER))
 }
 
 pub(super) fn same_font(font: &[u8], inter: &[u8]) -> bool {

@@ -287,9 +287,10 @@ pub(super) fn recommendation_choice<T: Copy + PartialEq>(
     let desired_width = if control_width <= max_row_width {
         control_width.max(label_width)
     } else {
-        label_width.max(160.0).min(max_row_width)
+        label_width.max(160.0)
     }
-    .ceil();
+    .ceil()
+    .min(max_row_width);
 
     ui.allocate_ui_with_layout(
         vec2(desired_width, 0.0),

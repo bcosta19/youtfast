@@ -301,44 +301,45 @@ pub(super) fn recommendation_controls(ui: &mut Ui, state: &State, actions: &mut 
                     Layout::left_to_right(Align::TOP).with_main_wrap(true),
                     |ui| {
                         ui.spacing_mut().item_spacing = vec2(18.0, 12.0);
-                    recommendation_choice(
-                        ui,
-                        palette,
-                        locale,
-                        "Duration",
-                        &mut next_choices.duration,
-                        &[
-                            (Duration::Any, "Any duration"),
-                            (Duration::Short, "Under 4 minutes"),
-                            (Duration::Medium, "4–20 minutes"),
-                            (Duration::Long, "Over 20 minutes"),
-                        ],
-                    );
-                    recommendation_choice(
-                        ui,
-                        palette,
-                        locale,
-                        "Channels",
-                        &mut next_choices.channels,
-                        &[
-                            (Channels::Balanced, "Balanced"),
-                            (Channels::Discover, "Discover new channels"),
-                            (Channels::Familiar, "Favor familiar channels"),
-                        ],
-                    );
-                    recommendation_choice(
-                        ui,
-                        palette,
-                        locale,
-                        "Ranking priority",
-                        &mut next_choices.priority,
-                        &[
-                            (Priority::Balanced, "Balanced"),
-                            (Priority::Recent, "Recent uploads"),
-                            (Priority::FewerViews, "Fewer views"),
-                        ],
-                    );
-                });
+                        recommendation_choice(
+                            ui,
+                            palette,
+                            locale,
+                            "Duration",
+                            &mut next_choices.duration,
+                            &[
+                                (Duration::Any, "Any duration"),
+                                (Duration::Short, "Under 4 minutes"),
+                                (Duration::Medium, "4–20 minutes"),
+                                (Duration::Long, "Over 20 minutes"),
+                            ],
+                        );
+                        recommendation_choice(
+                            ui,
+                            palette,
+                            locale,
+                            "Channels",
+                            &mut next_choices.channels,
+                            &[
+                                (Channels::Balanced, "Balanced"),
+                                (Channels::Discover, "Discover new channels"),
+                                (Channels::Familiar, "Favor familiar channels"),
+                            ],
+                        );
+                        recommendation_choice(
+                            ui,
+                            palette,
+                            locale,
+                            "Ranking priority",
+                            &mut next_choices.priority,
+                            &[
+                                (Priority::Balanced, "Balanced"),
+                                (Priority::Recent, "Recent uploads"),
+                                (Priority::FewerViews, "Fewer views"),
+                            ],
+                        );
+                    },
+                );
                 if &next_choices != saved {
                     actions.push(Action::SetRecommendations(next_choices));
                 }

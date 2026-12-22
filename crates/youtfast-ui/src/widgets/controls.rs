@@ -481,49 +481,31 @@ pub fn segmented_control_if_fits(
     segmented_control_inner(ui, palette, id, labels, selected, true)
 }
 
-/// Width a [`segmented_control`] with `labels` and `selected` will occupy.
-pub fn segmented_control_width(ui: &Ui, labels: &[&str], selected: usize) -> f32 {
-    if labels.is_empty() {
-        return 0.0;
-    }
-    let pad = 3.0;
-    let selected = selected.min(labels.len() - 1);
-    let content_width: f32 = labels
-        .iter()
-        .enumerate()
-        .map(|(index, label)| {
-            let font = if index == selected {
-                theme::semibold(13.0)
-            } else {
-                theme::medium(13.0)
-            };
-            let galley =
-                ui.painter()
-                    .layout_no_wrap((*label).to_owned(), font, Color32::PLACEHOLDER);
-            (galley.size().x + 20.0).max(52.0)
-        })
-        .sum();
-    content_width + pad * 2.0
+const SEGMENTED_PAD: f32 = 3.0;
+
+struct MeasuredSegment {
+    offset: f32,
+    width: f32,
+    galley: std::sync::Arc<egui::Galley>,
 }
 
-fn segmented_control_inner(
-    ui: &mut Ui,
-    palette: &Palette,
-    id: egui::Id,
-    labels: &[&str],
-    selected: usize,
-    require_fit: bool,
-) -> Option<Option<usize>> {
+struct MeasuredSegments {
+    segments: Vec<MeasuredSegment>,
+    content_width: f32,
+    total_width: f32,
+}
+
+fn measure_segments(ui: &Ui, labels: &[&str], selected: usize) -> MeasuredSegments {
     if labels.is_empty() {
-        return Some(None);
+        return MeasuredSegments {
+            segments: Vec::new(),
+            content_width: 0.0,
+            total_width: 0.0,
+        };
     }
-    let spec = style_spec(ui);
-    let pad = 3.0;
-    let height = 32.0;
-    let seg_height = height - 2.0 * pad;
     let selected = selected.min(labels.len() - 1);
     let mut content_width = 0.0;
-    let segments: Vec<_> = labels
+    let segments = labels
         .iter()
         .enumerate()
         .map(|(index, label)| {
@@ -538,10 +520,46 @@ fn segmented_control_inner(
             let width = (galley.size().x + 20.0).max(52.0);
             let offset = content_width;
             content_width += width;
-            (offset, width, galley)
+            MeasuredSegment {
+                offset,
+                width,
+                galley,
+            }
         })
         .collect();
-    let total_width = content_width + pad * 2.0;
+    MeasuredSegments {
+        segments,
+        content_width,
+        total_width: content_width + SEGMENTED_PAD * 2.0,
+    }
+}
+
+/// Width a [`segmented_control`] with `labels` and `selected` will occupy.
+pub fn segmented_control_width(ui: &Ui, labels: &[&str], selected: usize) -> f32 {
+    measure_segments(ui, labels, selected).total_width
+}
+
+fn segmented_control_inner(
+    ui: &mut Ui,
+    palette: &Palette,
+    id: egui::Id,
+    labels: &[&str],
+    selected: usize,
+    require_fit: bool,
+) -> Option<Option<usize>> {
+    if labels.is_empty() {
+        return Some(None);
+    }
+    let spec = style_spec(ui);
+    let pad = SEGMENTED_PAD;
+    let height = 32.0;
+    let seg_height = height - 2.0 * pad;
+    let selected = selected.min(labels.len() - 1);
+    let MeasuredSegments {
+        segments,
+        content_width,
+        total_width,
+    } = measure_segments(ui, labels, selected);
     if require_fit && ui.available_width() < total_width {
         return None;
     }
@@ -567,7 +585,8 @@ fn segmented_control_inner(
         egui::StrokeKind::Inside,
     );
 
-    let (target_x, target_w, _) = segments[selected];
+    let target = &segments[selected];
+    let (target_x, target_w) = (target.offset, target.width);
     // Animate within the track so moving or resizing it cannot leave the thumb behind.
     let animate = |edge, fraction| {
         ui.ctx()
@@ -600,7 +619,15 @@ fn segmented_control_inner(
     super::paint_tactile_bevel(ui, palette, thumb_rect, spec.ctrl_radius);
 
     let mut chosen = None;
-    for (index, (offset, width, galley)) in segments.into_iter().enumerate() {
+    for (
+        index,
+        MeasuredSegment {
+            offset,
+            width,
+            galley,
+        },
+    ) in segments.into_iter().enumerate()
+    {
         let seg_rect = Rect::from_min_size(
             pos2(content_left + offset, content_top),
             vec2(width, seg_height),

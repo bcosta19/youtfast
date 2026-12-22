@@ -669,7 +669,7 @@ mod tests {
         face.apply(&mut fonts);
         for (position, weight) in Weight::ALL.iter().enumerate() {
             assert_eq!(
-                fonts.font_data[weight.name()].font.as_ref().as_ref()[4],
+                fonts.font_data[weight.name()].bytes()[4],
                 position as u8 + 1
             );
         }

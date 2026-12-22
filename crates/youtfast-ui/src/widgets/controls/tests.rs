@@ -212,6 +212,36 @@ fn segmented_thumb_moves_with_track_without_waiting_for_animation() {
 }
 
 #[test]
+fn segmented_control_width_matches_rendered_track_width() {
+    let ctx = egui::Context::default();
+    theme::install_fonts(&ctx);
+    let palette = Palette::dark();
+    let labels = ["Any duration", "Under 4 minutes", "4–20 minutes"];
+    let mut empty_width = f32::NAN;
+    let mut measured = 0.0;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        empty_width = segmented_control_width(ui, &[], 0);
+        measured = segmented_control_width(ui, &labels, 1);
+        segmented_control(ui, &palette, Id::unique("measured-segments"), &labels, 1);
+    });
+    output.textures_delta.clear();
+    assert_eq!(empty_width, 0.0);
+    let track = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if (rect.rect.height() - 32.0).abs() < 0.1 => Some(rect.rect),
+            _ => None,
+        })
+        .expect("segmented control track");
+    assert!(
+        (measured - track.width()).abs() < 0.01,
+        "measured width {measured} differed from rendered track width {}",
+        track.width()
+    );
+}
+
+#[test]
 fn chip_uses_pill_corners() {
     let ctx = egui::Context::default();
     youtfast_appearance::theme::install_fonts(&ctx);
