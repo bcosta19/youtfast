@@ -22,7 +22,7 @@ pub(crate) use video::{
 };
 pub use video::{
     short_uv, video_card, video_card_height, video_interactions, video_interactions_at, video_row,
-    video_row_large, watched,
+    video_row_large, watched, watched_progress,
 };
 
 use youtfast_i18n::{Locale, format as trf, gettext as tr};

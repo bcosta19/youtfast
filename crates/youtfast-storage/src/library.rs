@@ -30,8 +30,8 @@ use crate::sync::SyncMetadata;
 use serialization::RawLibrary;
 use youtfast_core::model::{AccountSource, Channel, Video};
 
-pub use history::RESUME_MARGIN;
 pub use playlists::DevicePlaylist;
+pub use youtfast_core::model::RESUME_MARGIN;
 
 /// History keeps the most recent this many videos.
 pub(crate) const HISTORY_LIMIT: usize = 1000;
@@ -139,14 +139,21 @@ pub struct Account {
     pub source: AccountSource,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Watched {
     pub video: Video,
     /// Unix seconds.
     pub at: i64,
-    /// Where it was left, in seconds; zero once finished.
+    /// Where it was left, in seconds; zero when unstarted or finished.
     #[serde(default)]
     pub position: f64,
+    /// Whether the video was explicitly finished (as opposed to unstarted at 0s).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub finished: bool,
 }
 
 /// An imported watch entry, whose source may not supply resume data.

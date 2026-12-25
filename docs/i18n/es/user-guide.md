@@ -63,7 +63,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Ctrl/Cmd+Enter, Q, W, X | En el vídeo enfocado, abrir pestaña, añadir a la cola, alternar Ver más tarde, seleccionar |
 | S, =, Enter, Shift+Esc | Saltar segmento disponible, restablecer velocidad, reproducir durante la cuenta atrás, cerrar minirreproductor |
 
-La paleta también encuentra canales, pestañas y listas locales. Sin resultados, usa Ctrl/Cmd+Enter para buscar explícitamente en YouTube. Arrastra las pestañas para ordenarlas o haz clic derecho para ver opciones. Reabrir recupera solo el vídeo en la misma sesión de cuenta, con la reanudación habitual.
+La paleta también encuentra canales, pestañas y listas locales. Sin resultados, usa Ctrl/Cmd+Enter para buscar explícitamente en YouTube. Arrastra las pestañas para ordenarlas o haz clic derecho para ver opciones. Reabrir recupera solo el vídeo en la misma sesión de cuenta, con la reanudación habitual. Las pestañas de vídeo abiertas (hasta 50) se guardan en este dispositivo y se vuelven a abrir en segundo plano al iniciar, sin reproducción automática; quedan excluidas de las copias de seguridad y de la sincronización entre dispositivos.
 
 Mantén Espacio durante la reproducción para 2× temporal. Usa la rueda sobre el volumen o en pantalla completa. En PiP usa M, flechas, J/L, P para volver o Esc para cerrar. Al transmitir, Enter envía el campo activo y Esc cierra la ventana. Borrar el historial, la cola, los vídeos ocultos o las velocidades por canal requiere confirmación.
 
@@ -436,8 +436,8 @@ sincronización, actualiza ambos ordenadores y genera una clave nueva.
 - **Separate** (separado; la opción predeterminada) mantiene separadas las listas de Cuenta y Este dispositivo.
 - **Merged in YouTFast** (combinado en YouTFast) abre el Historial en **Todos**, combinando ambas listas sin
   vídeos duplicados. **Cuenta** y **Este dispositivo** siguen disponibles como filtros.
-  La búsqueda filtra la lista combinada; las posiciones de reanudación locales y las
-  marcas de visto tienen prioridad. No se envía nada a YouTube.
+  La búsqueda filtra la lista combinada; las notas locales de vídeo visto
+  siguen viniendo de este dispositivo. No se envía nada a YouTube.
 - **Merged and sent to YouTube** (combinado y enviado a YouTube) además informa de los vídeos que realmente
   empiezan a reproducirse aquí, tras dos segundos de reproducción activa, a la cuenta
   activa cuando empieza la reproducción. Los Shorts que se pasan rápidamente no se
@@ -451,8 +451,13 @@ la cuenta tiene etiquetas de día en lugar de horas de reproducción exactas, el
 entre ambas fuentes es aproximado; las etiquetas de día desconocidas conservan el
 orden de la cuenta. El botón de quitar solo está disponible para los vídeos guardados
 en este dispositivo y solo elimina esa entrada local.
-El historial de la cuenta sigue siendo de solo lectura para las eliminaciones. La
-opción no tiene efecto sin la sesión iniciada.
+El historial de la cuenta sigue siendo de solo lectura para las eliminaciones.
+Con la sesión iniciada y el historial de la cuenta activado, la reanudación de
+la reproducción y las barras de progreso de las tarjetas combinan el progreso de
+la cuenta y del dispositivo — dando prioridad al día de visualización más
+reciente o, en el mismo día, a la finalización y al progreso más avanzado — y
+actualizan el historial de la cuenta al cargar vistas como máximo cada 5 minutos
+sin interrumpir la reproducción. La opción no tiene efecto sin la sesión iniciada.
 
 Si un archivo de biblioteca o de configuración no se puede leer, se hace una copia de
 seguridad antes de poder guardar los valores predeterminados. Un fallo de lectura o

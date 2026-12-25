@@ -552,7 +552,7 @@ impl SyncSnapshot {
             .sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.video.id.cmp(&b.video.id)));
         self.history.retain_mut(|watched| {
             watched.video.channel_avatar = None;
-            if !watched.position.is_finite() || watched.position < 0.0 {
+            if watched.finished || !watched.position.is_finite() || watched.position < 0.0 {
                 watched.position = 0.0;
             }
             !watched.video.id.trim().is_empty() && seen_hist.insert(watched.video.id.clone())

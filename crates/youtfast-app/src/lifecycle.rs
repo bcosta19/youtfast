@@ -247,7 +247,13 @@ impl App {
         {
             return false;
         }
-        let tabs: Vec<_> = self.state.video_tabs.videos().cloned().collect();
+        let tabs: Vec<_> = self
+            .state
+            .video_tabs
+            .videos()
+            .take(limit)
+            .cloned()
+            .collect();
         self.state.library.set_open_tabs(tabs)
     }
 

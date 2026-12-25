@@ -4,10 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::{HISTORY_LIMIT, Library, Watched, take_first};
-use youtfast_core::model::Video;
-
-/// A video left within this many seconds of its start or end starts over.
-pub const RESUME_MARGIN: f64 = 15.0;
+use youtfast_core::model::{RESUME_MARGIN, Video};
 
 impl Library {
     /// Device watch history, most recent first.
@@ -55,14 +52,15 @@ impl Library {
         let at = sync.record_watch_timestamp(&video.id, now);
         sync.removed_history.remove(&video.id);
         let history = Arc::make_mut(&mut self.history);
-        let position = take_first(history, |watched| watched.video.id == video.id)
-            .map_or(0.0, |watched| watched.position);
+        let (position, finished) = take_first(history, |watched| watched.video.id == video.id)
+            .map_or((0.0, false), |watched| (watched.position, watched.finished));
         history.insert(
             0,
             Watched {
                 video,
                 at,
                 position,
+                finished,
             },
         );
         history.truncate(HISTORY_LIMIT);
@@ -80,11 +78,18 @@ impl Library {
         self.history.get(index)
     }
 
+    /// Saved unfinished watch progress in seconds, without the resume minimum.
+    pub fn watch_progress(&self, video_id: &str) -> Option<f64> {
+        let watched = self.watched_entry(video_id)?;
+        (!watched.finished && watched.position.is_finite() && watched.position > 0.0)
+            .then_some(watched.position)
+    }
+
     /// Where to start the video: where it was left, unless that was right at
     /// its start or end.
     pub fn resume_position(&self, video_id: &str) -> Option<f64> {
-        let position = self.watched_entry(video_id)?.position;
-        (position >= RESUME_MARGIN).then_some(position)
+        self.watch_progress(video_id)
+            .filter(|&position| position >= RESUME_MARGIN)
     }
 
     /// Remembers where the video was left. Near its end counts as finished,
@@ -97,11 +102,16 @@ impl Library {
             return;
         };
         let finished = duration > 0.0 && position >= duration - RESUME_MARGIN;
-        watched.position = if finished || !position.is_finite() {
-            0.0
+        if finished {
+            watched.position = 0.0;
+            watched.finished = true;
+        } else if position.is_finite() && position > 0.0 {
+            watched.position = position;
+            watched.finished = false;
         } else {
-            position
-        };
+            watched.position = 0.0;
+            watched.finished = false;
+        }
         let watched_at = watched.at;
         Arc::make_mut(&mut self.sync).touch_position(
             video_id,
@@ -117,6 +127,7 @@ impl Library {
         };
         if let Some(watched) = Arc::make_mut(&mut self.history).get_mut(index) {
             watched.position = 0.0;
+            watched.finished = true;
             let watched_at = watched.at;
             Arc::make_mut(&mut self.sync).touch_position(
                 video_id,

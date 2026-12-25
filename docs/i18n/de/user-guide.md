@@ -62,7 +62,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Ctrl/Cmd+Enter, Q, W, X | Am Videocursor Tab öffnen, einreihen, Später ansehen umschalten, auswählen |
 | S, =, Enter, Shift+Esc | Angebotenes Segment überspringen, Tempo zurücksetzen, beim Countdown starten, Miniplayer schließen |
 
-Die Palette findet auch Kanäle, Tabs und lokale Playlists. Ohne Treffer startet Ctrl/Cmd+Enter eine Suche auf YouTube. Ziehen Sie Tabs zum Sortieren oder öffnen Sie das Kontextmenü per Rechtsklick. Erneutes Öffnen stellt nur das Video in derselben Kontositzung mit der normalen Fortsetzung wieder her.
+Die Palette findet auch Kanäle, Tabs und lokale Playlists. Ohne Treffer startet Ctrl/Cmd+Enter eine Suche auf YouTube. Ziehen Sie Tabs zum Sortieren oder öffnen Sie das Kontextmenü per Rechtsklick. Erneutes Öffnen stellt nur das Video in derselben Kontositzung mit der normalen Fortsetzung wieder her. Geöffnete Video-Tabs (bis zu 50) werden lokal auf diesem Gerät gespeichert und beim Start im Hintergrund ohne automatische Wiedergabe wieder geöffnet; sie sind von Backups und der Gerätesynchronisierung ausgeschlossen.
 
 Halten Sie die Leertaste während der Wiedergabe für vorübergehend 2× gedrückt. Nutzen Sie das Mausrad am Lautstärkeregler oder im Vollbild. Im PiP funktionieren M, Pfeile, J/L, P zur Rückkehr und Esc zum Schließen. Beim Streamen bestätigt Enter das aktive Feld und Esc schließt das Fenster. Das Löschen von Verlauf, Warteschlange, ausgeblendeten Videos oder Kanalgeschwindigkeiten erfordert eine Bestätigung.
 
@@ -446,7 +446,7 @@ angemeldet sind:
 - **Merged in YouTFast** (in YouTFast zusammengeführt) öffnet den Verlauf auf **Alle** und kombiniert
   beide Listen ohne doppelte Videos. **Konto** und **Dieses Gerät** bleiben als
   Filter verfügbar. Die Suche filtert die kombinierte Liste; lokale
-  Fortsetzungspositionen und Gesehen-Markierungen haben Vorrang. Nichts wird an
+  Gesehen-Hinweise stammen weiterhin von diesem Gerät. Nichts wird an
   YouTube gesendet.
 - **Merged and sent to YouTube** (zusammengeführt und an YouTube gesendet) meldet außerdem Videos, deren
   Wiedergabe hier tatsächlich beginnt, nach zwei Sekunden aktiver Wiedergabe an
@@ -463,7 +463,13 @@ Reihenfolge zwischen den beiden Quellen eine Annäherung; unbekannte
 Tagesbezeichnungen behalten die Reihenfolge des Kontos. Die Schaltfläche zum
 Entfernen ist nur für Videos verfügbar, die auf diesem Gerät gespeichert sind,
 und löscht nur diesen lokalen Eintrag. Der Kontoverlauf bleibt für das Löschen
-schreibgeschützt. Die Einstellung hat keine Wirkung, solange Sie abgemeldet sind.
+schreibgeschützt. Wenn Sie angemeldet sind und der Kontoverlauf aktiv ist,
+führen die Wiedergabefortsetzung und die Fortschrittsbalken der Videokarten den
+Fortschritt von Konto und Gerät zusammen — mit Vorrang für den neueren
+Wiedergabetag oder, am selben Tag, für den Abschluss und den weiteren
+Fortschritt — und aktualisieren den Kontoverlauf beim Laden von Ansichten
+höchstens alle 5 Minuten, ohne die Wiedergabe zu unterbrechen. Die Einstellung
+hat keine Wirkung, solange Sie abgemeldet sind.
 
 Eine unlesbare Mediathek- oder Einstellungsdatei wird gesichert, bevor
 Standardwerte gespeichert werden können. Ein Lese- oder Sicherungsfehler stoppt

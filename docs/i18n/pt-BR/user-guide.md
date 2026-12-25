@@ -61,7 +61,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Ctrl/Cmd+Enter, Q, W, X | No vídeo em foco, abrir aba, enfileirar, alternar Assistir mais tarde, selecionar |
 | S, =, Enter, Shift+Esc | Pular segmento disponível, restaurar velocidade, reproduzir na contagem regressiva, fechar miniplayer |
 
-A paleta também encontra canais, abas e playlists locais. Sem resultados, use Ctrl/Cmd+Enter para pesquisar explicitamente no YouTube. Arraste as abas para reordená-las ou clique com o botão direito para ver opções. Reabrir recupera apenas o vídeo na mesma sessão da conta, com a retomada normal.
+A paleta também encontra canais, abas e playlists locais. Sem resultados, use Ctrl/Cmd+Enter para pesquisar explicitamente no YouTube. Arraste as abas para reordená-las ou clique com o botão direito para ver opções. Reabrir recupera apenas o vídeo na mesma sessão da conta, com a retomada normal. As abas de vídeo abertas (até 50) são salvas neste dispositivo e reabertas em segundo plano ao iniciar, sem reprodução automática; elas ficam fora dos backups e da sincronização entre dispositivos.
 
 Segure Espaço na reprodução para 2× temporário. Use a roda sobre o volume ou em tela cheia. No PiP, use M, setas, J/L, P para voltar ou Esc para fechar. Na transmissão, Enter envia o campo em foco e Esc fecha a janela. Limpar histórico, fila, vídeos ocultos ou velocidades por canal exige confirmação.
 
@@ -423,8 +423,8 @@ uma conta conectada:
 - **Separado** (o padrão) mantém separadas as listas Conta e Este dispositivo.
 - **Unificado no YouTFast** abre o Histórico em **Todos**, combinando as duas
   listas sem vídeos duplicados. **Conta** e **Este dispositivo** continuam
-  disponíveis como filtros. A pesquisa filtra a lista combinada; as posições de
-  retomada e as marcações de assistido locais têm prioridade. Nada é enviado ao
+  disponíveis como filtros. A pesquisa filtra a lista combinada; as notas de
+  assistido locais continuam vindo deste dispositivo. Nada é enviado ao
   YouTube.
 - **Unificado e enviado ao YouTube** também informa os vídeos que de fato começam
   a ser reproduzidos aqui, após dois segundos de reprodução ativa, à conta ativa
@@ -439,8 +439,13 @@ tem rótulos de dia, e não horários exatos de exibição, a ordem entre as dua
 fontes é aproximada; rótulos de dia desconhecidos mantêm a ordem da conta. O
 botão de remover só está disponível para vídeos guardados neste dispositivo e
 apaga apenas essa entrada local.
-O histórico da conta continua somente leitura quanto à exclusão. A configuração
-não tem efeito sem uma conta conectada.
+O histórico da conta continua somente leitura quanto à exclusão. Com a conta
+conectada e o histórico da conta ativo, a retomada da reprodução e as barras de
+progresso dos cartões combinam o progresso da conta e do dispositivo —
+preferindo o dia de exibição mais recente ou, no mesmo dia, a conclusão e o
+progresso mais avançado — atualizando o histórico da conta ao carregar telas no
+máximo a cada 5 minutos sem interromper a reprodução. A configuração não tem
+efeito sem uma conta conectada.
 
 Um arquivo de biblioteca ou de configurações ilegível ganha uma cópia de
 segurança antes que os valores padrão possam ser salvos. Uma falha de leitura ou

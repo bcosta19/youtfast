@@ -291,7 +291,7 @@ fn history_row(
         note
     });
     let video = row.video;
-    let fraction = widgets::watched(state, video);
+    let fraction = widgets::watched_progress(state, video);
     let selected = state.is_cursor(index);
     ui.push_id(&video.id, |ui| {
         ui.horizontal(|ui| {
@@ -376,6 +376,7 @@ mod tests {
                     video: Video::from_id("device-only".into()),
                     at: 0,
                     position: 0.0,
+                    finished: false,
                 }]);
                 let mut output = ctx.run_ui(
                     egui::RawInput {
@@ -455,6 +456,7 @@ mod tests {
             video: local,
             at: 0,
             position: 42.0,
+            finished: false,
         }]);
         assert_eq!(state.history_source(), None);
         assert_eq!(state.source(), Source::Account);
@@ -503,6 +505,7 @@ mod tests {
                         video: Video::from_id(format!("history{index:04}")),
                         at: 0,
                         position: 0.0,
+                        finished: false,
                     })
                     .collect(),
             );
@@ -543,6 +546,7 @@ mod tests {
                 video,
                 at,
                 position: 0.0,
+                finished: false,
             }
         };
         let mut state = State {

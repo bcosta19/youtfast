@@ -90,7 +90,12 @@ pub struct State {
     pub playlists_query: String,
     pub history_filter: youtfast_logic::history::HistoryFilter,
     pub history_needs_refresh: bool,
+    /// When the current `account_history` snapshot was successfully fetched.
     pub history_requested_at: Option<i64>,
+    #[doc(hidden)]
+    pub history_refresh_at: Option<i64>,
+    #[doc(hidden)]
+    pub history_refresh_in_flight: bool,
     pub channel_order: innertube::ChannelOrder,
     pub playlist_details: Option<innertube::PlaylistDetails>,
     pub can_go_back: bool,
@@ -495,10 +500,11 @@ impl State {
         }
     }
 
-    /// Where to resume `video_id`, merging device progress with the signed-in
-    /// account's watch history when available.
-    pub fn resume_position(&self, video_id: &str) -> Option<f64> {
-        let position = if self.signed_in() {
+    /// Unfinished watch progress in seconds for `video_id`, merging device
+    /// progress with the signed-in account's watch history when available.
+    /// Does not apply the [`youtfast_core::model::RESUME_MARGIN`] minimum.
+    pub fn watch_progress(&self, video_id: &str) -> Option<f64> {
+        if self.signed_in() {
             let items = self.account_history.items();
             let account = self
                 .account_history_index
@@ -506,18 +512,22 @@ impl State {
                 .index(items, self.account_history_generation, video_id)
                 .and_then(|index| items.get(index));
             if let Some(account) = account {
-                youtfast_logic::history::resume(
+                return youtfast_logic::history::resume(
                     self.library.watched_entry(video_id),
                     account,
-                    youtfast_core::util::now(),
-                )?
-            } else {
-                return self.library.resume_position(video_id);
+                    self.history_requested_at
+                        .unwrap_or_else(youtfast_core::util::now),
+                );
             }
-        } else {
-            return self.library.resume_position(video_id);
-        };
-        (position >= youtfast_storage::library::RESUME_MARGIN).then_some(position)
+        }
+        self.library.watch_progress(video_id)
+    }
+
+    /// Where to resume `video_id`, merging device progress with the signed-in
+    /// account's watch history when available.
+    pub fn resume_position(&self, video_id: &str) -> Option<f64> {
+        self.watch_progress(video_id)
+            .filter(|&position| position >= youtfast_core::model::RESUME_MARGIN)
     }
 
     /// Whether `video` passes local hidden/blocked and `hide_watched` filters
@@ -589,6 +599,7 @@ mod tests {
             left: Some(240.0),
         }]);
         state.account_history_generation = 1;
+        state.history_requested_at = Some(now);
 
         // Signed out ignores account history.
         assert_eq!(state.resume_position("vid"), Some(30.0));
@@ -597,10 +608,81 @@ mod tests {
         state.account = AccountState::SignedIn(1);
         assert_eq!(state.resume_position("vid"), Some(240.0));
 
-        // Progress below RESUME_MARGIN restarts from the beginning.
+        // Progress below RESUME_MARGIN shows as watch_progress but restarts playback.
         state.account_history.items_mut()[0].left = Some(10.0);
         state.library.set_position("vid", 10.0, 600.0);
         state.account_history_generation += 1;
+        assert_eq!(state.watch_progress("vid"), Some(10.0));
         assert_eq!(state.resume_position("vid"), None);
+    }
+
+    #[test]
+    fn account_history_index_handles_same_length_replacement_and_midnight_anchor() {
+        let fetch_day = 1_000 * 86_400 + 23 * 3_600 + 55 * 60;
+        let next_day = 1_001 * 86_400 + 5 * 60;
+        let mut video = Video::from_id("vid-a".into());
+        video.duration = Some(600.0);
+        let mut state = State {
+            account: AccountState::SignedIn(1),
+            account_history: Listing::Ready(vec![HistoryRow {
+                video: video.clone(),
+                when: Some("Today".into()),
+                left: Some(0.0),
+            }]),
+            account_history_generation: 1,
+            history_requested_at: Some(fetch_day),
+            ..State::default()
+        };
+        // Device watched on the next day after account history was fetched:
+        // "Today" stays anchored to fetch_day, so the newer device progress wins.
+        state.library.record_watch(video.clone(), next_day);
+        state.library.set_position("vid-a", 180.0, 600.0);
+        assert_eq!(state.resume_position("vid-a"), Some(180.0));
+
+        // Same-length replacement invalidates AccountHistoryIndex via generation.
+        let mut other = Video::from_id("vid-b".into());
+        other.duration = Some(600.0);
+        state.account_history = Listing::Ready(vec![HistoryRow {
+            video: other,
+            when: Some("Today".into()),
+            left: Some(300.0),
+        }]);
+        state.account_history_generation += 1;
+        assert_eq!(state.resume_position("vid-a"), Some(180.0));
+        assert_eq!(state.resume_position("vid-b"), Some(300.0));
+
+        // Signing out stops consulting account history.
+        state.account = AccountState::SignedOut;
+        assert_eq!(state.resume_position("vid-b"), None);
+    }
+
+    #[test]
+    fn unstarted_record_watch_preserves_device_position_and_account_progress() {
+        let now = youtfast_core::util::now();
+        let mut video = Video::from_id("vid".into());
+        video.duration = Some(600.0);
+        let mut state = State {
+            account: AccountState::SignedIn(1),
+            account_history: Listing::Ready(vec![HistoryRow {
+                video: video.clone(),
+                when: Some("Today".into()),
+                left: Some(240.0),
+            }]),
+            account_history_generation: 1,
+            history_requested_at: Some(now),
+            ..State::default()
+        };
+        // Recording a watch without writing a premature set_position preserves
+        // the account progress and never creates sync.position_at metadata.
+        state.library.record_watch(video.clone(), now);
+        assert_eq!(state.library.watched_entry("vid").unwrap().position, 0.0);
+        assert!(!state.library.watched_entry("vid").unwrap().finished);
+        assert_eq!(state.resume_position("vid"), Some(240.0));
+
+        // Existing local progress also survives another record_watch call.
+        state.library.set_position("vid", 90.0, 600.0);
+        state.library.record_watch(video, now + 1);
+        assert_eq!(state.library.resume_position("vid"), Some(90.0));
+        assert_eq!(state.resume_position("vid"), Some(240.0));
     }
 }

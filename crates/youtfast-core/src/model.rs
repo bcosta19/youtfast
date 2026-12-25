@@ -7,6 +7,9 @@ mod sponsor;
 
 pub use sponsor::{Segment, SegmentAction, SponsorBehavior, SponsorCategories, SponsorCategory};
 
+/// A video left within this many seconds of its start or end starts over.
+pub const RESUME_MARGIN: f64 = 15.0;
+
 /// A video as a search result, a feed entry, or the one being watched.
 /// Also what the library stores, so new fields need `#[serde(default)]`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

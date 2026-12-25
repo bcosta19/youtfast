@@ -165,8 +165,13 @@ impl App {
                 }
             }
             (Slot::History, Ok(Payload::History { items, more })) => {
+                let now = util::now();
                 state.history_more = more;
                 state.history_more_state = Fetch::Idle;
+                state.history_refresh_in_flight = false;
+                state.history_needs_refresh = false;
+                state.history_requested_at = Some(now);
+                state.history_refresh_at = Some(now);
                 put(&mut state.account_history, Ok(items));
                 state.account_history_generation += 1;
             }
@@ -327,9 +332,13 @@ impl App {
                 }
             }
             (Slot::History, Err(error)) => {
+                let was_background = std::mem::take(&mut state.history_refresh_in_flight);
                 if matches!(state.history_more_state, Fetch::Loading) {
                     state.history_more_state = Fetch::Failed(error);
+                } else if was_background && matches!(state.account_history, Listing::Ready(_)) {
+                    state.history_refresh_at = None;
                 } else {
+                    state.history_refresh_at = None;
                     put(&mut state.account_history, Err(error));
                     state.account_history_generation += 1;
                 }

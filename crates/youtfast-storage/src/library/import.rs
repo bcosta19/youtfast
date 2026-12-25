@@ -70,6 +70,7 @@ impl Library {
                         && let Some(position) = position
                     {
                         known.position = position;
+                        known.finished = position == 0.0;
                         sync.touch_position(&known.video.id, watched.at, now);
                     }
                     known.at = known.at.max(watched.at);
@@ -85,6 +86,7 @@ impl Library {
                         video: watched.video,
                         at: watched.at,
                         position: position.unwrap_or_default(),
+                        finished: position == Some(0.0),
                     });
                 }
             }

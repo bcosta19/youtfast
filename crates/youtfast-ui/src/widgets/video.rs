@@ -273,13 +273,21 @@ fn video_text(
     channel_rect
 }
 
+fn watched_fraction(left: Option<f64>, duration: Option<f64>) -> Option<f32> {
+    let duration = duration.filter(|duration| duration.is_finite() && *duration > 0.0)?;
+    let left = left?;
+    Some((left / duration).clamp(0.0, 1.0) as f32)
+}
+
 /// The part of `video` watched (0..=1), from its merged resume position.
 pub fn watched(state: &State, video: &Video) -> Option<f32> {
-    let duration = video
-        .duration
-        .filter(|duration| duration.is_finite() && *duration > 0.0)?;
-    let left = state.resume_position(&video.id)?;
-    Some((left / duration).clamp(0.0, 1.0) as f32)
+    watched_fraction(state.resume_position(&video.id), video.duration)
+}
+
+/// The part of `video` watched (0..=1) without applying the resume minimum,
+/// so History rows can match their "left at" timestamp.
+pub fn watched_progress(state: &State, video: &Video) -> Option<f32> {
+    watched_fraction(state.watch_progress(&video.id), video.duration)
 }
 
 /// A video as a list row, the way YouTube's Up next column draws it: a

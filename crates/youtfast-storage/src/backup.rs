@@ -622,12 +622,14 @@ mod tests {
                 video: sample_video(&format!("V{i:010}"), &format!("Video {i}")),
                 at: i,
                 position: if i == 3_199 { -5.0 } else { 42.0 },
+                finished: false,
             })
             .collect();
         history.push(Watched {
             video: sample_video("V0000001198", "Updated"),
             at: 5_000,
             position: 77.0,
+            finished: false,
         });
         let watch_later: Vec<Video> = (0..(WATCH_LATER_LIMIT + 10))
             .map(|i| sample_video(&format!("W{i:010}"), &format!("WL {i}")))

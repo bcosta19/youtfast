@@ -63,7 +63,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Ctrl/Cmd+Enter, Q, W, X | Sur la vidéo ciblée, ouvrir un onglet, ajouter à la file, basculer À regarder plus tard, sélectionner |
 | S, =, Enter, Shift+Esc | Passer le segment proposé, rétablir la vitesse, lire pendant le décompte, fermer le mini-lecteur |
 
-La palette trouve aussi les chaînes, onglets et playlists locales. Sans résultat, utilisez Ctrl/Cmd+Enter pour lancer une recherche sur YouTube. Faites glisser les onglets pour les réordonner ou faites un clic droit pour les options. La réouverture restaure uniquement la vidéo dans la même session du compte avec la reprise habituelle.
+La palette trouve aussi les chaînes, onglets et playlists locales. Sans résultat, utilisez Ctrl/Cmd+Enter pour lancer une recherche sur YouTube. Faites glisser les onglets pour les réordonner ou faites un clic droit pour les options. La réouverture restaure uniquement la vidéo dans la même session du compte avec la reprise habituelle. Les onglets vidéo ouverts (jusqu’à 50) sont enregistrés sur cet appareil et rouverts en arrière-plan au lancement, sans lecture automatique ; ils sont exclus des sauvegardes et de la synchronisation entre appareils.
 
 Maintenez Espace pendant la lecture pour passer temporairement à 2×. Utilisez la molette sur le volume ou en plein écran. En PiP, utilisez M, les flèches, J/L, P pour revenir ou Esc pour fermer. Pour la diffusion, Enter valide le champ actif et Esc ferme la fenêtre. Effacer l’historique, la file, les vidéos masquées ou les vitesses par chaîne demande confirmation.
 
@@ -459,8 +459,8 @@ s'applique lorsque vous êtes connecté :
 - **Merged in YouTFast** (fusionné dans YouTFast) ouvre Historique sur **Tout**,
   en combinant les deux listes sans vidéos en double. **Compte** et **Cet
   appareil** restent disponibles comme filtres.
-  La recherche filtre la liste combinée ; les positions de reprise locales et
-  les mentions « regardée » ont la priorité. Rien n'est envoyé à YouTube.
+  La recherche filtre la liste combinée ; les mentions locales de visionnage
+  proviennent toujours de cet appareil. Rien n'est envoyé à YouTube.
 - **Merged and sent to YouTube** (fusionné et envoyé à YouTube) signale aussi
   les vidéos dont la lecture démarre réellement ici, après deux secondes de
   lecture active, au compte actif au début de la lecture. Les Shorts passés
@@ -475,8 +475,14 @@ exactes, l'ordre entre les deux sources est approximatif ; les libellés de jour
 non reconnus conservent l'ordre du compte. Le bouton de suppression n'est
 disponible que pour les vidéos conservées sur cet appareil et ne supprime que
 cette entrée locale.
-L'historique du compte reste en lecture seule pour la suppression. Ce paramètre
-n'a aucun effet lorsque vous n'êtes pas connecté.
+L'historique du compte reste en lecture seule pour la suppression. Lorsque
+vous êtes connecté et que l'historique du compte est actif, la reprise de
+lecture et les barres de progression des cartes fusionnent la progression du
+compte et de l'appareil — en privilégiant le jour de visionnage le plus récent
+ou, le même jour, la fin de lecture et la progression la plus avancée — et
+actualisent l'historique du compte au chargement des vues au plus toutes les
+5 minutes sans interrompre la lecture. Ce paramètre n'a aucun effet lorsque vous
+n'êtes pas connecté.
 
 Un fichier de bibliothèque ou de paramètres illisible est sauvegardé avant que
 les valeurs par défaut puissent être enregistrées. Un échec de lecture ou de

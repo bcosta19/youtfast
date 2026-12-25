@@ -277,12 +277,6 @@ impl App {
         let restore_paused = playback_snapshot.as_ref().is_some_and(|p| p.paused);
         self.state
             .record_watch_for_feed(video.clone(), util::now(), &mut self.generations);
-        // Carry over account resume progress so this device keeps it too.
-        if let Some(start) = start.filter(|_| !video.live) {
-            self.state
-                .library
-                .set_position(&video.id, start, video.duration.unwrap_or(0.0));
-        }
         self.recheck_topic_search_history();
         self.save_library();
 

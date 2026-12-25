@@ -104,6 +104,7 @@ fn history(query: &str) -> State {
                 video: video(index, None),
                 at: now - index as i64 * HOUR * 2,
                 position: (index % 50) as f64 * 10.0,
+                finished: false,
             })
             .collect(),
     );
@@ -244,6 +245,7 @@ fn subscriptions() -> State {
                 video: video(index, None),
                 at: now - index as i64 * HOUR,
                 position: 30.0,
+                finished: false,
             })
             .collect(),
     );
@@ -353,6 +355,7 @@ fn palette_open() -> State {
                 video: video(index, None),
                 at: now - index as i64 * HOUR,
                 position: 10.0,
+                finished: false,
             })
             .collect(),
     );

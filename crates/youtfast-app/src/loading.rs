@@ -348,6 +348,7 @@ impl State {
             Slot::History => {
                 state.account_history = Listing::Loading;
                 state.account_history_generation += 1;
+                state.history_requested_at = None;
                 state.history_more = None;
                 state.history_more_state = Fetch::Idle;
             }

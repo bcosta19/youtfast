@@ -52,6 +52,7 @@ fn a_large_import_deduplicates_keeps_recent_history_and_preserves_resume_positio
         video: Video::from_id("00000019999".into()),
         at: 19_999,
         position: 42.0,
+        finished: false,
     });
     let history = (0..20_000)
         .flat_map(|index| {
@@ -94,6 +95,7 @@ fn import_counts_only_new_rows_that_stay_in_a_full_history() {
                 video: video(&format!("{index:011}")),
                 at: index as i64,
                 position: 0.0,
+                finished: false,
             })
             .collect(),
     );
@@ -325,6 +327,7 @@ fn round_trips_and_reads_older_files() {
     )
     .unwrap();
     assert_eq!(old.history[0].position, 0.0);
+    assert!(!old.history[0].finished);
     assert!(old.subscriptions.is_empty());
 }
 
@@ -335,18 +338,42 @@ fn resume_positions_follow_the_index_and_the_stamp_follows_the_rows() {
     library.record_watch(video("aaaaaaaaaaa"), 1);
     assert_ne!(library.history_stamp(), stamp);
     let stamp = library.history_stamp();
-    library.set_position("aaaaaaaaaaa", 100.0, 600.0);
-    assert_eq!(library.resume_position("aaaaaaaaaaa"), Some(100.0));
-    library.mark_finished("aaaaaaaaaaa");
+    library.set_position("aaaaaaaaaaa", 10.0, 600.0);
+    assert_eq!(library.watch_progress("aaaaaaaaaaa"), Some(10.0));
     assert_eq!(library.resume_position("aaaaaaaaaaa"), None);
+    library.set_position("aaaaaaaaaaa", 100.0, 600.0);
+    assert_eq!(library.watch_progress("aaaaaaaaaaa"), Some(100.0));
+    assert_eq!(library.resume_position("aaaaaaaaaaa"), Some(100.0));
+    assert!(!library.watched_entry("aaaaaaaaaaa").unwrap().finished);
+    library.mark_finished("aaaaaaaaaaa");
+    assert_eq!(library.watch_progress("aaaaaaaaaaa"), None);
+    assert_eq!(library.resume_position("aaaaaaaaaaa"), None);
+    assert!(library.watched_entry("aaaaaaaaaaa").unwrap().finished);
     assert!(library.watched("aaaaaaaaaaa"));
     // A position is not a row: views keep what they cached.
     assert_eq!(library.history_stamp(), stamp);
     library.set_position("aaaaaaaaaaa", 100.0, 600.0);
+    assert!(!library.watched_entry("aaaaaaaaaaa").unwrap().finished);
     library.remove_history("aaaaaaaaaaa");
     assert_eq!(library.resume_position("aaaaaaaaaaa"), None);
     assert!(!library.watched("aaaaaaaaaaa"));
     assert_ne!(library.history_stamp(), stamp);
+}
+
+#[test]
+fn removing_middle_history_entry_keeps_remaining_indices_valid() {
+    let mut library = Library::default();
+    library.record_watch(video("aaaaaaaaaaa"), 1);
+    library.record_watch(video("bbbbbbbbbbb"), 2);
+    library.record_watch(video("ccccccccccc"), 3);
+    assert!(library.remove_history("bbbbbbbbbbb"));
+    assert_eq!(library.watched_entry("aaaaaaaaaaa").unwrap().at, 1);
+    assert_eq!(library.watched_entry("ccccccccccc").unwrap().at, 3);
+    library.set_position("aaaaaaaaaaa", 75.0, 300.0);
+    library.mark_finished("ccccccccccc");
+    assert_eq!(library.resume_position("aaaaaaaaaaa"), Some(75.0));
+    assert_eq!(library.resume_position("ccccccccccc"), None);
+    assert!(library.watched_entry("ccccccccccc").unwrap().finished);
 }
 
 #[test]

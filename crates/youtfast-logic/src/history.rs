@@ -154,37 +154,75 @@ fn section_date(heading: Option<&str>, now: i64) -> Option<jiff::civil::Date> {
     }
 }
 
-/// Resolves where to resume a video known to the account and possibly this
-/// device. The newer viewing day wins; within one day, or when the account's
-/// day is not mapped, the position that reached further wins.
-pub fn resume(device: Option<&Watched>, account: &HistoryRow, now: i64) -> Option<f64> {
-    let web = account.left.filter(|p| p.is_finite() && *p >= 0.0);
-    let Some(device) = device else {
-        return web;
-    };
-    let here = (device.position.is_finite() && device.position >= 0.0).then_some(device.position);
-    let day = section_date(account.when.as_deref(), now);
-    let seen = account_date(device.at);
-    match (day, seen) {
-        (Some(day), Some(seen)) if seen > day => here,
-        (Some(day), Some(seen)) if day > seen => web.or(here),
-        (Some(_), Some(_)) => further(here, web),
-        _ => {
-            let yesterday = account_date(now)
-                .and_then(|today| today.checked_sub(jiff::Span::new().days(1)).ok());
-            if account.when.is_some() && seen.is_some() && yesterday.is_some() && seen >= yesterday
-            {
-                here
-            } else {
-                further(here, web)
-            }
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Progress {
+    At(f64),
+    Finished,
+}
+
+impl Progress {
+    fn into_position(self) -> Option<f64> {
+        match self {
+            Self::At(position) => Some(position),
+            Self::Finished => None,
         }
     }
 }
 
-fn further(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+/// Resolves where to resume a video known to the account and possibly this
+/// device. Returns `Some(position)` strictly above zero for unfinished
+/// progress, or `None` when finished or unstarted.
+///
+/// The newer viewing day wins: an explicit completion on the newer day beats
+/// older partial progress, while an unstarted/missing entry preserves the
+/// older progress. Within one day, explicit completion beats partial progress
+/// and otherwise the further position wins. Because InnerTube requests use
+/// English, non-`"Today"`/`"Yesterday"` headings are treated as older than a
+/// recent device watch (yesterday or later).
+pub fn resume(device: Option<&Watched>, account: &HistoryRow, reference_now: i64) -> Option<f64> {
+    let web = account.left.and_then(|p| {
+        if p.is_finite() && p > 0.0 {
+            Some(Progress::At(p))
+        } else if p == 0.0 {
+            Some(Progress::Finished)
+        } else {
+            None
+        }
+    });
+    let Some(device) = device else {
+        return web.and_then(Progress::into_position);
+    };
+    let here = if device.finished {
+        Some(Progress::Finished)
+    } else if device.position.is_finite() && device.position > 0.0 {
+        Some(Progress::At(device.position))
+    } else {
+        None
+    };
+    let day = section_date(account.when.as_deref(), reference_now);
+    let seen = account_date(device.at);
+    let resolved = match (day, seen) {
+        (Some(day), Some(seen)) if seen > day => here.or(web),
+        (Some(day), Some(seen)) if day > seen => web.or(here),
+        (Some(_), Some(_)) => merge_same_day(here, web),
+        _ => {
+            let yesterday = account_date(reference_now)
+                .and_then(|today| today.checked_sub(jiff::Span::new().days(1)).ok());
+            if account.when.is_some() && seen.is_some() && yesterday.is_some() && seen >= yesterday
+            {
+                here.or(web)
+            } else {
+                merge_same_day(here, web)
+            }
+        }
+    };
+    resolved.and_then(Progress::into_position)
+}
+
+fn merge_same_day(a: Option<Progress>, b: Option<Progress>) -> Option<Progress> {
     match (a, b) {
-        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(Progress::Finished), _) | (_, Some(Progress::Finished)) => Some(Progress::Finished),
+        (Some(Progress::At(a)), Some(Progress::At(b))) => Some(Progress::At(a.max(b))),
         (a, b) => a.or(b),
     }
 }
@@ -262,6 +300,7 @@ mod tests {
             video: Video::from_id(id.into()),
             at,
             position: 42.0,
+            finished: false,
         }
     }
     fn account(id: &str, day: &str) -> HistoryRow {
@@ -355,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn resume_prefers_the_newer_day_and_further_position_on_ties() {
+    fn resume_prefers_the_newer_day_and_respects_completion() {
         let now = timestamp("2026-10-23");
         let today = timestamp("2026-10-23");
         let yesterday = timestamp("2026-10-22");
@@ -365,49 +404,103 @@ mod tests {
             when: when.map(str::to_owned),
             left,
         };
-        let local = |at: i64, position: f64| Watched {
+        let local = |at: i64, position: f64, finished: bool| Watched {
             video: Video::from_id("v".into()),
             at,
             position,
+            finished,
         };
 
-        // No device entry: use the account position directly.
+        // No device entry: use the account progress directly.
         assert_eq!(
             resume(None, &row(Some("Today"), Some(80.0)), now),
             Some(80.0)
         );
+        assert_eq!(resume(None, &row(Some("Today"), Some(0.0)), now), None);
         assert_eq!(resume(None, &row(Some("Today"), None), now), None);
 
-        // Device newer day wins, including finished (`0.0`).
+        // Newer-day device finished beats yesterday's account partial.
         assert_eq!(
             resume(
-                Some(&local(today, 0.0)),
+                Some(&local(today, 0.0, true)),
                 &row(Some("Yesterday"), Some(120.0)),
                 now
             ),
-            Some(0.0)
+            None
         );
-        // Account newer day wins, including finished (`0.0`), falling back to device when `None`.
+        // Newer-day unstarted/failed device preserves yesterday's account partial.
         assert_eq!(
             resume(
-                Some(&local(yesterday, 90.0)),
+                Some(&local(today, 0.0, false)),
+                &row(Some("Yesterday"), Some(120.0)),
+                now
+            ),
+            Some(120.0)
+        );
+        // Newer-day account finished beats yesterday's device partial.
+        assert_eq!(
+            resume(
+                Some(&local(yesterday, 90.0, false)),
                 &row(Some("Today"), Some(0.0)),
                 now
             ),
-            Some(0.0)
+            None
         );
         assert_eq!(
             resume(
-                Some(&local(yesterday, 90.0)),
+                Some(&local(yesterday, 90.0, false)),
                 &row(Some("Today"), None),
                 now
             ),
             Some(90.0)
         );
-        // Same day: further position wins.
+        // Rewatching on a newer day after finishing yesterday resumes from the newer partial.
         assert_eq!(
             resume(
-                Some(&local(today, 45.0)),
+                Some(&local(today, 55.0, false)),
+                &row(Some("Yesterday"), Some(0.0)),
+                now
+            ),
+            Some(55.0)
+        );
+        assert_eq!(
+            resume(
+                Some(&local(yesterday, 0.0, true)),
+                &row(Some("Today"), Some(55.0)),
+                now
+            ),
+            Some(55.0)
+        );
+        // Same day: explicit completion beats partial progress in both directions.
+        assert_eq!(
+            resume(
+                Some(&local(today, 0.0, true)),
+                &row(Some("Today"), Some(240.0)),
+                now
+            ),
+            None
+        );
+        assert_eq!(
+            resume(
+                Some(&local(today, 240.0, false)),
+                &row(Some("Today"), Some(0.0)),
+                now
+            ),
+            None
+        );
+        // Same day: unstarted device preserves account partial.
+        assert_eq!(
+            resume(
+                Some(&local(today, 0.0, false)),
+                &row(Some("Today"), Some(240.0)),
+                now
+            ),
+            Some(240.0)
+        );
+        // Same day: further partial position wins.
+        assert_eq!(
+            resume(
+                Some(&local(today, 45.0, false)),
                 &row(Some("Today"), Some(120.0)),
                 now
             ),
@@ -415,33 +508,55 @@ mod tests {
         );
         assert_eq!(
             resume(
-                Some(&local(today, 200.0)),
+                Some(&local(today, 200.0, false)),
                 &row(Some("Today"), Some(120.0)),
                 now
             ),
             Some(200.0)
         );
-        // Unmapped older account heading vs recent device: device wins.
+        // Unmapped older account heading vs recent device: device wins when known.
         assert_eq!(
             resume(
-                Some(&local(yesterday, 30.0)),
+                Some(&local(yesterday, 30.0, false)),
                 &row(Some("Monday"), Some(300.0)),
                 now
             ),
             Some(30.0)
         );
+        // Unmapped older account heading vs unstarted device: account partial survives.
+        assert_eq!(
+            resume(
+                Some(&local(yesterday, 0.0, false)),
+                &row(Some("Monday"), Some(300.0)),
+                now
+            ),
+            Some(300.0)
+        );
         // Both unmapped/old: further position wins.
         assert_eq!(
             resume(
-                Some(&local(older, 30.0)),
+                Some(&local(older, 30.0, false)),
                 &row(Some("Monday"), Some(300.0)),
                 now
             ),
             Some(300.0)
         );
         assert_eq!(
-            resume(Some(&local(today, 30.0)), &row(None, Some(300.0)), now),
+            resume(
+                Some(&local(today, 30.0, false)),
+                &row(None, Some(300.0)),
+                now
+            ),
             Some(300.0)
+        );
+        // Anchored reference timestamp before midnight keeps "Today" on the fetch day.
+        assert_eq!(
+            resume(
+                Some(&local(today, 180.0, false)),
+                &row(Some("Today"), Some(0.0)),
+                yesterday
+            ),
+            Some(180.0)
         );
     }
 }

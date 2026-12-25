@@ -462,6 +462,7 @@ pub(super) fn populate_library_demo(state: &mut State, page: &str) {
                     video: video.clone(),
                     at: now - (idx as i64 * 7_200 + 300),
                     position: *pos,
+                    finished: false,
                 },
             )
             .collect(),

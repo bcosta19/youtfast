@@ -313,13 +313,16 @@ pub(super) fn merge_history_set(
                 let i_pos_explicit = inc_sync.position_at.get(id).copied();
                 let l_pos_at = l_pos_explicit.unwrap_or(lw.at);
                 let i_pos_at = i_pos_explicit.unwrap_or(iw.at);
-                let (position, pos_ts) = if i_pos_at > l_pos_at {
-                    (iw.position, i_pos_explicit.or(Some(i_pos_at)))
+                let (position, finished, pos_ts) = if i_pos_at > l_pos_at {
+                    (iw.position, iw.finished, i_pos_explicit.or(Some(i_pos_at)))
                 } else if l_pos_at > i_pos_at {
-                    (lw.position, l_pos_explicit.or(Some(l_pos_at)))
+                    (lw.position, lw.finished, l_pos_explicit.or(Some(l_pos_at)))
+                } else if lw.finished || iw.finished {
+                    (0.0, true, max_opt(l_pos_explicit, i_pos_explicit))
                 } else {
                     (
                         lw.position.max(iw.position),
+                        false,
                         max_opt(l_pos_explicit, i_pos_explicit),
                     )
                 };
@@ -328,6 +331,7 @@ pub(super) fn merge_history_set(
                         video,
                         at,
                         position,
+                        finished,
                     },
                     pos_ts,
                 ));

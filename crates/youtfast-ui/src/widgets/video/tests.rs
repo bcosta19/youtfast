@@ -4,6 +4,21 @@ use youtfast_app::Action;
 use youtfast_core::model::Channel;
 
 #[test]
+fn watched_progress_keeps_short_positions_while_watched_applies_resume_margin() {
+    let mut state = State::default();
+    let mut video = Video::from_id("shortprog01".into());
+    video.duration = Some(100.0);
+    state.library.record_watch(video.clone(), 1);
+    state.library.set_position(&video.id, 10.0, 100.0);
+    assert_eq!(watched(&state, &video), None);
+    assert_eq!(watched_progress(&state, &video), Some(0.1));
+
+    state.library.set_position(&video.id, 25.0, 100.0);
+    assert_eq!(watched(&state, &video), Some(0.25));
+    assert_eq!(watched_progress(&state, &video), Some(0.25));
+}
+
+#[test]
 fn thumbnail_draws_only_positive_watched_progress() {
     for watched in [None, Some(0.0), Some(0.5), Some(1.5)] {
         let ctx = egui::Context::default();

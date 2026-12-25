@@ -6,9 +6,28 @@ use super::{
     Request, Slot, Source, Video, View, innertube, util,
 };
 
-/// How many seconds between background refreshes of the signed-in account's
-/// watch history used for cross-device resume positions.
-const HISTORY_AGE: i64 = 300;
+/// How many seconds between throttled refreshes of the signed-in account's
+/// watch history triggered by view loads (not a periodic timer).
+pub(super) const HISTORY_AGE: i64 = 300;
+
+impl super::State {
+    pub(super) fn should_background_refresh_history(
+        &self,
+        view: View,
+        now: i64,
+        allows_background: bool,
+    ) -> bool {
+        view != View::History
+            && allows_background
+            && self.signed_in()
+            && self.history_source() != Some(Source::Device)
+            && !self.history_refresh_in_flight
+            && !matches!(self.account_history, Listing::Loading)
+            && self
+                .history_refresh_at
+                .is_none_or(|at| now - at > HISTORY_AGE)
+    }
+}
 
 impl App {
     /// Loads what a view shows: always when `force`d (Refresh, a new
@@ -28,18 +47,22 @@ impl App {
         fn stale_fetch<T>(fetch: &Fetch<T>) -> bool {
             matches!(fetch, Fetch::Idle | Fetch::Failed(_))
         }
-        if view != View::History
-            && self.state.signed_in()
-            && self.state.history_source() != Some(Source::Device)
-            && !matches!(self.state.account_history, Listing::Loading)
-            && self
-                .state
-                .history_requested_at
-                .is_none_or(|at| util::now() - at > HISTORY_AGE)
+        let allows_background = self.backend.youtube_gate().status().allows(
+            youtfast_youtube::backoff::RequestIntent::Background,
+            Instant::now(),
+        );
+        let now = util::now();
+        if self
+            .state
+            .should_background_refresh_history(view, now, allows_background)
         {
-            self.state.history_needs_refresh = false;
-            self.state.history_requested_at = Some(util::now());
-            self.request_with_intent(false, Slot::History, Request::History);
+            self.state.history_refresh_at = Some(now);
+            self.state.history_refresh_in_flight = true;
+            if matches!(self.state.account_history, Listing::Ready(_)) {
+                self.send_request_with_intent(false, Slot::History, Request::History);
+            } else {
+                self.request_with_intent(false, Slot::History, Request::History);
+            }
         }
         let account = self.state.source() == Source::Account;
         let state = &self.state;
@@ -93,10 +116,12 @@ impl App {
             }
             View::History
                 if state.history_source() != Some(Source::Device)
-                    && (force || state.history_needs_refresh || stale(&state.account_history)) =>
+                    && (force || state.history_needs_refresh || stale(&state.account_history))
+                    && (allow_probe
+                        || allows_background
+                        || !matches!(state.account_history, Listing::Ready(_))) =>
             {
-                self.state.history_needs_refresh = false;
-                self.state.history_requested_at = Some(util::now());
+                self.state.history_refresh_in_flight = false;
                 self.request_with_intent(allow_probe, Slot::History, Request::History);
             }
             View::WatchLater if account && (force || stale(&state.account_watch_later)) => {

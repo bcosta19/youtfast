@@ -72,6 +72,8 @@ impl State {
         self.account_history_generation += 1;
         self.history_needs_refresh = false;
         self.history_requested_at = None;
+        self.history_refresh_at = None;
+        self.history_refresh_in_flight = false;
         self.history_filter = youtfast_logic::history::HistoryFilter::All;
         self.history_more = None;
         self.history_more_state = Fetch::Idle;

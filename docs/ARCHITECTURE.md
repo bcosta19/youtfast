@@ -269,8 +269,12 @@ Today/Yesterday headings to UTC dates, parses per-item watch progress into
 `HistoryRow::left`, and preserves account order when merging device resume
 metadata. When signed in, playback start and video card progress bars merge
 account and device progress through `youtfast_logic::history::resume` (cached
-via `State::account_history_index`, refreshing account history in the
-background at most every 5 minutes without probing).
+via `State::account_history_index` by generation and length, anchored to
+`State::history_requested_at`, and refreshed on view loads at most every
+5 minutes without probing when the YouTube request gate allows background
+requests). History rows use `State::watch_progress` so positions below
+`RESUME_MARGIN` still show a progress bar matching their timestamp note, while
+playback resume uses `State::resume_position`.
 
 | Parser/transport contract | Detail |
 |---|---|
