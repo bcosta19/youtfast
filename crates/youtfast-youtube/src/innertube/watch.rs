@@ -27,6 +27,34 @@ pub async fn details(rp: &Client, id: &str) -> Result<Details, String> {
     Ok(parse_details(&page, id))
 }
 
+/// The first channel of a video published by several channels together (`YT-12`).
+/// Such an owner opens a dialog listing the collaborators, with the uploader first.
+fn first_collaborator(owner: &Value) -> Option<&Value> {
+    owner.at(
+        "/navigationEndpoint/showDialogCommand/panelLoadingStrategy/inlineContent/\
+         dialogViewModel/customContent/listViewModel/listItems/0/listItemViewModel",
+    )
+}
+
+fn collaborator_channel_id(item: &Value) -> Option<&str> {
+    find(item, &|v| {
+        v.at("/browseEndpoint/browseId")
+            .and_then(Value::as_str)
+            .filter(|id| id.starts_with("UC"))
+    })
+}
+
+fn collaborator_subscribers(item: &Value) -> Option<u64> {
+    let line = item.at("/subtitle/content")?.as_str()?;
+    let count = match line.rsplit_once('•') {
+        Some((_, tail)) => tail,
+        None if line.contains("subscriber") => line,
+        None => return None,
+    };
+    let cleaned = count.replace(['\u{200e}', '\u{200f}', '\u{2068}', '\u{2069}'], "");
+    parse_count(cleaned.trim())
+}
+
 pub fn parse_details(page: &Value, id: &str) -> Details {
     let mut primary: Option<&Value> = None;
     let mut secondary: Option<&Value> = None;
@@ -117,6 +145,7 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
     });
 
     let owner = secondary.and_then(|s| s.at("/owner/videoOwnerRenderer"));
+    let first = owner.and_then(first_collaborator);
 
     let title = primary
         .and_then(|p| text(p.get("title")))
@@ -128,13 +157,29 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
                 .or_else(|| o.at("/title/runs/0/navigationEndpoint/browseEndpoint/browseId"))
                 .and_then(Value::as_str)
         })
+        .filter(|id| !id.is_empty())
+        .or_else(|| first.and_then(collaborator_channel_id))
         .unwrap_or_default()
         .to_owned();
-    let channel_name = owner.and_then(|o| text(o.get("title"))).unwrap_or_default();
-    let channel_avatar = owner.and_then(|o| widest(o.at("/thumbnail/thumbnails")));
+    let channel_name = owner
+        .and_then(|o| text(o.get("title")))
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            first
+                .and_then(|c| c.at("/title/content"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    let channel_avatar = owner
+        .and_then(|o| widest(o.at("/thumbnail/thumbnails")))
+        .or_else(|| {
+            first.and_then(|c| widest(c.at("/leadingAccessory/avatarViewModel/image/sources")))
+        });
     let subscribers = owner
         .and_then(|o| text(o.get("subscriberCountText")))
-        .and_then(|s| parse_count(&s));
+        .and_then(|s| parse_count(&s))
+        .or_else(|| first.and_then(collaborator_subscribers));
 
     let view_renderer = primary.and_then(|p| p.at("/viewCount/videoViewCountRenderer"));
     let views = view_renderer

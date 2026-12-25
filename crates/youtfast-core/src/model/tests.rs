@@ -84,3 +84,70 @@ fn complete_from_preserves_confirmed_public_and_fills_unknown_membership() {
     kept.complete_from(&unknown);
     assert_eq!(kept.members_only, Some(true));
 }
+
+#[test]
+fn complete_from_replaces_empty_channel_fields() {
+    let mut empty = Video::from_id("a".into());
+    empty.channel = Some(String::new());
+    empty.channel_id = Some(String::new());
+    empty.channel_avatar = Some(String::new());
+
+    let mut known = Video::from_id("a".into());
+    known.channel = Some("One".into());
+    known.channel_id = Some("UCaaaaaaaaaaaaaaaaaaaaaa".into());
+    known.channel_avatar = Some("https://yt3.ggpht.com/avatar".into());
+
+    let mut filled = empty.clone();
+    filled.complete_from(&known);
+    assert_eq!(filled.channel.as_deref(), Some("One"));
+    assert_eq!(
+        filled.channel_id.as_deref(),
+        Some("UCaaaaaaaaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(
+        filled.channel_avatar.as_deref(),
+        Some("https://yt3.ggpht.com/avatar")
+    );
+
+    // Absent (`None`) fields fill from a non-empty fallback.
+    let mut from_none = Video::from_id("a".into());
+    from_none.complete_from(&known);
+    assert_eq!(from_none.channel.as_deref(), Some("One"));
+    assert_eq!(
+        from_none.channel_id.as_deref(),
+        Some("UCaaaaaaaaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(
+        from_none.channel_avatar.as_deref(),
+        Some("https://yt3.ggpht.com/avatar")
+    );
+
+    // Existing non-empty fields are preserved.
+    let mut other = Video::from_id("a".into());
+    other.channel = Some("Two".into());
+    other.channel_id = Some("UCbbbbbbbbbbbbbbbbbbbbbb".into());
+    other.channel_avatar = Some("https://yt3.ggpht.com/other".into());
+    filled.complete_from(&other);
+    assert_eq!(filled.channel.as_deref(), Some("One"));
+    assert_eq!(
+        filled.channel_id.as_deref(),
+        Some("UCaaaaaaaaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(
+        filled.channel_avatar.as_deref(),
+        Some("https://yt3.ggpht.com/avatar")
+    );
+
+    // Empty fields normalize to `None` when the fallback is absent or empty.
+    let mut still_empty = empty.clone();
+    still_empty.complete_from(&Video::from_id("a".into()));
+    assert_eq!(still_empty.channel, None);
+    assert_eq!(still_empty.channel_id, None);
+    assert_eq!(still_empty.channel_avatar, None);
+
+    let mut with_empty_fallback = empty.clone();
+    with_empty_fallback.complete_from(&empty);
+    assert_eq!(with_empty_fallback.channel, None);
+    assert_eq!(with_empty_fallback.channel_id, None);
+    assert_eq!(with_empty_fallback.channel_avatar, None);
+}

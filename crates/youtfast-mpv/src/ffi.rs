@@ -42,6 +42,8 @@ pub const MPV_END_FILE_REASON_QUIT: c_int = 3;
 pub const MPV_END_FILE_REASON_ERROR: c_int = 4;
 pub const MPV_END_FILE_REASON_REDIRECT: c_int = 5;
 
+pub const MPV_ERROR_OPTION_NOT_FOUND: c_int = -5;
+pub const MPV_ERROR_PROPERTY_NOT_FOUND: c_int = -8;
 pub const MPV_ERROR_LOADING_FAILED: c_int = -13;
 pub const MPV_ERROR_AO_INIT_FAILED: c_int = -14;
 pub const MPV_ERROR_VO_INIT_FAILED: c_int = -15;

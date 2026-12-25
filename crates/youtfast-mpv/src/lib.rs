@@ -14,6 +14,7 @@
 pub mod ffi;
 mod memory;
 mod render;
+mod tool_path;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 
 pub use memory::{configure_allocator, memory_pressure};
 pub use render::{GetProcAddress, NativeDisplay, VideoSurface};
+pub use tool_path::configure_tool_path;
 
 mod controls;
 mod events;
@@ -199,9 +201,12 @@ impl Mpv {
         let raw_options = raw_options(max_resolution, &captions);
         let volume = volume.clamp(0.0, 100.0);
         let initial_volume = volume_text(volume);
-        let options: [(&CStr, &str); 18] = [
+        let options: [(&CStr, &str); 19] = [
             (c"vo", "libmpv"),
             (c"hwdec", "auto-safe"),
+            // Deliver frames when due instead of 50 ms early: rendering runs
+            // on the UI thread with BLOCK_FOR_TARGET_TIME = 0.
+            (c"video-timing-offset", "0"),
             (c"ytdl", "yes"),
             (c"ytdl-format", FORMAT),
             (c"ytdl-raw-options", &raw_options),
@@ -264,6 +269,21 @@ impl Mpv {
                     break;
                 }
             }
+        }
+        // mpv 0.40+ starts a thread watching the Wayland clipboard, which
+        // YouTFast does not use and which can spin at 100% CPU on non-UTF-8
+        // clipboard offers (such as a copied image). Older releases lack it.
+        // SAFETY: valid handle and static NUL-terminated strings.
+        let code = unsafe {
+            ffi::mpv_set_option_string(handle.ptr(), c"clipboard-backends".as_ptr(), c"".as_ptr())
+        };
+        if code == ffi::MPV_ERROR_OPTION_NOT_FOUND {
+            log::debug!("mpv has no clipboard-backends option to switch off");
+        } else if code < 0 {
+            log::warn!(
+                "mpv rejected clipboard-backends: {}",
+                Error::new(code, "disabling mpv clipboard")
+            );
         }
         // SAFETY: valid handle, options set, not yet initialized.
         check(unsafe { ffi::mpv_initialize(handle.ptr()) }, "starting mpv")?;

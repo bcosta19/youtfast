@@ -411,7 +411,7 @@ impl VideoSurface {
                     let previous_draw = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
                     let previous_read = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
                     let _ = ffi::mpv_render_context_update(render.ptr);
-                    if let Err(error) = render.skip_render(false) {
+                    if let Err(error) = render.skip_render() {
                         log::debug!("mpv idle render pass: {error}");
                     }
                     restore(gl, previous_draw, previous_read);
@@ -519,7 +519,7 @@ impl Inner {
                             .is_none_or(|f| new_picture(f.flags));
                     let draw = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
                     let read = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
-                    match render.skip_render(true) {
+                    match render.skip_render() {
                         Ok(()) => self.frame.skipped(first),
                         Err(error) => log::warn!("mpv could not skip a frame: {error}"),
                     }
@@ -577,7 +577,7 @@ impl Inner {
                     h: height,
                     internal_format: 0,
                 };
-                if render.render(destination, frame_due).is_ok() {
+                if render.render(destination).is_ok() {
                     if let Some(old) = self.target.take() {
                         old.delete(gl);
                     }
@@ -620,7 +620,7 @@ impl Inner {
                     h: target.height,
                     internal_format: glow::RGBA8 as c_int,
                 };
-                match render.render(destination, frame_due) {
+                match render.render(destination) {
                     Ok(()) => self
                         .frame
                         .rendered(next.map_or(frame_due, |frame| new_picture(frame.flags))),

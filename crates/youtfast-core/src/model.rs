@@ -90,16 +90,20 @@ impl Video {
         if self.title.is_empty() {
             self.title.clone_from(&other.title);
         }
-        self.channel = self.channel.take().or_else(|| other.channel.clone());
-        self.channel_id = self.channel_id.take().or_else(|| other.channel_id.clone());
-        self.channel_avatar = self
-            .channel_avatar
-            .take()
-            .or_else(|| other.channel_avatar.clone());
+        // Older versions could store empty strings for collaboration owners (`YT-12`).
+        fill_if_empty(&mut self.channel, &other.channel);
+        fill_if_empty(&mut self.channel_id, &other.channel_id);
+        fill_if_empty(&mut self.channel_avatar, &other.channel_avatar);
         self.duration = self.duration.or(other.duration);
         self.views = self.views.or(other.views);
         self.members_only = self.members_only.or(other.members_only);
         self.published_at = self.published_at.or(other.published_at);
+    }
+}
+
+fn fill_if_empty(slot: &mut Option<String>, fallback: &Option<String>) {
+    if slot.as_deref().is_none_or(str::is_empty) {
+        *slot = fallback.as_ref().filter(|s| !s.is_empty()).cloned();
     }
 }
 

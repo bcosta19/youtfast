@@ -65,6 +65,7 @@ enum Command {
 
 fn main() -> eframe::Result {
     youtfast_mpv::configure_allocator();
+    youtfast_mpv::configure_tool_path();
     let cli = Cli::parse();
     #[cfg(feature = "demo")]
     if cli.demo {
@@ -82,6 +83,7 @@ fn main() -> eframe::Result {
     };
 
     let options = eframe::NativeOptions {
+        window_builder: Some(Box::new(clear_startup_fullscreen)),
         viewport: egui::ViewportBuilder::default()
             .with_title("YouTFast")
             .with_app_id("youtfast")
@@ -154,6 +156,12 @@ fn main() -> eframe::Result {
             .show();
     }
     result
+}
+
+/// Restores persisted window geometry without reopening stuck in fullscreen:
+/// fullscreen belongs to an active video, and none is open at startup.
+fn clear_startup_fullscreen(builder: egui::ViewportBuilder) -> egui::ViewportBuilder {
+    builder.with_fullscreen(false)
 }
 
 const NEEDS_OPENGL: &str = "YouTFast needs OpenGL 2.0 or newer to draw its window. Update the graphics driver; in a virtual machine, turn on 3D acceleration.";
@@ -328,5 +336,15 @@ mod tests {
             let middle = ((size / 2 * size + size / 2) * 4 + 3) as usize;
             assert_eq!(icon.rgba[middle], 255);
         }
+    }
+
+    #[test]
+    fn startup_window_clears_persisted_fullscreen_while_keeping_geometry() {
+        let persisted = egui::ViewportBuilder::default()
+            .with_inner_size([1440.0, 900.0])
+            .with_fullscreen(true);
+        let restored = clear_startup_fullscreen(persisted);
+        assert_eq!(restored.fullscreen, Some(false));
+        assert_eq!(restored.inner_size, Some(egui::vec2(1440.0, 900.0)));
     }
 }
