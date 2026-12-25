@@ -8,6 +8,10 @@ are the distribution record.
 
 ## [Unreleased]
 
+### Added
+
+- Remember open video tabs across launches and reopen them in the background without autoplaying.
+
 ### Fixed
 
 - Videos published by several channels together show their channel again.

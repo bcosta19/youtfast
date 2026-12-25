@@ -134,6 +134,9 @@ impl eframe::App for App {
         for action in actions {
             self.apply(&ctx, action);
         }
+        if self.sync_open_tabs() {
+            self.save_local_library();
+        }
     }
 
     fn on_exit(&mut self, gl: Option<&glow::Context>) {
@@ -150,6 +153,7 @@ impl eframe::App for App {
                 .set_position(&video.id, status.position, status.duration);
         }
         // A volume changed in the last second is not saved yet.
+        self.sync_open_tabs();
         self.backend
             .save_final(&self.state.library, &self.state.settings, &self.dirs);
         self.backend

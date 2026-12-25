@@ -42,6 +42,8 @@ pub const BLOCKED_CHANNELS_LIMIT: usize = 1_000;
 pub const PLAYLISTS_LIMIT: usize = 200;
 /// Maximum number of videos kept in a single device-local playlist.
 pub const PLAYLIST_VIDEOS_LIMIT: usize = 5_000;
+/// Maximum number of open video tabs remembered across launches.
+pub const OPEN_TABS_LIMIT: usize = 50;
 /// Prefix distinguishing device-local playlist IDs from YouTube playlist IDs.
 const LOCAL_PLAYLIST_PREFIX: &str = "local-";
 
@@ -80,6 +82,11 @@ pub struct Library {
     /// Per-item modification timestamps and tombstones for device sync.
     #[serde(default, skip_serializing_if = "SyncMetadata::is_empty")]
     pub(crate) sync: Arc<SyncMetadata>,
+    /// Video tabs open when the app last ran, in order; reopened as
+    /// background tabs on launch. Device-local: excluded from device sync
+    /// and backups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    open_tabs: Arc<Vec<Video>>,
     /// Whether loading assigned fresh IDs that must be saved before syncing.
     #[serde(skip)]
     migrated_playlist_ids: bool,
@@ -161,6 +168,22 @@ pub struct Import {
 }
 
 impl Library {
+    /// Video tabs remembered on this device from the previous launch.
+    pub fn open_tabs(&self) -> &[Video] {
+        &self.open_tabs
+    }
+
+    /// Replaces the device-local open video tabs after deduplicating and
+    /// bounding them to [`OPEN_TABS_LIMIT`]. Returns `true` when changed.
+    pub fn set_open_tabs(&mut self, tabs: Vec<Video>) -> bool {
+        let normalized = normalize_open_tabs(tabs);
+        if *self.open_tabs == normalized {
+            return false;
+        }
+        self.open_tabs = Arc::new(normalized);
+        true
+    }
+
     /// Reserves a new local keyring identity. The caller must save before using it.
     pub fn reserve_account_id(&mut self) -> Option<u32> {
         let largest_existing = self
@@ -308,4 +331,21 @@ impl Library {
 fn take_first<T>(list: &mut Vec<T>, matches: impl FnMut(&T) -> bool) -> Option<T> {
     let index = list.iter().position(matches)?;
     Some(list.remove(index))
+}
+
+/// Drops empty video ids, keeps the first occurrence of each id, and caps the
+/// list at [`OPEN_TABS_LIMIT`].
+fn normalize_open_tabs(tabs: Vec<Video>) -> Vec<Video> {
+    let mut seen = HashSet::new();
+    let mut kept = Vec::new();
+    for video in tabs {
+        if video.id.is_empty() || !seen.insert(video.id.clone()) {
+            continue;
+        }
+        kept.push(video);
+        if kept.len() == OPEN_TABS_LIMIT {
+            break;
+        }
+    }
+    kept
 }

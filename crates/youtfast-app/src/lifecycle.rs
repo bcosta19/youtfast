@@ -81,6 +81,7 @@ impl App {
             browsers: Vec::new(),
             ..State::default()
         };
+        restore_open_tabs(&mut state);
         state.refresh_sync_addresses();
         let gl_proc_address = cc.get_proc_address.clone();
         let native_display = native_display(cc);
@@ -226,6 +227,30 @@ impl App {
         }
     }
 
+    /// Saves the library locally through the backend's `SaveGate` without
+    /// marking device-sync dirty (used for device-only state like `open_tabs`).
+    pub(crate) fn save_local_library(&self) {
+        self.backend
+            .send(Command::SaveLibrary(Box::new(self.state.library.clone())));
+    }
+
+    /// Mirrors open video tabs into the device-local library; returns `true`
+    /// when the persisted list changed.
+    pub(crate) fn sync_open_tabs(&mut self) -> bool {
+        let limit = youtfast_storage::library::OPEN_TABS_LIMIT;
+        if self
+            .state
+            .video_tabs
+            .videos()
+            .take(limit)
+            .eq(self.state.library.open_tabs().iter())
+        {
+            return false;
+        }
+        let tabs: Vec<_> = self.state.video_tabs.videos().cloned().collect();
+        self.state.library.set_open_tabs(tabs)
+    }
+
     pub(crate) fn save_library(&mut self) {
         self.library_revision.set(self.library_revision.get() + 1);
         self.backend
@@ -250,6 +275,13 @@ fn clear_startup_fullscreen_command(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
 }
 
+/// Reopens remembered tabs in the background without selecting or playing any.
+fn restore_open_tabs(state: &mut State) {
+    for video in state.library.open_tabs() {
+        state.video_tabs.add(video.clone());
+    }
+}
+
 /// The display mpv needs to share hardware-decoded frames with OpenGL.
 fn native_display(cc: &eframe::CreationContext<'_>) -> NativeDisplay {
     match cc.display_handle().map(|handle| handle.as_raw()) {
@@ -265,7 +297,8 @@ fn native_display(cc: &eframe::CreationContext<'_>) -> NativeDisplay {
 
 #[cfg(test)]
 mod tests {
-    use super::clear_startup_fullscreen_command;
+    use super::{State, clear_startup_fullscreen_command, restore_open_tabs};
+    use youtfast_core::model::Video;
 
     #[test]
     fn startup_queues_exit_fullscreen_command_on_root_viewport() {
@@ -279,5 +312,21 @@ mod tests {
             commands.contains(&egui::ViewportCommand::Fullscreen(false)),
             "expected Fullscreen(false), got {commands:?}"
         );
+    }
+
+    #[test]
+    fn restore_open_tabs_reopens_in_background_without_selecting() {
+        let mut state = State::default();
+        state
+            .library
+            .set_open_tabs(vec![Video::from_id("a".into()), Video::from_id("b".into())]);
+        restore_open_tabs(&mut state);
+        let ids: Vec<&str> = state
+            .video_tabs
+            .videos()
+            .map(|video| video.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["a", "b"]);
+        assert_eq!(state.video_tabs.active(), None);
     }
 }

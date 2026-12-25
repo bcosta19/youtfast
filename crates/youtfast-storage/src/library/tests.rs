@@ -492,3 +492,49 @@ fn account_id_reservations_survive_account_removal_failed_sign_in_and_reload() {
         serde_json::from_value(serde_json::json!({"last_account_id": u32::MAX})).unwrap();
     assert_eq!(exhausted.reserve_account_id(), None);
 }
+
+#[test]
+fn open_tabs_round_trip_and_normalize_without_sync_or_backup() {
+    // Legacy files without `open_tabs` load cleanly and omit the field when empty.
+    let legacy: Library = serde_json::from_str("{}").unwrap();
+    assert!(legacy.open_tabs().is_empty());
+    let serialized_empty = serde_json::to_value(&legacy).unwrap();
+    assert!(serialized_empty.get("open_tabs").is_none());
+
+    let mut tabs = vec![
+        Video::from_id(String::new()),
+        Video::from_id("first".into()),
+        Video::from_id("second".into()),
+        Video::from_id("first".into()),
+    ];
+    tabs.extend((0..OPEN_TABS_LIMIT + 5).map(|i| Video::from_id(format!("v{i}"))));
+
+    let mut library = Library::default();
+    assert!(library.set_open_tabs(tabs.clone()));
+    assert!(!library.set_open_tabs(tabs));
+    assert_eq!(library.open_tabs().len(), OPEN_TABS_LIMIT);
+    assert_eq!(library.open_tabs()[0].id, "first");
+    assert_eq!(library.open_tabs()[1].id, "second");
+
+    // Round-trip through JSON keeps order and bounds.
+    let raw = serde_json::to_string(&library).unwrap();
+    let reloaded: Library = serde_json::from_str(&raw).unwrap();
+    assert_eq!(reloaded.open_tabs(), library.open_tabs());
+
+    // Backups omit `open_tabs`.
+    let backup = crate::backup::to_json(&library).unwrap();
+    assert!(!backup.contains("open_tabs"));
+    assert!(!backup.contains("\"first\""));
+
+    // Device sync snapshots omit `open_tabs`, and merging keeps local tabs intact.
+    let snapshot = library.sync_snapshot(0);
+    let snapshot_json = serde_json::to_string(&snapshot).unwrap();
+    assert!(!snapshot_json.contains("open_tabs"));
+    assert!(!snapshot_json.contains("\"first\""));
+
+    let mut peer = Library::default();
+    peer.set_open_tabs(vec![Video::from_id("peer-only".into())]);
+    let peer_snapshot = peer.sync_snapshot(0);
+    let _ = library.merge_sync(peer_snapshot);
+    assert_eq!(library.open_tabs()[0].id, "first");
+}
