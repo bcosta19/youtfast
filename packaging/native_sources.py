@@ -54,13 +54,20 @@ def msys_source_metadata(archive, base):
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         opened = tarfile.open(fileobj=process.stdout, mode="r|")
     count, srcinfo = 0, None
-    with opened as members:
-        for member in members:
-            count += 1
-            if member.name == f"{base}/.SRCINFO" and member.isfile():
-                srcinfo = members.extractfile(member).read(1024 * 1024).decode("utf-8")
-    if process and process.wait():
-        raise ValueError("Native source command failed: zstd")
+    try:
+        with opened as members:
+            for member in members:
+                count += 1
+                if member.name == f"{base}/.SRCINFO" and member.isfile():
+                    if entry := members.extractfile(member):
+                        with entry:
+                            srcinfo = entry.read(1024 * 1024).decode("utf-8")
+    finally:
+        if process:
+            if process.stdout:
+                process.stdout.close()
+            if process.wait():
+                raise ValueError("Native source command failed: zstd")
     return count, srcinfo
 
 

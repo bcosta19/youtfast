@@ -8,6 +8,8 @@ are the distribution record.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-25
+
 ### Added
 
 - Remember open video tabs across launches and reopen them in the background without autoplaying.
@@ -27,9 +29,6 @@ are the distribution record.
 - Removed the external `catt` helper requirement for Google Cast; SponsorBlock
   TV skipping now uses Lounge advertisement-aware playback telemetry across
   Google Cast, DIAL and code-paired TVs.
-
-### Changed
-
 - On macOS, the interface now renders through `wgpu`/Metal instead of OpenGL,
   bridging `libmpv` (with VideoToolbox hardware decoding) through a dedicated
   CGL context and a fence-synchronized three-`IOSurface` ring buffer with sRGB
@@ -677,7 +676,8 @@ macOS Apple Silicon. Interactive Windows/macOS qualification is still pending.
 These exclusions are scope decisions, not completed features promised for a
 specific next version. See [ROADMAP.md](ROADMAP.md) for follow-up gates.
 
-[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/bcosta19/youtfast/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/bcosta19/youtfast/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/bcosta19/youtfast/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/bcosta19/youtfast/compare/v0.12.0...v0.13.0
