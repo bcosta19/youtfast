@@ -199,9 +199,12 @@ impl Mpv {
         let raw_options = raw_options(max_resolution, &captions);
         let volume = volume.clamp(0.0, 100.0);
         let initial_volume = volume_text(volume);
-        let options: [(&CStr, &str); 18] = [
+        let options: [(&CStr, &str); 19] = [
             (c"vo", "libmpv"),
             (c"hwdec", "auto-safe"),
+            // Deliver frames when due instead of 50 ms early: rendering runs
+            // on the UI thread with BLOCK_FOR_TARGET_TIME = 0.
+            (c"video-timing-offset", "0"),
             (c"ytdl", "yes"),
             (c"ytdl-format", FORMAT),
             (c"ytdl-raw-options", &raw_options),

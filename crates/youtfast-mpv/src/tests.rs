@@ -110,6 +110,16 @@ fn mpv_clipboard_backends_are_disabled() {
 }
 
 #[test]
+fn video_timing_offset_is_zero_for_nonblocking_render() {
+    let _turn = instance_turn();
+    let player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();
+    let raw = player
+        .get_property("video-timing-offset")
+        .expect("video-timing-offset property");
+    assert_eq!(raw.parse::<f64>(), Ok(0.0), "got {raw:?}");
+}
+
+#[test]
 fn an_explicit_browser_session_load_uses_signed_in_mode_only_when_configured() {
     let _turn = instance_turn();
     let mut player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();

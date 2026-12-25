@@ -183,12 +183,10 @@ impl RenderContext {
     /// # Safety
     ///
     /// The GL context must be current.
-    pub(super) unsafe fn render(
-        &self,
-        mut fbo: ffi::mpv_opengl_fbo,
-        timed: bool,
-    ) -> Result<(), Error> {
-        let mut block = c_int::from(timed);
+    pub(super) unsafe fn render(&self, mut fbo: ffi::mpv_opengl_fbo) -> Result<(), Error> {
+        // Never block waiting for the frame's target time: this runs on the
+        // UI thread, where mpv's default stalls scrolling and animations.
+        let mut block: c_int = 0;
         // The framebuffer is blitted 1:1 onto egui's target, which has
         // OpenGL's bottom-up rows like a default framebuffer: mpv flips for
         // that. If the picture ever shows upside down, this is the switch.
@@ -220,15 +218,14 @@ impl RenderContext {
         }
     }
 
-    /// Consume a frame without drawing. Preserve presentation timing during
-    /// playback; the idle cleanup pass has no frame to present.
+    /// Consumes a frame without drawing or blocking the UI thread.
     ///
     /// # Safety
     ///
     /// The GL context must be current.
-    pub(super) unsafe fn skip_render(&self, timed: bool) -> Result<(), Error> {
+    pub(super) unsafe fn skip_render(&self) -> Result<(), Error> {
         let mut skip: c_int = 1;
-        let mut block = c_int::from(timed);
+        let mut block: c_int = 0;
         let mut params = [
             ffi::mpv_render_param {
                 type_: ffi::MPV_RENDER_PARAM_SKIP_RENDERING,
