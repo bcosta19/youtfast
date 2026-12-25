@@ -122,7 +122,7 @@ impl VideoBlitPipeline {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("youtfast_video_pipeline_layout"),
-            bind_group_layouts: &[&bind_group_layout],
+            bind_group_layouts: &[Some(&bind_group_layout)],
             immediate_size: 0,
         });
         let fragment_entry = if target_format.is_srgb() {
@@ -212,6 +212,12 @@ impl IoSurfaceSlot {
         self.gpu_reads.load(Ordering::Acquire) > 0
     }
 }
+
+// SAFETY: `IOSurfaceRef` is a kernel-backed CoreFoundation handle with atomic
+// retain/release designed for cross-thread sharing, and `IoSurfaceSlot` is
+// exclusively owned inside `MetalInner`'s mutex with `gl_target` only accessed
+// or deleted while that mutex is held and the owning CGL context is current.
+unsafe impl Send for IoSurfaceSlot {}
 
 /// All resolution-dependent GPU targets: mpv's GL FBO plus the 3-`IOSurface` ring.
 pub(super) struct RingTarget {

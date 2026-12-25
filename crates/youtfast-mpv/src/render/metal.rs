@@ -374,10 +374,7 @@ impl MetalInner {
     }
 
     fn record_recoverable_failure(&mut self) {
-        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-        if self.consecutive_failures <= MAX_RETRY_FAILURES {
-            self.repaint.request();
-        }
+        record_recoverable_failure(&mut self.consecutive_failures, &self.repaint);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -521,7 +518,7 @@ impl MetalInner {
         if poll.failed_any {
             log::warn!("GL fence wait failed on macOS video ring; retrying copy");
             self.pending_copy = true;
-            self.record_recoverable_failure();
+            record_recoverable_failure(&mut self.consecutive_failures, &self.repaint);
         }
 
         let stale = self.frame.phase == Phase::NeedsRedraw;
@@ -549,7 +546,7 @@ impl MetalInner {
                 }
                 Err(error) => {
                     log::warn!("mpv could not draw a frame: {error}");
-                    self.record_recoverable_failure();
+                    record_recoverable_failure(&mut self.consecutive_failures, &self.repaint);
                 }
             }
         }
@@ -595,13 +592,16 @@ impl MetalInner {
                             FenceStatus::Failed => {
                                 log::warn!("GL fence failed right after blit; retrying copy");
                                 self.pending_copy = true;
-                                self.record_recoverable_failure();
+                                record_recoverable_failure(
+                                    &mut self.consecutive_failures,
+                                    &self.repaint,
+                                );
                             }
                         }
                     }
                     Err(error) => {
                         log::warn!("could not fence macOS IOSurface copy: {error}");
-                        self.record_recoverable_failure();
+                        record_recoverable_failure(&mut self.consecutive_failures, &self.repaint);
                     }
                 }
             } else {
@@ -637,6 +637,13 @@ impl MetalInner {
 impl Drop for MetalInner {
     fn drop(&mut self) {
         self.teardown(true);
+    }
+}
+
+fn record_recoverable_failure(consecutive_failures: &mut u8, repaint: &RepaintTarget) {
+    *consecutive_failures = consecutive_failures.saturating_add(1);
+    if *consecutive_failures <= MAX_RETRY_FAILURES {
+        repaint.request();
     }
 }
 
