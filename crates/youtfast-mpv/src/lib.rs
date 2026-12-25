@@ -277,8 +277,13 @@ impl Mpv {
         let code = unsafe {
             ffi::mpv_set_option_string(handle.ptr(), c"clipboard-backends".as_ptr(), c"".as_ptr())
         };
-        if code < 0 {
+        if code == ffi::MPV_ERROR_OPTION_NOT_FOUND {
             log::debug!("mpv has no clipboard-backends option to switch off");
+        } else if code < 0 {
+            log::warn!(
+                "mpv rejected clipboard-backends: {}",
+                Error::new(code, "disabling mpv clipboard")
+            );
         }
         // SAFETY: valid handle, options set, not yet initialized.
         check(unsafe { ffi::mpv_initialize(handle.ptr()) }, "starting mpv")?;

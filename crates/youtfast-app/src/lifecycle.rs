@@ -30,6 +30,7 @@ impl App {
     ) -> anyhow::Result<Self> {
         let ctx = &cc.egui_ctx;
         guard.set_context(ctx);
+        clear_startup_fullscreen_command(ctx);
         let fonts = (!fonts.install(ctx)).then_some(fonts);
         egui_extras::install_image_loaders(ctx);
         images::install_static_loader(ctx);
@@ -243,6 +244,12 @@ impl App {
     }
 }
 
+/// Clears any persisted fullscreen that eframe's `apply_window_settings`
+/// restores after `window_builder` runs, without touching user fullscreen later.
+fn clear_startup_fullscreen_command(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+}
+
 /// The display mpv needs to share hardware-decoded frames with OpenGL.
 fn native_display(cc: &eframe::CreationContext<'_>) -> NativeDisplay {
     match cc.display_handle().map(|handle| handle.as_raw()) {
@@ -253,5 +260,24 @@ fn native_display(cc: &eframe::CreationContext<'_>) -> NativeDisplay {
             })
         }
         _ => NativeDisplay::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clear_startup_fullscreen_command;
+
+    #[test]
+    fn startup_queues_exit_fullscreen_command_on_root_viewport() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            clear_startup_fullscreen_command(ui.ctx());
+        });
+        output.textures_delta.clear();
+        let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+        assert!(
+            commands.contains(&egui::ViewportCommand::Fullscreen(false)),
+            "expected Fullscreen(false), got {commands:?}"
+        );
     }
 }

@@ -298,9 +298,11 @@ public endpoints.
 - **Tests:** `yt12_a_video_of_several_channels_is_the_first_ones` in
   `crates/youtfast-youtube/tests/youtube_api/watch.rs`, and the unit test
   `complete_from_replaces_empty_channel_fields` in
-  `crates/youtfast-core/src/model/tests.rs`. Public endpoints were checked
-  with `cargo test -p youtfast-youtube -- --ignored`; no live check against a
-  collaborative video was run yet.
+  `crates/youtfast-core/src/model/tests.rs`. Verified live against public
+  multi-channel collaboration video `27C4pfRsf9g` (`HYBE LABELS`,
+  `UC3IZKseVpdzPSBaWxBxundA`, `83.5M subscribers`, inline `listItemViewModel`
+  dialog with bidi marks); both regression tests failed on the previous
+  implementation before the fix.
 
 ## Adding an entry
 

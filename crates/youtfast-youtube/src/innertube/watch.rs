@@ -157,11 +157,13 @@ pub fn parse_details(page: &Value, id: &str) -> Details {
                 .or_else(|| o.at("/title/runs/0/navigationEndpoint/browseEndpoint/browseId"))
                 .and_then(Value::as_str)
         })
+        .filter(|id| !id.is_empty())
         .or_else(|| first.and_then(collaborator_channel_id))
         .unwrap_or_default()
         .to_owned();
     let channel_name = owner
         .and_then(|o| text(o.get("title")))
+        .filter(|name| !name.is_empty())
         .or_else(|| {
             first
                 .and_then(|c| c.at("/title/content"))

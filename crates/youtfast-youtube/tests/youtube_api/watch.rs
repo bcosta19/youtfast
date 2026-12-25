@@ -361,4 +361,27 @@ fn yt12_a_video_of_several_channels_is_the_first_ones() {
         innertube::watch::parse_details(&handle_only, "ddddddddddd").subscribers,
         None
     );
+
+    // Empty legacy owner fields must not suppress the collaboration fallback.
+    let empty_legacy = serde_json::json!({
+        "contents": { "twoColumnWatchNextResults": { "results": { "results": { "contents": [
+            { "videoSecondaryInfoRenderer": { "owner": { "videoOwnerRenderer": {
+                "title": { "runs": [ { "text": "", "navigationEndpoint": {
+                    "browseEndpoint": { "browseId": "" }
+                } } ] },
+                "navigationEndpoint": { "showDialogCommand": { "panelLoadingStrategy": {
+                    "inlineContent": { "dialogViewModel": { "customContent": { "listViewModel": {
+                        "listItems": [member(
+                            "One",
+                            "UCaaaaaaaaaaaaaaaaaaaaaa",
+                            "\u{200e}\u{2068}@one\u{2069} \u{2022} \u{2068}1.68M subscribers\u{2069}"
+                        )]
+                    } } } }
+                } } }
+            } } } }
+        ] } } } }
+    });
+    let fallback = innertube::watch::parse_details(&empty_legacy, "ddddddddddd");
+    assert_eq!(fallback.channel.name, "One");
+    assert_eq!(fallback.channel.id, "UCaaaaaaaaaaaaaaaaaaaaaa");
 }

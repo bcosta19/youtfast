@@ -99,14 +99,34 @@ fn of_mpvs_own_scripts_only_the_ytdl_hook_runs() {
 fn mpv_clipboard_backends_are_disabled() {
     let _turn = instance_turn();
     let player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();
-    // Releases before mpv 0.40 lack the option (`None`); newer ones must
-    // leave it empty so mpv starts no Wayland clipboard thread.
-    if let Some(backends) = player.get_property("clipboard-backends") {
-        assert!(
-            backends.is_empty(),
-            "expected empty clipboard-backends, got {backends:?}"
-        );
+    let mut raw: *mut c_char = std::ptr::null_mut();
+    // SAFETY: valid handle, static NUL-terminated property name, and writable
+    // out-pointer; on success mpv owns the allocation until `mpv_free`.
+    let code = unsafe {
+        ffi::mpv_get_property(
+            player.handle.ptr(),
+            c"clipboard-backends".as_ptr(),
+            ffi::MPV_FORMAT_STRING,
+            (&raw mut raw).cast(),
+        )
+    };
+    if code == ffi::MPV_ERROR_PROPERTY_NOT_FOUND {
+        return;
     }
+    assert!(
+        code >= 0,
+        "unexpected error reading clipboard-backends: {}",
+        Error::new(code, "reading clipboard-backends")
+    );
+    assert!(!raw.is_null(), "mpv returned null clipboard-backends");
+    // SAFETY: `mpv_get_property` succeeded with `MPV_FORMAT_STRING`.
+    let backends = unsafe { CStr::from_ptr(raw).to_string_lossy().into_owned() };
+    // SAFETY: `raw` was returned by `mpv_get_property` and is freed once.
+    unsafe { ffi::mpv_free(raw.cast()) };
+    assert!(
+        backends.is_empty(),
+        "expected empty clipboard-backends, got {backends:?}"
+    );
 }
 
 #[test]
