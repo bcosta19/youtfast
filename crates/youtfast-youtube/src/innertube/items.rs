@@ -729,6 +729,38 @@ pub fn extract_ctoken(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// How much of a video must remain for account progress to count as unfinished.
+const END_MARGIN: f64 = 15.0;
+
+/// Where the account left a history item: its explicit `startTimeSeconds`, else
+/// the progress-bar percentage times `duration`. Returns `Some(0.0)` when the
+/// video is finished, or `None` when the item carries no usable progress.
+fn left_at(item: &Value, duration: Option<f64>) -> Option<f64> {
+    let duration = duration.filter(|d| d.is_finite() && *d > 0.0);
+    let percent = find(item, &|value| {
+        value
+            .at("/thumbnailOverlayResumePlaybackRenderer/percentDurationWatched")
+            .or_else(|| value.at("/thumbnailOverlayProgressBarViewModel/startPercent"))
+            .and_then(Value::as_f64)
+            .filter(|p| p.is_finite() && (0.0..=100.0).contains(p))
+    });
+    if percent.is_some_and(|p| p >= 99.5) {
+        return Some(0.0);
+    }
+    let start = find(item, &|value| {
+        value
+            .at("/watchEndpoint/startTimeSeconds")
+            .and_then(Value::as_f64)
+            .filter(|s| s.is_finite() && *s > 0.0)
+    });
+    let left = start.or_else(|| Some(duration? * (percent? / 100.0)))?;
+    if duration.is_some_and(|d| left >= d - END_MARGIN) {
+        Some(0.0)
+    } else {
+        Some(left)
+    }
+}
+
 /// Collects history rows (`itemSectionRenderer` grouped by day header, or flat
 /// continuation items) and the next continuation token.
 pub fn collect_history_and_ctoken(page: &Value) -> (Vec<HistoryRow>, Option<String>) {
@@ -756,9 +788,13 @@ pub fn collect_history_and_ctoken(page: &Value) -> (Vec<HistoryRow>, Option<Stri
                     if let Some(video) = video_from_value(item)
                         && !rows.iter().any(|r| r.video.id == video.id)
                     {
+                        let left = (!video.live)
+                            .then(|| left_at(item, video.duration))
+                            .flatten();
                         rows.push(HistoryRow {
                             video,
                             when: current_day.clone(),
+                            left,
                         });
                     } else if ctoken.is_none() {
                         ctoken = extract_ctoken(item);
@@ -773,7 +809,11 @@ pub fn collect_history_and_ctoken(page: &Value) -> (Vec<HistoryRow>, Option<Stri
         let (videos, next) = collect_videos_and_ctoken(page);
         rows = videos
             .into_iter()
-            .map(|video| HistoryRow { video, when: None })
+            .map(|video| HistoryRow {
+                video,
+                when: None,
+                left: None,
+            })
             .collect();
         if ctoken.is_none() {
             ctoken = next;

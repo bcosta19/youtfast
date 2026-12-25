@@ -11,6 +11,7 @@ are the distribution record.
 ### Added
 
 - Remember open video tabs across launches and reopen them in the background without autoplaying.
+- Resume videos from your YouTube account watch history and display account watch progress on video cards when signed in.
 
 ### Fixed
 

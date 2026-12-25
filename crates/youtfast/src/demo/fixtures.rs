@@ -471,18 +471,22 @@ pub(super) fn populate_library_demo(state: &mut State, page: &str) {
         HistoryRow {
             video: built_videos[0].clone(),
             when: Some("Today".into()),
+            left: None,
         },
         HistoryRow {
             video: built_videos[2].clone(),
             when: Some("Today".into()),
+            left: None,
         },
         HistoryRow {
             video: built_videos[3].clone(),
             when: Some("Yesterday".into()),
+            left: None,
         },
         HistoryRow {
             video: built_videos[5].clone(),
             when: Some("Yesterday".into()),
+            left: None,
         },
     ]);
 

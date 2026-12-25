@@ -154,6 +154,41 @@ fn section_date(heading: Option<&str>, now: i64) -> Option<jiff::civil::Date> {
     }
 }
 
+/// Resolves where to resume a video known to the account and possibly this
+/// device. The newer viewing day wins; within one day, or when the account's
+/// day is not mapped, the position that reached further wins.
+pub fn resume(device: Option<&Watched>, account: &HistoryRow, now: i64) -> Option<f64> {
+    let web = account.left.filter(|p| p.is_finite() && *p >= 0.0);
+    let Some(device) = device else {
+        return web;
+    };
+    let here = (device.position.is_finite() && device.position >= 0.0).then_some(device.position);
+    let day = section_date(account.when.as_deref(), now);
+    let seen = account_date(device.at);
+    match (day, seen) {
+        (Some(day), Some(seen)) if seen > day => here,
+        (Some(day), Some(seen)) if day > seen => web.or(here),
+        (Some(_), Some(_)) => further(here, web),
+        _ => {
+            let yesterday = account_date(now)
+                .and_then(|today| today.checked_sub(jiff::Span::new().days(1)).ok());
+            if account.when.is_some() && seen.is_some() && yesterday.is_some() && seen >= yesterday
+            {
+                here
+            } else {
+                further(here, web)
+            }
+        }
+    }
+}
+
+fn further(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 pub fn account_rows<'a>(account: &'a [HistoryRow], device: &'a [Watched]) -> Vec<Row<'a>> {
     let device: HashMap<_, _> = device
         .iter()
@@ -233,6 +268,7 @@ mod tests {
         HistoryRow {
             video: Video::from_id(id.into()),
             when: Some(day.into()),
+            left: None,
         }
     }
     fn timestamp(day: &str) -> i64 {
@@ -316,5 +352,96 @@ mod tests {
         assert_eq!(section_date(Some("Hoje"), 0), None);
         assert_eq!(section_date(None, 0), None);
         assert_eq!(merge(&[], &device, 0).len(), 2);
+    }
+
+    #[test]
+    fn resume_prefers_the_newer_day_and_further_position_on_ties() {
+        let now = timestamp("2026-10-23");
+        let today = timestamp("2026-10-23");
+        let yesterday = timestamp("2026-10-22");
+        let older = timestamp("2026-10-10");
+        let row = |when: Option<&str>, left: Option<f64>| HistoryRow {
+            video: Video::from_id("v".into()),
+            when: when.map(str::to_owned),
+            left,
+        };
+        let local = |at: i64, position: f64| Watched {
+            video: Video::from_id("v".into()),
+            at,
+            position,
+        };
+
+        // No device entry: use the account position directly.
+        assert_eq!(
+            resume(None, &row(Some("Today"), Some(80.0)), now),
+            Some(80.0)
+        );
+        assert_eq!(resume(None, &row(Some("Today"), None), now), None);
+
+        // Device newer day wins, including finished (`0.0`).
+        assert_eq!(
+            resume(
+                Some(&local(today, 0.0)),
+                &row(Some("Yesterday"), Some(120.0)),
+                now
+            ),
+            Some(0.0)
+        );
+        // Account newer day wins, including finished (`0.0`), falling back to device when `None`.
+        assert_eq!(
+            resume(
+                Some(&local(yesterday, 90.0)),
+                &row(Some("Today"), Some(0.0)),
+                now
+            ),
+            Some(0.0)
+        );
+        assert_eq!(
+            resume(
+                Some(&local(yesterday, 90.0)),
+                &row(Some("Today"), None),
+                now
+            ),
+            Some(90.0)
+        );
+        // Same day: further position wins.
+        assert_eq!(
+            resume(
+                Some(&local(today, 45.0)),
+                &row(Some("Today"), Some(120.0)),
+                now
+            ),
+            Some(120.0)
+        );
+        assert_eq!(
+            resume(
+                Some(&local(today, 200.0)),
+                &row(Some("Today"), Some(120.0)),
+                now
+            ),
+            Some(200.0)
+        );
+        // Unmapped older account heading vs recent device: device wins.
+        assert_eq!(
+            resume(
+                Some(&local(yesterday, 30.0)),
+                &row(Some("Monday"), Some(300.0)),
+                now
+            ),
+            Some(30.0)
+        );
+        // Both unmapped/old: further position wins.
+        assert_eq!(
+            resume(
+                Some(&local(older, 30.0)),
+                &row(Some("Monday"), Some(300.0)),
+                now
+            ),
+            Some(300.0)
+        );
+        assert_eq!(
+            resume(Some(&local(today, 30.0)), &row(None, Some(300.0)), now),
+            Some(300.0)
+        );
     }
 }

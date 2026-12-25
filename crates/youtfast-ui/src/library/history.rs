@@ -291,14 +291,7 @@ fn history_row(
         note
     });
     let video = row.video;
-    let fraction = row
-        .device
-        .and_then(|watched| {
-            video
-                .duration
-                .map(|duration| (watched.position / duration) as f32)
-        })
-        .or_else(|| widgets::watched(&state.library, video));
+    let fraction = widgets::watched(state, video);
     let selected = state.is_cursor(index);
     ui.push_id(&video.id, |ui| {
         ui.horizontal(|ui| {
@@ -374,6 +367,7 @@ mod tests {
                     account_history: Listing::Ready(vec![HistoryRow {
                         video: Video::from_id("account-only".into()),
                         when: Some("Today".into()),
+                        left: None,
                     }]),
                     ..Default::default()
                 };
@@ -443,10 +437,12 @@ mod tests {
                 HistoryRow {
                     video: Video::from_id("shared".into()),
                     when: Some("Today".into()),
+                    left: None,
                 },
                 HistoryRow {
                     video: Video::from_id("account-only".into()),
                     when: Some("Today".into()),
+                    left: None,
                 },
             ]),
             ..Default::default()
@@ -554,6 +550,7 @@ mod tests {
             account_history: Listing::Ready(vec![HistoryRow {
                 video: Video::from_id("account-only".into()),
                 when: Some("Today".into()),
+                left: None,
             }]),
             history_requested_at: Some(1_000_000),
             ..Default::default()
@@ -601,6 +598,7 @@ mod tests {
         state.account_history.items_mut().push(HistoryRow {
             video: Video::from_id("later".into()),
             when: Some("Today".into()),
+            left: None,
         });
         assert_eq!(state.history_rows().len(), 3);
         state.history_filter = HistoryFilter::Device;

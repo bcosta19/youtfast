@@ -119,6 +119,7 @@ fn history(query: &str) -> State {
                     }
                     .to_owned(),
                 ),
+                left: None,
             })
             .collect(),
     );

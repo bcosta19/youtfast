@@ -6,6 +6,10 @@ use super::{
     Request, Slot, Source, Video, View, innertube, util,
 };
 
+/// How many seconds between background refreshes of the signed-in account's
+/// watch history used for cross-device resume positions.
+const HISTORY_AGE: i64 = 300;
+
 impl App {
     /// Loads what a view shows: always when `force`d (Refresh, a new
     /// sign-in), otherwise only what is not there yet or failed.
@@ -23,6 +27,19 @@ impl App {
         }
         fn stale_fetch<T>(fetch: &Fetch<T>) -> bool {
             matches!(fetch, Fetch::Idle | Fetch::Failed(_))
+        }
+        if view != View::History
+            && self.state.signed_in()
+            && self.state.history_source() != Some(Source::Device)
+            && !matches!(self.state.account_history, Listing::Loading)
+            && self
+                .state
+                .history_requested_at
+                .is_none_or(|at| util::now() - at > HISTORY_AGE)
+        {
+            self.state.history_needs_refresh = false;
+            self.state.history_requested_at = Some(util::now());
+            self.request_with_intent(false, Slot::History, Request::History);
         }
         let account = self.state.source() == Source::Account;
         let state = &self.state;

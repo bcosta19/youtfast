@@ -131,7 +131,7 @@ fn feed_card(
 
     let video = videos[index];
     let selected = state.is_cursor(index);
-    let watched = widgets::watched(&state.library, video);
+    let watched = widgets::watched(state, video);
     let response = widgets::video_card(ui, state, video, watched, selected, width, locale);
     if selected && state.cursor_moved {
         response.clone().scroll_to_me(None);

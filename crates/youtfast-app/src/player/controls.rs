@@ -33,7 +33,7 @@ impl App {
             }
             let start = if self.playback_deferred {
                 self.playback_deferred = false;
-                self.state.library.resume_position(&video.id)
+                self.state.resume_position(&video.id)
             } else {
                 Some(player.status().position.max(0.0))
             };
@@ -57,7 +57,7 @@ impl App {
         let result = if self.playback_deferred {
             self.playback_deferred = false;
             let start = (!video.live)
-                .then(|| self.state.library.resume_position(&video.id))
+                .then(|| self.state.resume_position(&video.id))
                 .flatten();
             player.load_with_browser_session(&video.url(), start, signed_in)
         } else if signed_in {

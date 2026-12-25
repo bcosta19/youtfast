@@ -265,8 +265,12 @@ Arrows here show data/processing paths. The client pins its web version and
 user agent in source: no version discovery, disk cache or response reports.
 `visitorData` is fetched once per client; a refused client version requires a
 source update. Requests use English/US (`hl`, `gl`); history maps only exact
-Today/Yesterday headings to UTC dates, preserving other headings and account
-order when merging device resume metadata.
+Today/Yesterday headings to UTC dates, parses per-item watch progress into
+`HistoryRow::left`, and preserves account order when merging device resume
+metadata. When signed in, playback start and video card progress bars merge
+account and device progress through `youtfast_logic::history::resume` (cached
+via `State::account_history_index`, refreshing account history in the
+background at most every 5 minutes without probing).
 
 | Parser/transport contract | Detail |
 |---|---|

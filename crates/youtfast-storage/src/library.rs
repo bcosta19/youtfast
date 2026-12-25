@@ -30,6 +30,7 @@ use crate::sync::SyncMetadata;
 use serialization::RawLibrary;
 use youtfast_core::model::{AccountSource, Channel, Video};
 
+pub use history::RESUME_MARGIN;
 pub use playlists::DevicePlaylist;
 
 /// History keeps the most recent this many videos.
@@ -94,11 +95,11 @@ pub struct Library {
     /// load, then never written again.
     #[serde(skip_serializing)]
     pub account: Option<AccountSource>,
-    /// The history's video ids with where each was left, for `watched` and
-    /// `resume_position` without scanning it. Kept by `reindex_watched` and
-    /// the position setters; rebuilt on load, never written.
+    /// Maps each history video id to its first index in `history`, so
+    /// `watched`, `watched_entry`, and `resume_position` avoid scanning it.
+    /// Kept by `reindex_watched`; rebuilt on load, never written.
     #[serde(skip)]
-    watched_ids: Arc<HashMap<String, f64>>,
+    watched_ids: Arc<HashMap<String, usize>>,
     /// Changes whenever the history's rows or their titles change (not their
     /// resume positions), so views can cache what they derive from it.
     /// Unique across libraries; 0 until the first change.

@@ -404,12 +404,15 @@ pub struct ChannelAbout {
     pub videos: Option<u64>,
 }
 
-/// A line of history: the video, and when it was watched in words
-/// ("Today", "Yesterday", "3 days ago").
+/// A line of history: the video, when it was watched in words
+/// ("Today", "Yesterday", "3 days ago"), and where YouTube says it was left.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HistoryRow {
     pub video: Video,
     pub when: Option<String>,
+    /// Where YouTube says it was left, in seconds; `Some(0.0)` once finished,
+    /// `None` when the page did not report progress.
+    pub left: Option<f64>,
 }
 
 /// Something loaded from the network, as a view shows it.

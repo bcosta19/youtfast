@@ -447,6 +447,7 @@ mod tests {
             account_history: Listing::Ready(vec![HistoryRow {
                 video: private.clone(),
                 when: None,
+                left: None,
             }]),
             account_watch_later: Listing::Ready(vec![private.clone()]),
             liked: Listing::Ready(vec![private.clone()]),

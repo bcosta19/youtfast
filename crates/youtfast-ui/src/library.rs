@@ -219,7 +219,7 @@ pub(super) fn video_card_grid(
                         for (offset, video) in videos[start..end].iter().copied().enumerate() {
                             let index = start + offset;
                             let selected = state.is_cursor(index);
-                            let watched = widgets::watched(&state.library, video);
+                            let watched = widgets::watched(state, video);
                             let response = widgets::video_card(
                                 ui, state, video, watched, selected, width, locale,
                             );

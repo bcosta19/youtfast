@@ -39,6 +39,31 @@ pub enum SyncStatus {
     Failed(String),
 }
 
+/// Cached `video_id -> first index` map over `State::account_history` so
+/// per-frame progress bars and playback resume stay O(1).
+#[doc(hidden)]
+#[derive(Default)]
+pub struct AccountHistoryIndex {
+    generation: u64,
+    len: usize,
+    ids: HashMap<String, usize>,
+}
+
+impl AccountHistoryIndex {
+    fn index(&mut self, items: &[HistoryRow], generation: u64, video_id: &str) -> Option<usize> {
+        if self.generation != generation || self.len != items.len() {
+            self.generation = generation;
+            self.len = items.len();
+            self.ids.clear();
+            self.ids.reserve(items.len());
+            for (index, row) in items.iter().enumerate() {
+                self.ids.entry(row.video.id.clone()).or_insert(index);
+            }
+        }
+        self.ids.get(video_id).copied()
+    }
+}
+
 /// What the views draw from.
 #[derive(Default)]
 pub struct State {
@@ -110,6 +135,8 @@ pub struct State {
     /// Bumped whenever `account_history` changes, so `history_rows` knows
     /// when to rebuild.
     pub account_history_generation: u64,
+    #[doc(hidden)]
+    pub account_history_index: std::cell::RefCell<AccountHistoryIndex>,
     /// History's merged, filtered rows (see [`State::history_cache`]).
     pub history_cache: std::cell::RefCell<Option<HistoryCache>>,
     pub history_more: Option<innertube::More>,
@@ -468,6 +495,31 @@ impl State {
         }
     }
 
+    /// Where to resume `video_id`, merging device progress with the signed-in
+    /// account's watch history when available.
+    pub fn resume_position(&self, video_id: &str) -> Option<f64> {
+        let position = if self.signed_in() {
+            let items = self.account_history.items();
+            let account = self
+                .account_history_index
+                .borrow_mut()
+                .index(items, self.account_history_generation, video_id)
+                .and_then(|index| items.get(index));
+            if let Some(account) = account {
+                youtfast_logic::history::resume(
+                    self.library.watched_entry(video_id),
+                    account,
+                    youtfast_core::util::now(),
+                )?
+            } else {
+                return self.library.resume_position(video_id);
+            }
+        } else {
+            return self.library.resume_position(video_id);
+        };
+        (position >= youtfast_storage::library::RESUME_MARGIN).then_some(position)
+    }
+
     /// Whether `video` passes local hidden/blocked and `hide_watched` filters
     /// for Home and Subscriptions.
     pub fn shows_feed_video(&self, video: &Video) -> bool {
@@ -517,4 +569,38 @@ pub fn apply_sidebar_action(state: &mut State, action: Action, width: f32) -> bo
 /// overrides that automatic choice in this run.
 pub fn sidebar_uses_automatic_rail(state: &State, width: f32) -> bool {
     state.view == View::Watch || width < 900.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resume_position_merges_account_history_only_when_signed_in() {
+        let mut state = State::default();
+        let mut video = Video::from_id("vid".into());
+        video.duration = Some(600.0);
+        let now = youtfast_core::util::now();
+        state.library.record_watch(video.clone(), now);
+        state.library.set_position(&video.id, 30.0, 600.0);
+        state.account_history = Listing::Ready(vec![HistoryRow {
+            video,
+            when: Some("Today".into()),
+            left: Some(240.0),
+        }]);
+        state.account_history_generation = 1;
+
+        // Signed out ignores account history.
+        assert_eq!(state.resume_position("vid"), Some(30.0));
+
+        // Signed in merges same-day account progress (further wins).
+        state.account = AccountState::SignedIn(1);
+        assert_eq!(state.resume_position("vid"), Some(240.0));
+
+        // Progress below RESUME_MARGIN restarts from the beginning.
+        state.account_history.items_mut()[0].left = Some(10.0);
+        state.library.set_position("vid", 10.0, 600.0);
+        state.account_history_generation += 1;
+        assert_eq!(state.resume_position("vid"), None);
+    }
 }

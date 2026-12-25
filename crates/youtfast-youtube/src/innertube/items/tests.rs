@@ -204,3 +204,63 @@ fn parse_count_and_ascii_attributed_spans_preserve_exact_output() {
         ]
     );
 }
+
+#[test]
+fn history_rows_parse_account_watch_progress() {
+    let item = |id: &str, extra: serde_json::Value| {
+        let mut renderer = serde_json::json!({
+            "videoId": id,
+            "title": { "runs": [{ "text": id }] },
+            "lengthText": { "simpleText": "10:00" }
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            renderer[key] = value.clone();
+        }
+        serde_json::json!({ "videoRenderer": renderer })
+    };
+    let bar = |percent: f64| serde_json::json!([{ "thumbnailOverlayResumePlaybackRenderer": { "percentDurationWatched": percent } }]);
+    let page = serde_json::json!({ "contents": [{ "itemSectionRenderer": {
+        "header": { "itemSectionHeaderRenderer": { "title": { "simpleText": "Today" } } },
+        "contents": [
+            item("aaaaaaaaaaa", serde_json::json!({ "thumbnailOverlays": bar(50.0) })),
+            item("bbbbbbbbbbb", serde_json::json!({
+                "thumbnailOverlays": bar(50.0),
+                "navigationEndpoint": { "watchEndpoint": { "startTimeSeconds": 123 } }
+            })),
+            item("ccccccccccc", serde_json::json!({
+                "thumbnailOverlays": [{ "thumbnailOverlayProgressBarViewModel": { "startPercent": 25.0 } }]
+            })),
+            item("ddddddddddd", serde_json::json!({ "thumbnailOverlays": bar(99.5) })),
+            item("eeeeeeeeeee", serde_json::json!({
+                "navigationEndpoint": { "watchEndpoint": { "startTimeSeconds": 590 } }
+            })),
+            item("fffffffffff", serde_json::json!({})),
+            {
+                "videoRenderer": {
+                    "videoId": "ggggggggggg",
+                    "title": { "runs": [{ "text": "live" }] },
+                    "badges": [{ "metadataBadgeRenderer": { "style": "BADGE_STYLE_TYPE_LIVE_NOW", "label": "LIVE" } }],
+                    "thumbnailOverlays": bar(40.0),
+                    "navigationEndpoint": { "watchEndpoint": { "startTimeSeconds": 90 } }
+                }
+            }
+        ]
+    } }] });
+    let (rows, _) = collect_history_and_ctoken(&page);
+    let left: Vec<(&str, Option<f64>)> = rows
+        .iter()
+        .map(|row| (row.video.id.as_str(), row.left))
+        .collect();
+    assert_eq!(
+        left,
+        vec![
+            ("aaaaaaaaaaa", Some(300.0)),
+            ("bbbbbbbbbbb", Some(123.0)),
+            ("ccccccccccc", Some(150.0)),
+            ("ddddddddddd", Some(0.0)),
+            ("eeeeeeeeeee", Some(0.0)),
+            ("fffffffffff", None),
+            ("ggggggggggg", None),
+        ]
+    );
+}
