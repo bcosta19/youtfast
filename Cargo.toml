@@ -49,11 +49,17 @@ serde_json = "1"
 log = "0.4"
 # Rotated local logs; all messages pass the application privacy redactor.
 env_logger = "0.11"
-# The whole UI, as in Spotifast and ZapFast. glow, not wgpu: the video is
-# drawn by libmpv's OpenGL renderer into a texture egui_glow blits on screen.
+# The whole UI, as in Spotifast and ZapFast. Linux and Windows use glow (the
+# video is drawn by libmpv's OpenGL renderer into a texture egui_glow blits on
+# screen); macOS adds the wgpu (Metal) feature and bridges libmpv via IOSurface.
 # `links` lets the native integration open browser URLs emitted by the UI;
 # `clipboard` became its own feature in eframe 0.37.
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
+# macOS zero-copy video bridge: wraps IOSurface frames from libmpv's dedicated
+# CGL context as Metal textures for egui_wgpu (versions match wgpu-hal).
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFBase", "CFDictionary", "CFNumber", "CFString"] }
+objc2-io-surface = { version = "0.3.2", default-features = false, features = ["std", "IOSurfaceBase", "IOSurfaceRef", "objc2-core-foundation"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLAllocation", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes", "objc2-io-surface"] }
 egui = "0.38"
 # Backend supplies bytes, including disk hits; egui only needs decoders.
 egui_extras = { version = "0.38", default-features = false, features = ["image"] }

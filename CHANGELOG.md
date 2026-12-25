@@ -28,6 +28,13 @@ are the distribution record.
   TV skipping now uses Lounge advertisement-aware playback telemetry across
   Google Cast, DIAL and code-paired TVs.
 
+### Changed
+
+- On macOS, the interface now renders through `wgpu`/Metal instead of OpenGL,
+  bridging `libmpv` (with VideoToolbox hardware decoding) through a dedicated
+  CGL context and a fence-synchronized three-`IOSurface` ring buffer with sRGB
+  color-space presentation. Linux and Windows continue to use OpenGL (`glow`).
+
 ### Fixed
 
 - Videos published by several channels together show their channel again.

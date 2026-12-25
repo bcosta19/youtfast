@@ -22,7 +22,9 @@ use youtfast_core::util;
 use youtfast_desktop::instance::{self, Queue as RemoteQueue};
 use youtfast_logic::alerts;
 use youtfast_logic::warm_pool::{SlotKind, WarmPool};
-use youtfast_mpv::{self as mpv, GetProcAddress, Mpv, NativeDisplay, VideoSurface};
+use youtfast_mpv::{self as mpv, Mpv, VideoSurface};
+#[cfg(not(target_os = "macos"))]
+use youtfast_mpv::{GetProcAddress, NativeDisplay};
 use youtfast_storage::account;
 use youtfast_storage::downloads::Downloads;
 use youtfast_storage::library::{Account, DevicePlaylist, Import, Library};
@@ -86,8 +88,13 @@ pub struct App {
     /// Monotonic epoch for warm-slot LRU and idle-TTL timing.
     started_at: Instant,
     /// OpenGL loader & native display handle saved for lazily creating warm slots.
+    #[cfg(not(target_os = "macos"))]
     gl_proc_address: Option<GetProcAddress>,
+    #[cfg(not(target_os = "macos"))]
     native_display: NativeDisplay,
+    /// `wgpu` surface target format on macOS, saved for lazily creating warm slots.
+    #[cfg(target_os = "macos")]
+    wgpu_target_format: Option<eframe::wgpu::TextureFormat>,
     playback_request: Option<watch::PlaybackRequest>,
     /// In-memory direct stream URLs for the active video, moved into its tab
     /// snapshot when switching away.

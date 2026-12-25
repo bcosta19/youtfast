@@ -46,7 +46,7 @@ pub fn run(cli: &crate::Cli) -> eframe::Result {
             .with_app_id("youtfast-demo")
             .with_inner_size(size)
             .with_maximized(maximized),
-        renderer: eframe::Renderer::Glow,
+        renderer: crate::default_renderer(),
         persist_window: false,
         persistence_path: Some(
             std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))

@@ -6,7 +6,8 @@ import allocation_check
 APP = "crates/youtfast-app/src/state.rs"
 FRAME = "crates/youtfast-app/src/frame.rs"
 VIEW = "crates/youtfast-ui/src/watch.rs"
-RENDER = "crates/youtfast-mpv/src/render.rs"
+RENDER = "crates/youtfast-mpv/src/render/gl_surface.rs"
+METAL_RENDER = "crates/youtfast-mpv/src/render/metal.rs"
 
 STATE = """
 pub struct State {
@@ -26,10 +27,11 @@ impl eframe::App for App {
 }
 """
 RENDER_PASS = "impl Inner {\n    fn draw(&mut self, gl: &glow::Context) {}\n}\n"
+METAL_RENDER_PASS = "impl MetalInner {\n    fn prepare_draw(&mut self) {}\n}\n"
 
 
-def run(view="", app=STATE, frame=FRAME_IMPL, render=RENDER_PASS, **files):
-    sources = {APP: app, FRAME: frame, RENDER: render, VIEW: view}
+def run(view="", app=STATE, frame=FRAME_IMPL, render=RENDER_PASS, metal_render=METAL_RENDER_PASS, **files):
+    sources = {APP: app, FRAME: frame, RENDER: render, METAL_RENDER: metal_render, VIEW: view}
     sources.update(files)
     return list(allocation_check.check(Path("."), sources))
 
@@ -168,6 +170,16 @@ class RenderPassTests(unittest.TestCase):
     def test_a_renamed_render_pass_is_reported(self):
         found = run(render="impl Inner {\n    fn paint_frame(&mut self) {}\n}\n")
         self.assertEqual(found, [f"{RENDER}:1: `Inner::draw` not found; update tools/allocation_check.py"])
+
+    def test_allocations_in_the_metal_render_pass_are_reported(self):
+        found = run(metal_render="""impl MetalInner {
+    fn prepare_draw(&mut self) {
+        let scratch = vec![1, 2];
+    }
+}
+""")
+        self.assertEqual(lines(found), ["3"])
+        self.assertIn("video render pass", found[0])
 
     def test_test_only_view_modules_are_skipped(self):
         self.assertEqual(run(**{
