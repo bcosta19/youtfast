@@ -96,6 +96,20 @@ fn of_mpvs_own_scripts_only_the_ytdl_hook_runs() {
 }
 
 #[test]
+fn mpv_clipboard_backends_are_disabled() {
+    let _turn = instance_turn();
+    let player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();
+    // Releases before mpv 0.40 lack the option (`None`); newer ones must
+    // leave it empty so mpv starts no Wayland clipboard thread.
+    if let Some(backends) = player.get_property("clipboard-backends") {
+        assert!(
+            backends.is_empty(),
+            "expected empty clipboard-backends, got {backends:?}"
+        );
+    }
+}
+
+#[test]
 fn an_explicit_browser_session_load_uses_signed_in_mode_only_when_configured() {
     let _turn = instance_turn();
     let mut player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();

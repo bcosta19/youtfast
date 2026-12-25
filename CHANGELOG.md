@@ -11,6 +11,7 @@ are the distribution record.
 ### Fixed
 
 - Videos published by several channels together show their channel again.
+- Disable libmpv's clipboard backend to avoid 100% CPU usage on Wayland after copying images.
 
 ## [0.14.0] - 2026-12-17
 

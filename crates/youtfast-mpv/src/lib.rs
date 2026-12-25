@@ -265,6 +265,16 @@ impl Mpv {
                 }
             }
         }
+        // mpv 0.40+ starts a thread watching the Wayland clipboard, which
+        // YouTFast does not use and which can spin at 100% CPU on non-UTF-8
+        // clipboard offers (such as a copied image). Older releases lack it.
+        // SAFETY: valid handle and static NUL-terminated strings.
+        let code = unsafe {
+            ffi::mpv_set_option_string(handle.ptr(), c"clipboard-backends".as_ptr(), c"".as_ptr())
+        };
+        if code < 0 {
+            log::debug!("mpv has no clipboard-backends option to switch off");
+        }
         // SAFETY: valid handle, options set, not yet initialized.
         check(unsafe { ffi::mpv_initialize(handle.ptr()) }, "starting mpv")?;
 
