@@ -280,6 +280,28 @@ public endpoints.
   loopback HTTP test also checks that the 200 and 403 cases open the circuit.
   No live check was run for this change.
 
+### YT-12: the owner of a video by several channels (2026-12-25)
+
+- **Symptom:** the watch page showed no channel name, picture or subscribers,
+  and Subscribe had no channel to act on.
+- **Old format:** `videoOwnerRenderer` holds `title`, `thumbnail`,
+  `subscriberCountText` and a `browseEndpoint`.
+- **New format:** for a collaboration it holds `attributedTitle`
+  ("One and Two"), `avatarStack` and a `showDialogCommand` with one
+  `listItemViewModel` per channel, the uploader first.
+- **Fix:** `first_collaborator`, `collaborator_channel_id` and
+  `collaborator_subscribers` in
+  `crates/youtfast-youtube/src/innertube/watch.rs` fall back to the first
+  channel listed in the dialog; `fill_if_empty` in
+  `crates/youtfast-core/src/model.rs` lets `Video::complete_from` replace
+  empty channel fields stored before.
+- **Tests:** `yt12_a_video_of_several_channels_is_the_first_ones` in
+  `crates/youtfast-youtube/tests/youtube_api/watch.rs`, and the unit test
+  `complete_from_replaces_empty_channel_fields` in
+  `crates/youtfast-core/src/model/tests.rs`. Public endpoints were checked
+  with `cargo test -p youtfast-youtube -- --ignored`; no live check against a
+  collaborative video was run yet.
+
 ## Adding an entry
 
 Copy this outline. Number entries in order, and never reuse a number.
