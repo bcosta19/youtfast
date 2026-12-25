@@ -55,29 +55,6 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
     ui.add_space(10.0);
     if let Some(error) = cast.error {
         ui.colored_label(palette.accent, message(locale, error.message()));
-        if error == youtfast_cast::Error::MissingHelper {
-            ui.hyperlink_to(
-                tr(locale, "Install catt"),
-                "https://github.com/skorokithakis/catt#installation",
-            );
-        }
-        ui.add_space(8.0);
-    }
-    // Guidance, not an error: the search itself still worked, and the
-    // IP-address and TV-code routes below need no helper.
-    if cast.helper_missing {
-        ui.label(
-            RichText::new(tr(
-                locale,
-                "Google Cast is optional: without the catt tool, only TVs with the YouTube app are found.",
-            ))
-            .font(theme::regular(12.5))
-            .color(palette.secondary),
-        );
-        ui.hyperlink_to(
-            tr(locale, "Install catt"),
-            "https://github.com/skorokithakis/catt#installation",
-        );
         ui.add_space(8.0);
     }
     if cast.busy() {
@@ -145,28 +122,30 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                 )
                 .on_hover_text(&session.video.title);
                 ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(5.0, 4.0);
-                    for (label, control) in [
-                        ("Play", Control::Play),
-                        ("Pause", Control::Pause),
-                        ("−10 s on TV", Control::Rewind),
-                        ("+10 s on TV", Control::Forward),
-                        ("TV volume −", Control::VolumeDown),
-                        ("TV volume +", Control::VolumeUp),
-                    ] {
-                        let btn = egui::Button::new(
-                            RichText::new(tr(locale, label).as_ref())
-                                .font(theme::medium(13.0))
-                                .color(palette.text),
-                        )
-                        .fill(raised.surface)
-                        .corner_radius(egui::CornerRadius::same(13))
-                        .min_size(egui::vec2(0.0, 26.0));
-                        if ui.add(btn).clicked() {
-                            actions.push(Action::Cast(CastAction::Control(control)));
+                ui.add_enabled_ui(session.confirmed, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(5.0, 4.0);
+                        for (label, control) in [
+                            ("Play", Control::Play),
+                            ("Pause", Control::Pause),
+                            ("−10 s on TV", Control::Rewind),
+                            ("+10 s on TV", Control::Forward),
+                            ("TV volume −", Control::VolumeDown),
+                            ("TV volume +", Control::VolumeUp),
+                        ] {
+                            let btn = egui::Button::new(
+                                RichText::new(tr(locale, label).as_ref())
+                                    .font(theme::medium(13.0))
+                                    .color(palette.text),
+                            )
+                            .fill(raised.surface)
+                            .corner_radius(egui::CornerRadius::same(13))
+                            .min_size(egui::vec2(0.0, 26.0));
+                            if ui.add(btn).clicked() {
+                                actions.push(Action::Cast(CastAction::Control(control)));
+                            }
                         }
-                    }
+                    });
                 });
                 if cast.command_sent {
                     ui.add_space(2.0);
@@ -391,10 +370,7 @@ mod tests {
             ..Default::default()
         };
         state.cast.prepare(CastAction::Open, None, 0.0, 0);
-        state.cast.finish(Reply::Scanned {
-            devices: Ok(vec![device()]),
-            helper_missing: false,
-        });
+        state.cast.finish(Reply::Scanned(Ok(vec![device()])));
         state
     }
 
@@ -595,14 +571,10 @@ mod tests {
     }
 
     #[test]
-    fn missing_helper_and_empty_discovery_render_recovery_in_both_themes_and_languages() {
+    fn empty_discovery_and_error_render_recovery_in_both_themes_and_languages() {
         for locale in [Locale::English, Locale::PortugueseBrazil] {
             for light in [false, true] {
-                for (error, helper_missing) in [
-                    (None, false),
-                    (None, true),
-                    (Some(Error::MissingHelper), false),
-                ] {
+                for error in [None, Some(Error::Unavailable)] {
                     let ctx = egui::Context::default();
                     let mut state = fixture();
                     state.settings.language = locale;
@@ -614,7 +586,6 @@ mod tests {
                     youtfast_appearance::theme::apply(&ctx, &state.palette);
                     state.cast.devices.clear();
                     state.cast.error = error;
-                    state.cast.helper_missing = helper_missing;
                     let mut actions = Vec::new();
                     render(
                         &ctx,
@@ -635,23 +606,15 @@ mod tests {
                             .iter()
                             .any(|(text, _)| text == tr(locale, "Search for TVs").as_ref())
                     );
-                    let guidance = "Google Cast is optional: without the catt tool, only TVs with the YouTube app are found.";
                     let empty = "No TVs found. Open YouTube on your TV, check the network, or enter its IP address below.";
-                    let expected = if helper_missing {
-                        vec![guidance, "Install catt"]
-                    } else if error.is_some() {
-                        vec!["Install catt"]
-                    } else {
-                        vec![empty]
+                    let expected = match error {
+                        Some(err) => message(locale, err.message()).into_owned(),
+                        None => tr(locale, empty).into_owned(),
                     };
-                    for label in expected {
-                        assert!(
-                            labels
-                                .iter()
-                                .any(|(text, _)| text == tr(locale, label).as_ref()),
-                            "missing {label} for error={error:?} helper_missing={helper_missing}"
-                        );
-                    }
+                    assert!(
+                        labels.iter().any(|(text, _)| text == &expected),
+                        "missing {expected} for error={error:?}"
+                    );
                     assert!(actions.is_empty());
                 }
             }
@@ -677,7 +640,6 @@ mod tests {
             state.palette = youtfast_appearance::theme::Palette::dark();
             youtfast_appearance::theme::apply(&ctx, &state.palette);
             state.cast.devices.clear();
-            state.cast.helper_missing = true;
             state.watching.as_mut().unwrap().title =
                 "Travel around the world — a native experience for watching and discovering".into();
             let mut actions = Vec::new();

@@ -187,7 +187,7 @@ pub(crate) fn fixture(page: &str) -> State {
     state.mini_closed = true;
     state.view = match page {
         "watch" | "transcript" | "shorts" | "fullscreen" | "theater" | "cast"
-        | "cast-connected" | "cast-missing" | "player-error" | "player-opening" => View::Watch,
+        | "cast-connected" | "cast-empty" | "player-error" | "player-opening" => View::Watch,
         "results" => View::Results,
         "subscriptions" => View::Subscriptions,
         "channel" => View::Channel,
@@ -256,7 +256,7 @@ pub(crate) fn fixture(page: &str) -> State {
     if page == "mini" {
         state.mini_closed = false;
     }
-    if matches!(page, "cast" | "cast-connected" | "cast-missing") {
+    if matches!(page, "cast" | "cast-connected" | "cast-empty") {
         use youtfast_cast::{Action, Device, Reply};
         let device = Device {
             protocol: youtfast_cast::Protocol::GoogleCast,
@@ -264,14 +264,13 @@ pub(crate) fn fixture(page: &str) -> State {
             name: "Demo TV — Google Cast".into(),
         };
         state.cast.prepare(Action::Open, None, 0.0, 0);
-        state.cast.finish(Reply::Scanned {
-            devices: Ok(if page == "cast-missing" {
+        state
+            .cast
+            .finish(Reply::Scanned(Ok(if page == "cast-empty" {
                 Vec::new()
             } else {
                 vec![device.clone()]
-            }),
-            helper_missing: page == "cast-missing",
-        });
+            })));
         if page == "cast-connected" {
             state.cast.prepare(
                 Action::Start(device.clone()),
@@ -357,14 +356,11 @@ impl eframe::App for Demo {
                                 host: std::net::Ipv4Addr::UNSPECIFIED.into(),
                                 name: "Demo TV — linked with a code".into(),
                             }])),
-                            Request::Scan => Reply::Scanned {
-                                devices: Ok(vec![Device {
-                                    protocol: youtfast_cast::Protocol::GoogleCast,
-                                    host: "192.168.1.20".parse().unwrap(),
-                                    name: "Demo TV — Google Cast".into(),
-                                }]),
-                                helper_missing: false,
-                            },
+                            Request::Scan => Reply::Scanned(Ok(vec![Device {
+                                protocol: youtfast_cast::Protocol::GoogleCast,
+                                host: "192.168.1.20".parse().unwrap(),
+                                name: "Demo TV — Google Cast".into(),
+                            }])),
                             Request::Start { device, video, .. } => Reply::Started {
                                 device,
                                 video,

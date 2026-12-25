@@ -336,6 +336,25 @@ async fn a_search_is_sent_three_times_and_ignores_replies_from_outside_the_priva
     }
 }
 
+#[test]
+fn mdns_ip_filter_keeps_private_ipv4_and_ula_ipv6_and_skips_unscoped_link_local_ipv6() {
+    let ips = connectable_local_ips([
+        "fd00::1".parse().unwrap(),
+        "fe80::1".parse().unwrap(),
+        "8.8.8.8".parse().unwrap(),
+        "127.0.0.1".parse().unwrap(),
+        "192.168.1.20".parse().unwrap(),
+        "2001:4860:4860::8888".parse().unwrap(),
+    ]);
+    assert_eq!(
+        ips,
+        vec![
+            "192.168.1.20".parse::<IpAddr>().unwrap(),
+            "fd00::1".parse::<IpAddr>().unwrap(),
+        ]
+    );
+}
+
 #[tokio::test]
 #[ignore = "manual authorized TV playback; set YOUTFAST_TEST_TV_IP"]
 async fn live_youtube_dial_playback_and_controls() {
@@ -343,7 +362,8 @@ async fn live_youtube_dial_playback_and_controls() {
         .unwrap()
         .parse()
         .unwrap();
-    let found = discover().await.unwrap();
+    let (_, found) = discover_all().await;
+    let found = found.unwrap();
     eprintln!(
         "DIAL discovery includes requested TV: {}",
         found.iter().any(|device| device.host == host)

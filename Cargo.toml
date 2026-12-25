@@ -140,6 +140,8 @@ roxmltree = "0.21"
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "query", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-platform-verifier = "0.7"
+# Local Google Cast v2 receivers speak TLS over TCP on port 8009.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 # Each target's native credential store provider for keyring-core.
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-tokio-crypto-rust"] }
 apple-native-keyring-store = { version = "1.0.2", features = ["keychain"] }

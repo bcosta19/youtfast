@@ -17,9 +17,6 @@ pub struct State {
     pub address: String,
     pub code: String,
     pub error: Option<Error>,
-    /// The Google Cast helper was missing at the last search: guidance for
-    /// the picker, never a search error on its own.
-    pub helper_missing: bool,
     pub session: Option<Session>,
     pub command_sent: bool,
     pending: Option<Pending>,
@@ -260,15 +257,8 @@ impl State {
                 }
                 Err(error) => self.error = Some(error),
             },
-            (
-                Some(Pending::Scan),
-                Reply::Scanned {
-                    devices,
-                    helper_missing,
-                },
-            ) => {
+            (Some(Pending::Scan), Reply::Scanned(devices)) => {
                 self.searched = true;
-                self.helper_missing = helper_missing;
                 match devices {
                     Ok(devices) => self.devices = devices,
                     Err(error) => {
@@ -289,10 +279,7 @@ impl State {
                 self.error = result.err();
                 // A timeout/error may happen after the TV starts. Retain the
                 // target so Stop is available; never claim confirmed playback.
-                if !matches!(
-                    self.error,
-                    Some(Error::MissingHelper | Error::Unavailable | Error::InvalidRequest)
-                ) {
+                if !matches!(self.error, Some(Error::Unavailable | Error::InvalidRequest)) {
                     self.session = Some(Session {
                         device,
                         video: *video,

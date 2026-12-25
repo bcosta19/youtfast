@@ -238,41 +238,13 @@ fn discovery_starts_only_on_request_and_cannot_be_queued_repeatedly() {
     ));
     assert!(state.open && state.scanning());
     assert!(state.prepare(Action::Scan, None, 0.0, 1).is_none());
-    state.finish(Reply::Scanned {
-        devices: Ok(vec![device()]),
-        helper_missing: false,
-    });
+    state.finish(Reply::Scanned(Ok(vec![device()])));
     assert!(!state.busy());
     assert!(state.prepare(Action::Open, None, 0.0, 1).is_none());
     assert!(matches!(
         state.prepare(Action::Scan, None, 0.0, 1),
         Some(Request::Scan)
     ));
-}
-
-#[test]
-fn a_missing_cast_helper_is_recorded_as_guidance_and_cleared_when_found() {
-    let mut state = State::default();
-    assert!(matches!(
-        state.prepare(Action::Scan, None, 0.0, 0),
-        Some(Request::Scan)
-    ));
-    state.finish(Reply::Scanned {
-        devices: Ok(Vec::new()),
-        helper_missing: true,
-    });
-    assert!(state.searched);
-    assert!(state.helper_missing);
-    assert_eq!(state.error, None);
-    assert!(matches!(
-        state.prepare(Action::Scan, None, 0.0, 0),
-        Some(Request::Scan)
-    ));
-    state.finish(Reply::Scanned {
-        devices: Ok(vec![device()]),
-        helper_missing: false,
-    });
-    assert!(!state.helper_missing);
 }
 
 #[test]
@@ -355,7 +327,7 @@ fn failed_confirmation_keeps_stop_available_without_pausing_local_playback() {
 }
 
 #[test]
-fn live_starts_at_the_edge_and_missing_helper_keeps_local_playback_and_retry_available() {
+fn live_starts_at_the_edge_and_unavailable_keeps_local_playback_and_retry_available() {
     let mut state = ready();
     let mut video = Video::from_id("abcdefghijk".into());
     video.live = true;
@@ -368,13 +340,13 @@ fn live_starts_at_the_edge_and_missing_helper_keeps_local_playback_and_retry_ava
             .finish(Reply::Started {
                 device: device(),
                 video: video.id,
-                result: Err(Error::MissingHelper)
+                result: Err(Error::Unavailable)
             })
             .is_none()
     );
     assert!(state.session.is_none());
     assert!(!state.busy());
-    assert_eq!(state.error, Some(Error::MissingHelper));
+    assert_eq!(state.error, Some(Error::Unavailable));
     assert!(matches!(
         state.prepare(Action::Scan, None, 0.0, 2),
         Some(Request::Scan)
