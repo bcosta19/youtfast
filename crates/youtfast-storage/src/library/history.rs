@@ -4,10 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::{HISTORY_LIMIT, Library, Watched, take_first};
-use youtfast_core::model::Video;
-
-/// A video left within this many seconds of its start or end starts over.
-const RESUME_MARGIN: f64 = 15.0;
+use youtfast_core::model::{RESUME_MARGIN, Video};
 
 impl Library {
     /// Device watch history, most recent first.
@@ -35,13 +32,12 @@ impl Library {
     }
 
     /// Rebuilds the video-id index `watched` reads after the history
-    /// changed (load, a recorded watch, a Takeout merge, a clear).
+    /// changed (load, a recorded watch, a Takeout merge, a remove, a clear).
     pub(super) fn reindex_watched(&mut self) {
-        // The first entry of an id is the one `resume_position` reads.
+        // The first entry of an id is the one `watched_entry` and `resume_position` read.
         let mut ids = HashMap::with_capacity(self.history.len());
-        for watched in self.history.iter() {
-            ids.entry(watched.video.id.clone())
-                .or_insert(watched.position);
+        for (index, watched) in self.history.iter().enumerate() {
+            ids.entry(watched.video.id.clone()).or_insert(index);
         }
         Arc::make_mut(&mut self.sync)
             .position_at
@@ -56,14 +52,15 @@ impl Library {
         let at = sync.record_watch_timestamp(&video.id, now);
         sync.removed_history.remove(&video.id);
         let history = Arc::make_mut(&mut self.history);
-        let position = take_first(history, |watched| watched.video.id == video.id)
-            .map_or(0.0, |watched| watched.position);
+        let (position, finished) = take_first(history, |watched| watched.video.id == video.id)
+            .map_or((0.0, false), |watched| (watched.position, watched.finished));
         history.insert(
             0,
             Watched {
                 video,
                 at,
                 position,
+                finished,
             },
         );
         history.truncate(HISTORY_LIMIT);
@@ -75,67 +72,68 @@ impl Library {
         self.watched_ids.contains_key(video_id)
     }
 
+    /// The newest device history entry for `video_id`, if any.
+    pub fn watched_entry(&self, video_id: &str) -> Option<&Watched> {
+        let index = *self.watched_ids.get(video_id)?;
+        self.history.get(index)
+    }
+
+    /// Saved unfinished watch progress in seconds, without the resume minimum.
+    pub fn watch_progress(&self, video_id: &str) -> Option<f64> {
+        let watched = self.watched_entry(video_id)?;
+        (!watched.finished && watched.position.is_finite() && watched.position > 0.0)
+            .then_some(watched.position)
+    }
+
     /// Where to start the video: where it was left, unless that was right at
     /// its start or end.
     pub fn resume_position(&self, video_id: &str) -> Option<f64> {
-        let position = *self.watched_ids.get(video_id)?;
-        (position >= RESUME_MARGIN).then_some(position)
+        self.watch_progress(video_id)
+            .filter(|&position| position >= RESUME_MARGIN)
     }
 
     /// Remembers where the video was left. Near its end counts as finished,
     /// so it starts over next time.
     pub fn set_position(&mut self, video_id: &str, position: f64, duration: f64) {
-        if !self.watched_ids.contains_key(video_id) {
+        let Some(&index) = self.watched_ids.get(video_id) else {
             return;
-        }
-        let Some(watched) = Arc::make_mut(&mut self.history)
-            .iter_mut()
-            .find(|watched| watched.video.id == video_id)
-        else {
+        };
+        let Some(watched) = Arc::make_mut(&mut self.history).get_mut(index) else {
             return;
         };
         let finished = duration > 0.0 && position >= duration - RESUME_MARGIN;
-        watched.position = if finished || !position.is_finite() {
-            0.0
+        if finished {
+            watched.position = 0.0;
+            watched.finished = true;
+        } else if position.is_finite() && position > 0.0 {
+            watched.position = position;
+            watched.finished = false;
         } else {
-            position
-        };
+            watched.position = 0.0;
+            watched.finished = false;
+        }
         let watched_at = watched.at;
         Arc::make_mut(&mut self.sync).touch_position(
             video_id,
             watched_at,
             youtfast_core::util::now(),
         );
-        self.sync_position(video_id);
     }
 
     /// The video was watched to its end: next time it starts over.
     pub fn mark_finished(&mut self, video_id: &str) {
-        if !self.watched_ids.contains_key(video_id) {
+        let Some(&index) = self.watched_ids.get(video_id) else {
             return;
-        }
-        if let Some(watched) = Arc::make_mut(&mut self.history)
-            .iter_mut()
-            .find(|watched| watched.video.id == video_id)
-        {
+        };
+        if let Some(watched) = Arc::make_mut(&mut self.history).get_mut(index) {
             watched.position = 0.0;
+            watched.finished = true;
             let watched_at = watched.at;
             Arc::make_mut(&mut self.sync).touch_position(
                 video_id,
                 watched_at,
                 youtfast_core::util::now(),
             );
-            self.sync_position(video_id);
-        }
-    }
-
-    /// Copies the first history entry of this id's position into the index.
-    fn sync_position(&mut self, video_id: &str) {
-        if let Some(watched) = self.history.iter().find(|w| w.video.id == video_id)
-            && self.watched_ids.contains_key(video_id)
-            && let Some(slot) = Arc::make_mut(&mut self.watched_ids).get_mut(video_id)
-        {
-            *slot = watched.position;
         }
     }
 
@@ -149,26 +147,20 @@ impl Library {
 
     /// Removes this video's watch and resume position while keeping the index in sync.
     pub fn remove_history(&mut self, id: &str) -> bool {
-        let watched_at = self
-            .history
-            .iter()
-            .find(|watched| watched.video.id == id)
-            .map(|watched| watched.at);
-        if watched_at.is_none() {
+        let Some(watched_at) = self.watched_entry(id).map(|watched| watched.at) else {
             self.touch_history();
             return false;
-        }
+        };
         let history = Arc::make_mut(&mut self.history);
         let before = history.len();
         history.retain(|watched| watched.video.id != id);
-        Arc::make_mut(&mut self.watched_ids).remove(id);
         if before != history.len() {
             Arc::make_mut(&mut self.sync).mark_history_removed(
                 id,
-                watched_at,
+                Some(watched_at),
                 youtfast_core::util::now(),
             );
-            self.touch_history();
+            self.reindex_watched();
             true
         } else {
             self.touch_history();

@@ -13,6 +13,7 @@ fn watched(id: &str, channel: &str, position: f64) -> Watched {
         video: watched_video,
         at: 0,
         position,
+        finished: false,
     }
 }
 

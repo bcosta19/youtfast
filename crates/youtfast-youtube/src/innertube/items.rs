@@ -7,10 +7,11 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::edit::{Lookup as _, collect_listed, find, text};
-use youtfast_core::model::{HistoryRow, Video};
+use youtfast_core::model::Video;
 use youtfast_core::util;
 
 mod channels;
+mod history;
 mod playlists;
 mod spans;
 #[cfg(test)]
@@ -20,6 +21,7 @@ pub use channels::{
     channel_from_value, channel_with_meta_from_value, collect_channels_and_ctoken,
     collect_channels_with_meta_and_ctoken,
 };
+pub use history::collect_history_and_ctoken;
 pub use playlists::{
     collect_playlists_and_ctoken, playlist_from_lockup, playlist_from_renderer, playlist_from_value,
 };
@@ -727,59 +729,4 @@ pub fn extract_ctoken(value: &Value) -> Option<String> {
         .or_else(|| value.at("/nextContinuationData/continuation"))
         .and_then(Value::as_str)
         .map(str::to_owned)
-}
-
-/// Collects history rows (`itemSectionRenderer` grouped by day header, or flat
-/// continuation items) and the next continuation token.
-pub fn collect_history_and_ctoken(page: &Value) -> (Vec<HistoryRow>, Option<String>) {
-    let mut rows: Vec<HistoryRow> = Vec::new();
-    let mut ctoken = None;
-    let mut current_day: Option<String> = None;
-    let mut unknown = UnrecognisedItems::default();
-    collect_listed(page, &mut |value, listed| {
-        unknown.note(value, listed);
-        if let Some(section) = value.get("itemSectionRenderer") {
-            let section_day = section
-                .at("/header/itemSectionHeaderRenderer/title")
-                .and_then(|t| {
-                    text(Some(t)).or_else(|| {
-                        t.at("/runs/0/text")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                    })
-                });
-            if section_day.is_some() {
-                current_day = section_day;
-            }
-            if let Some(contents) = section.get("contents").and_then(Value::as_array) {
-                for item in contents {
-                    if let Some(video) = video_from_value(item)
-                        && !rows.iter().any(|r| r.video.id == video.id)
-                    {
-                        rows.push(HistoryRow {
-                            video,
-                            when: current_day.clone(),
-                        });
-                    } else if ctoken.is_none() {
-                        ctoken = extract_ctoken(item);
-                    }
-                }
-            }
-        } else if ctoken.is_none() {
-            ctoken = extract_ctoken(value);
-        }
-    });
-    if rows.is_empty() {
-        let (videos, next) = collect_videos_and_ctoken(page);
-        rows = videos
-            .into_iter()
-            .map(|video| HistoryRow { video, when: None })
-            .collect();
-        if ctoken.is_none() {
-            ctoken = next;
-        }
-    } else {
-        unknown.report("history rows", rows.len());
-    }
-    (rows, ctoken)
 }

@@ -61,7 +61,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Ctrl/Cmd+Enter, Q, W, X | Sul video attivo apri scheda, accoda, alterna Guarda più tardi, seleziona |
 | S, =, Enter, Shift+Esc | Salta segmento proposto, ripristina velocità, riproduci durante il conto alla rovescia, chiudi miniplayer |
 
-La tavolozza trova anche canali, schede e playlist locali. Senza risultati usa Ctrl/Cmd+Enter per avviare una ricerca su YouTube. Trascina le schede per riordinarle o fai clic destro per le opzioni. La riapertura recupera solo il video nella stessa sessione dell’account con la normale ripresa.
+La tavolozza trova anche canali, schede e playlist locali. Senza risultati usa Ctrl/Cmd+Enter per avviare una ricerca su YouTube. Trascina le schede per riordinarle o fai clic destro per le opzioni. La riapertura recupera solo il video nella stessa sessione dell’account con la normale ripresa. Le schede video aperte (fino a 50) vengono salvate su questo dispositivo e riaperte in background all’avvio senza riproduzione automatica; sono escluse dai backup e dalla sincronizzazione tra dispositivi.
 
 Tieni premuto Spazio durante la riproduzione per passare temporaneamente a 2×. Usa la rotella sul volume o a schermo intero. In PiP usa M, frecce, J/L, P per tornare o Esc per chiudere. Nella trasmissione Enter invia il campo attivo ed Esc chiude la finestra. Per cancellare cronologia, coda, video nascosti o velocità per canale serve conferma.
 
@@ -429,8 +429,9 @@ applica quando hai effettuato l'accesso:
   Account e Questo dispositivo.
 - **Merged in YouTFast** (unita in YouTFast) apre Cronologia su **Tutti**, combinando
   entrambi gli elenchi senza video duplicati. **Account** e **Questo dispositivo**
-  restano disponibili come filtri. La ricerca filtra l'elenco combinato; le posizioni
-  di ripresa locali e le note di visione hanno la precedenza. Niente viene inviato a YouTube.
+  restano disponibili come filtri. La ricerca filtra l'elenco combinato; le note
+  locali di visione continuano a provenire da questo dispositivo. Niente viene
+  inviato a YouTube.
 - **Merged and sent to YouTube** (unita e inviata a YouTube) segnala inoltre i video
   che iniziano davvero a essere riprodotti qui, dopo due secondi di riproduzione
   attiva, all'account attivo all'inizio della riproduzione. Gli Shorts scorsi
@@ -444,8 +445,13 @@ dell'account ha etichette per giorno anziché orari di visione esatti, l'ordine 
 le due fonti è un'approssimazione; le etichette di giorno non riconosciute mantengono
 l'ordine dell'account. Il pulsante di rimozione è disponibile solo per i video
 conservati su questo dispositivo ed elimina solo quella voce locale. La cronologia
-dell'account resta in sola lettura per l'eliminazione. L'impostazione non ha effetto
-senza accesso.
+dell'account resta in sola lettura per l'eliminazione. Quando hai effettuato
+l'accesso e la cronologia dell'account è attiva, la ripresa della riproduzione
+e le barre di avanzamento delle schede uniscono l'avanzamento dell'account e
+del dispositivo — privilegiando il giorno di visione più recente o, nello
+stesso giorno, il completamento e l'avanzamento maggiore — aggiornando la
+cronologia dell'account al caricamento delle viste al massimo ogni 5 minuti
+senza interrompere la riproduzione. L'impostazione non ha effetto senza accesso.
 
 Un file della raccolta o delle impostazioni illeggibile viene copiato come backup
 prima che si possano salvare i valori predefiniti. Un errore di lettura o di backup

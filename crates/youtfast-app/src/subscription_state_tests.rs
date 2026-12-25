@@ -123,6 +123,7 @@ fn visible_library_lists_filter_by_title_and_channel() {
                     ..Video::from_id("hs000000001".into())
                 },
                 when: Some("Today".into()),
+                left: None,
             },
             HistoryRow {
                 video: Video {
@@ -131,6 +132,7 @@ fn visible_library_lists_filter_by_title_and_channel() {
                     ..Video::from_id("hs000000002".into())
                 },
                 when: Some("Today".into()),
+                left: None,
             },
         ]),
         ..State::default()

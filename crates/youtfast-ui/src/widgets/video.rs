@@ -18,7 +18,6 @@ use youtfast_app::State;
 use youtfast_appearance::theme::{self, Palette, RADIUS_SMALL};
 use youtfast_core::model::Video;
 use youtfast_core::util;
-use youtfast_storage::library::Library;
 
 /// The duration (or LIVE) in the thumbnail's corner, YouTube's way.
 fn badge(
@@ -274,16 +273,21 @@ fn video_text(
     channel_rect
 }
 
-/// The part of `video` watched (0..1), from its resume position.
-pub fn watched(library: &Library, video: &Video) -> Option<f32> {
-    video
-        .duration
-        .and_then(|duration| {
-            library
-                .resume_position(&video.id)
-                .map(|left| left / duration)
-        })
-        .map(|fraction| fraction as f32)
+fn watched_fraction(left: Option<f64>, duration: Option<f64>) -> Option<f32> {
+    let duration = duration.filter(|duration| duration.is_finite() && *duration > 0.0)?;
+    let left = left?;
+    Some((left / duration).clamp(0.0, 1.0) as f32)
+}
+
+/// The part of `video` watched (0..=1), from its merged resume position.
+pub fn watched(state: &State, video: &Video) -> Option<f32> {
+    watched_fraction(state.resume_position(&video.id), video.duration)
+}
+
+/// The part of `video` watched (0..=1) without applying the resume minimum,
+/// so History rows can match their "left at" timestamp.
+pub fn watched_progress(state: &State, video: &Video) -> Option<f32> {
+    watched_fraction(state.watch_progress(&video.id), video.duration)
 }
 
 /// A video as a list row, the way YouTube's Up next column draws it: a

@@ -8,6 +8,11 @@ are the distribution record.
 
 ## [Unreleased]
 
+### Added
+
+- Remember open video tabs across launches and reopen them in the background without autoplaying.
+- Resume videos from your YouTube account watch history and display account watch progress on video cards when signed in.
+
 ### Fixed
 
 - Videos published by several channels together show their channel again.

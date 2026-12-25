@@ -273,7 +273,7 @@ impl App {
         let start = playback_snapshot
             .as_ref()
             .and_then(|p| p.position)
-            .or_else(|| self.state.library.resume_position(&video.id));
+            .or_else(|| self.state.resume_position(&video.id));
         let restore_paused = playback_snapshot.as_ref().is_some_and(|p| p.paused);
         self.state
             .record_watch_for_feed(video.clone(), util::now(), &mut self.generations);

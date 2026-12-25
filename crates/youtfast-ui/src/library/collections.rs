@@ -647,7 +647,7 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                                                         state,
                                                         video,
                                                         Some(&note),
-                                                        widgets::watched(&state.library, video),
+                                                        widgets::watched(state, video),
                                                         state.is_cursor(index) || playing,
                                                         locale,
                                                     )
@@ -714,7 +714,7 @@ pub fn page(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                                         state,
                                         video,
                                         Some(&note),
-                                        widgets::watched(&state.library, video),
+                                        widgets::watched(state, video),
                                         state.is_cursor(index) || playing,
                                         locale,
                                     );

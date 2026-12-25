@@ -52,6 +52,7 @@ fn a_large_import_deduplicates_keeps_recent_history_and_preserves_resume_positio
         video: Video::from_id("00000019999".into()),
         at: 19_999,
         position: 42.0,
+        finished: false,
     });
     let history = (0..20_000)
         .flat_map(|index| {
@@ -94,6 +95,7 @@ fn import_counts_only_new_rows_that_stay_in_a_full_history() {
                 video: video(&format!("{index:011}")),
                 at: index as i64,
                 position: 0.0,
+                finished: false,
             })
             .collect(),
     );
@@ -325,6 +327,7 @@ fn round_trips_and_reads_older_files() {
     )
     .unwrap();
     assert_eq!(old.history[0].position, 0.0);
+    assert!(!old.history[0].finished);
     assert!(old.subscriptions.is_empty());
 }
 
@@ -335,18 +338,42 @@ fn resume_positions_follow_the_index_and_the_stamp_follows_the_rows() {
     library.record_watch(video("aaaaaaaaaaa"), 1);
     assert_ne!(library.history_stamp(), stamp);
     let stamp = library.history_stamp();
-    library.set_position("aaaaaaaaaaa", 100.0, 600.0);
-    assert_eq!(library.resume_position("aaaaaaaaaaa"), Some(100.0));
-    library.mark_finished("aaaaaaaaaaa");
+    library.set_position("aaaaaaaaaaa", 10.0, 600.0);
+    assert_eq!(library.watch_progress("aaaaaaaaaaa"), Some(10.0));
     assert_eq!(library.resume_position("aaaaaaaaaaa"), None);
+    library.set_position("aaaaaaaaaaa", 100.0, 600.0);
+    assert_eq!(library.watch_progress("aaaaaaaaaaa"), Some(100.0));
+    assert_eq!(library.resume_position("aaaaaaaaaaa"), Some(100.0));
+    assert!(!library.watched_entry("aaaaaaaaaaa").unwrap().finished);
+    library.mark_finished("aaaaaaaaaaa");
+    assert_eq!(library.watch_progress("aaaaaaaaaaa"), None);
+    assert_eq!(library.resume_position("aaaaaaaaaaa"), None);
+    assert!(library.watched_entry("aaaaaaaaaaa").unwrap().finished);
     assert!(library.watched("aaaaaaaaaaa"));
     // A position is not a row: views keep what they cached.
     assert_eq!(library.history_stamp(), stamp);
     library.set_position("aaaaaaaaaaa", 100.0, 600.0);
+    assert!(!library.watched_entry("aaaaaaaaaaa").unwrap().finished);
     library.remove_history("aaaaaaaaaaa");
     assert_eq!(library.resume_position("aaaaaaaaaaa"), None);
     assert!(!library.watched("aaaaaaaaaaa"));
     assert_ne!(library.history_stamp(), stamp);
+}
+
+#[test]
+fn removing_middle_history_entry_keeps_remaining_indices_valid() {
+    let mut library = Library::default();
+    library.record_watch(video("aaaaaaaaaaa"), 1);
+    library.record_watch(video("bbbbbbbbbbb"), 2);
+    library.record_watch(video("ccccccccccc"), 3);
+    assert!(library.remove_history("bbbbbbbbbbb"));
+    assert_eq!(library.watched_entry("aaaaaaaaaaa").unwrap().at, 1);
+    assert_eq!(library.watched_entry("ccccccccccc").unwrap().at, 3);
+    library.set_position("aaaaaaaaaaa", 75.0, 300.0);
+    library.mark_finished("ccccccccccc");
+    assert_eq!(library.resume_position("aaaaaaaaaaa"), Some(75.0));
+    assert_eq!(library.resume_position("ccccccccccc"), None);
+    assert!(library.watched_entry("ccccccccccc").unwrap().finished);
 }
 
 #[test]
@@ -491,4 +518,50 @@ fn account_id_reservations_survive_account_removal_failed_sign_in_and_reload() {
     let mut exhausted: Library =
         serde_json::from_value(serde_json::json!({"last_account_id": u32::MAX})).unwrap();
     assert_eq!(exhausted.reserve_account_id(), None);
+}
+
+#[test]
+fn open_tabs_round_trip_and_normalize_without_sync_or_backup() {
+    // Legacy files without `open_tabs` load cleanly and omit the field when empty.
+    let legacy: Library = serde_json::from_str("{}").unwrap();
+    assert!(legacy.open_tabs().is_empty());
+    let serialized_empty = serde_json::to_value(&legacy).unwrap();
+    assert!(serialized_empty.get("open_tabs").is_none());
+
+    let mut tabs = vec![
+        Video::from_id(String::new()),
+        Video::from_id("first".into()),
+        Video::from_id("second".into()),
+        Video::from_id("first".into()),
+    ];
+    tabs.extend((0..OPEN_TABS_LIMIT + 5).map(|i| Video::from_id(format!("v{i}"))));
+
+    let mut library = Library::default();
+    assert!(library.set_open_tabs(tabs.clone()));
+    assert!(!library.set_open_tabs(tabs));
+    assert_eq!(library.open_tabs().len(), OPEN_TABS_LIMIT);
+    assert_eq!(library.open_tabs()[0].id, "first");
+    assert_eq!(library.open_tabs()[1].id, "second");
+
+    // Round-trip through JSON keeps order and bounds.
+    let raw = serde_json::to_string(&library).unwrap();
+    let reloaded: Library = serde_json::from_str(&raw).unwrap();
+    assert_eq!(reloaded.open_tabs(), library.open_tabs());
+
+    // Backups omit `open_tabs`.
+    let backup = crate::backup::to_json(&library).unwrap();
+    assert!(!backup.contains("open_tabs"));
+    assert!(!backup.contains("\"first\""));
+
+    // Device sync snapshots omit `open_tabs`, and merging keeps local tabs intact.
+    let snapshot = library.sync_snapshot(0);
+    let snapshot_json = serde_json::to_string(&snapshot).unwrap();
+    assert!(!snapshot_json.contains("open_tabs"));
+    assert!(!snapshot_json.contains("\"first\""));
+
+    let mut peer = Library::default();
+    peer.set_open_tabs(vec![Video::from_id("peer-only".into())]);
+    let peer_snapshot = peer.sync_snapshot(0);
+    let _ = library.merge_sync(peer_snapshot);
+    assert_eq!(library.open_tabs()[0].id, "first");
 }

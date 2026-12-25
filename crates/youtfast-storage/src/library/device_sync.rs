@@ -33,6 +33,7 @@ impl Library {
                     video,
                     at: watched.at,
                     position: watched.position,
+                    finished: watched.finished,
                 }
             })
             .collect();

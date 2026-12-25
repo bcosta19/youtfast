@@ -58,6 +58,7 @@ fn large_library(subs: usize, watch_later: usize, history: usize, playlists: usi
                 video: synthetic_video(i, Some(now - i as i64 * HOUR)),
                 at: now - i as i64 * HOUR,
                 position: 42.0,
+                finished: false,
             })
             .collect(),
     );

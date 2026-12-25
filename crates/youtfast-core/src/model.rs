@@ -7,6 +7,9 @@ mod sponsor;
 
 pub use sponsor::{Segment, SegmentAction, SponsorBehavior, SponsorCategories, SponsorCategory};
 
+/// A video left within this many seconds of its start or end starts over.
+pub const RESUME_MARGIN: f64 = 15.0;
+
 /// A video as a search result, a feed entry, or the one being watched.
 /// Also what the library stores, so new fields need `#[serde(default)]`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -404,12 +407,15 @@ pub struct ChannelAbout {
     pub videos: Option<u64>,
 }
 
-/// A line of history: the video, and when it was watched in words
-/// ("Today", "Yesterday", "3 days ago").
+/// A line of history: the video, when it was watched in words
+/// ("Today", "Yesterday", "3 days ago"), and where YouTube says it was left.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HistoryRow {
     pub video: Video,
     pub when: Option<String>,
+    /// Where YouTube says it was left, in seconds; `Some(0.0)` once finished,
+    /// `None` when the page did not report progress.
+    pub left: Option<f64>,
 }
 
 /// Something loaded from the network, as a view shows it.

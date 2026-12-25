@@ -58,7 +58,7 @@ cargo run --locked --release -- "rust egui"                      # or search
 | Ctrl/Cmd+Enter, Q, W, X | On a video cursor, open a tab, enqueue, toggle Watch later, select |
 | S, =, Enter, Shift+Esc | Skip offered segment, reset speed, play now during countdown, close mini player |
 
-The palette also finds channels, tabs and local playlists. With no match, use Ctrl/Cmd+Enter to search YouTube explicitly. Drag tabs to reorder them or right-click for options. Reopening restores only the video in the same account session, using normal resume rules.
+The palette also finds channels, tabs and local playlists. With no match, use Ctrl/Cmd+Enter to search YouTube explicitly. Drag tabs to reorder them or right-click for options. Reopening restores only the video in the same account session, using normal resume rules. Open video tabs (up to 50) are saved on this device and reopened in the background on launch without autoplaying; they are excluded from backups and device sync.
 
 Hold Space during playback for temporary 2×. Use the wheel over volume controls or in full screen. In PiP, use M, arrows, J/L, P to return or Esc to close. In Cast, Enter submits the focused field and Esc closes the picker. Clearing history, the queue, hidden videos or channel speeds requires confirmation.
 
@@ -383,8 +383,8 @@ update both computers and generate a new key.
 - **Separate** (the default) keeps the Account and This device lists separate.
 - **Merged in YouTFast** opens History on **All**, combining both lists without
   duplicate videos. **Account** and **This device** remain available as filters.
-  Search filters the combined list; local resume positions and watched notes
-  take precedence. Nothing is sent to YouTube.
+  Search filters the combined list; local watched notes still come from this
+  device. Nothing is sent to YouTube.
 - **Merged and sent to YouTube** also reports videos that actually start playing
   here, after two seconds of active playback, to the account active when playback
   starts. Quickly passed-over Shorts are not reported. This sends playback reports
@@ -396,8 +396,12 @@ The merged list keeps YouTube's day headings. Because account history has day
 labels rather than exact watch times, ordering between the two sources is an
 approximation; unfamiliar day labels retain account order. The remove button is
 available only for videos kept on this device and deletes only that local entry.
-Account history stays read-only for deletion. The setting has no effect while
-signed out.
+Account history stays read-only for deletion. While signed in with account
+history enabled, playback resume and video card progress bars merge account
+and device progress — preferring the newer viewing day, or completion and
+further progress on the same day — refreshing account history on view loads at
+most every 5 minutes without interrupting playback. The setting has no effect
+while signed out.
 
 An unreadable library or settings file is backed up before defaults can be
 saved. A read or backup failure stops startup rather than overwriting the
