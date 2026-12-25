@@ -13,6 +13,7 @@ are the distribution record.
 - Videos published by several channels together show their channel again.
 - Disable libmpv's clipboard backend to avoid 100% CPU usage on Wayland after copying images.
 - Keep scrolling and interface animations smooth while video plays by rendering libmpv frames without blocking the UI thread.
+- **macOS**: prepend Homebrew's bin directories to `PATH` at startup so Dock and Finder launches find `yt-dlp`, and set YouTFast's bundle ID before desktop notifications to avoid the `use_default` AppleScript prompt.
 
 ## [0.14.0] - 2026-12-17
 

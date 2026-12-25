@@ -14,6 +14,7 @@
 pub mod ffi;
 mod memory;
 mod render;
+mod tool_path;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 
 pub use memory::{configure_allocator, memory_pressure};
 pub use render::{GetProcAddress, NativeDisplay, VideoSurface};
+pub use tool_path::configure_tool_path;
 
 mod controls;
 mod events;
