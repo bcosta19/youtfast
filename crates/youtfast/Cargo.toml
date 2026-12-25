@@ -40,5 +40,8 @@ image.workspace = true
 url.workspace = true
 rfd.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+eframe = { workspace = true, features = ["wgpu"] }
+
 [lints]
 workspace = true

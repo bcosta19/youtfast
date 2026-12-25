@@ -19,9 +19,10 @@ user's data, in the code that runs every frame:
 - the views must not call `request_repaint()` unconditionally at the top of a
   function: that redraws forever; repaint when something changed, or use
   `request_repaint_after`;
-- the video surface's render pass (`draw` in `youtfast-mpv/src/render.rs`,
-  called on every painted frame) does not allocate at all; error logging is
-  exempt.
+- the video surface's render passes (`Inner::draw` in
+  `youtfast-mpv/src/render/gl_surface.rs` and `MetalInner::prepare_draw` in
+  `youtfast-mpv/src/render/metal.rs`, called on every painted frame) do not
+  allocate at all; error logging is exempt.
 
 The scan is lexical (see rust_scan): a clone through a local alias
 (`let feed = &state.feed; feed.clone()`) or of a field reached through
@@ -39,7 +40,10 @@ APP = "crates/youtfast-app/src/state.rs"
 FRAME = "crates/youtfast-app/src/frame.rs"
 # Functions that run every frame, outside the views: (path, impl type, name).
 FRAME_LOOP = {(FRAME, "App", "logic"), (FRAME, "App", "ui")}
-RENDER_PASS = {("crates/youtfast-mpv/src/render.rs", "Inner", "draw")}
+RENDER_PASS = {
+    ("crates/youtfast-mpv/src/render/gl_surface.rs", "Inner", "draw"),
+    ("crates/youtfast-mpv/src/render/metal.rs", "MetalInner", "prepare_draw"),
+}
 
 UPLOADS = [
     (re.compile(r"\bload_texture\s*\("), "uploads a texture"),

@@ -13,6 +13,13 @@ are the distribution record.
 - Remember open video tabs across launches and reopen them in the background without autoplaying.
 - Resume videos from your YouTube account watch history and display account watch progress on video cards when signed in.
 
+### Changed
+
+- On macOS, the interface now renders through `wgpu`/Metal instead of OpenGL,
+  bridging `libmpv` (with VideoToolbox hardware decoding) through a dedicated
+  CGL context and a fence-synchronized three-`IOSurface` ring buffer with sRGB
+  color-space presentation. Linux and Windows continue to use OpenGL (`glow`).
+
 ### Fixed
 
 - Videos published by several channels together show their channel again.

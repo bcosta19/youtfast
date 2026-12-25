@@ -73,7 +73,7 @@ All paths below are relative to [`crates/`](../crates/).
 | `youtfast-desktop` | `instance`: single instance; `diagnostics`: redacted logs; `updater`: verified release installation |
 | `youtfast-core` | `model`, `download`, `util`, `links`, `privacy`: shared types, formatting, URL parsing and controlled errors; no IO or drawing |
 | `youtfast-i18n` | Build script compiles catalogs from `assets/i18n` |
-| `youtfast-mpv` | `ffi`: client API 2.x; `Mpv`: handle ownership and native calls; `loading`, `controls`, `events`, `tracks`: load options, playback commands, event ordering and status; `render`: OpenGL video surface; `memory`: Linux/glibc allocator tuning, heap trimming and system memory pressure |
+| `youtfast-mpv` | `ffi`: client API 2.x; `Mpv`: handle ownership and native calls; `loading`, `controls`, `events`, `tracks`: load options, playback commands, event ordering and status; `render`: OpenGL (`glow`) video surface on Linux/Windows and `wgpu`/Metal surface with dedicated CGL context and 3-`IOSurface` ring on macOS; `memory`: Linux/glibc allocator tuning, heap trimming and system memory pressure |
 | `youtfast-appearance` | `theme`, `icons`, `icon_loader`, `desktop_font`, `coverage`: palette, transitions, installed fonts, the bundled emoji and fallback faces, colour emoji, and desktop integration. `build.rs` rasterizes the white Lucide SVGs into 128 px alpha masks (the largest icon, 32 pt, at 4× scale); `icon_loader` serves them at the physical size egui asks for, so production has no runtime SVG renderer |
 
 Feature modules keep their public paths stable and delegate to private submodules.
@@ -149,8 +149,8 @@ flowchart TB
     RetryResult -->|Yes| Wait
     RetryResult -->|No| Error
     Wait --> Decode[mpv decodes video stream]
-    Decode --> FBO[OpenGL render API draws into framebuffer]
-    FBO --> Blit[egui_glow callback blits inside the video rectangle]
+    Decode --> FBO[libmpv OpenGL render API draws into FBO]
+    FBO --> Blit[Linux/Windows: egui_glow blits<br/>macOS: CGL copies to 3-IOSurface ring -> Metal/wgpu]
 ```
 
 A failed retry also ends in the playback error. Bot checks and rate limits
@@ -185,9 +185,9 @@ stateDiagram-v2
 | Quality | `mpv::FORMAT` follows the selected quality; Auto is bounded to 1080p |
 | Buffer budget | Standard: up to 60s ahead (`demuxer-hysteresis-secs=30`), capped at 150 MiB ahead / 50 MiB behind; Compact: up to 30s ahead (`demuxer-hysteresis-secs=15`), capped at 50 / 20 MiB, selected by `Settings::playback_buffer` |
 | Memory reclamation | On Linux/glibc, `memory::configure_allocator` bounds per-thread arenas and `M_MMAP_THRESHOLD` (128 KiB), `Mpv` clears `ytdl_hook` JSON on `stop`, emits `Event::Idle` and calls `malloc_trim(0)` on file end / confirmed idle, and `VideoSurface::release_if_idle` deletes the offscreen FBO and runs a `MPV_RENDER_PARAM_SKIP_RENDERING` render pass on the GL thread after mpv confirms idle so `vo_libmpv` frees its internal video textures |
-| Non-blocking presentation timing | `mpv_render_context_render` runs with `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME = 0` for both `render` and `skip_render`, and `Mpv` sets `video-timing-offset = 0` so mpv signals frames when due instead of 50 ms early without sleeping for presentation timing (GL drawing and driver synchronization still run on the UI thread) |
-| GL lifetime | Create lazily with the GL context current; fast local video loads wait for the first render callback before opening the file; free in `App::on_exit` before mpv; dropping a surface never frees GL objects without a context |
-| Scrolling | The first accepted frame uses an offscreen target. An unclipped, full-window video can then render directly to the default framebuffer while the interface is quiet: the back buffer is not preserved, so mpv renders a direct picture again on every repaint, and three repaints without a new frame within a second (`render::Redraws`) return to the offscreen blit until a whole second passes without them. Other views keep a full-sized offscreen target and restore egui's scissor before blitting. Fully clipped surfaces release the target and redraw from mpv on return. Waiting for a file does not allocate a target. |
+| Non-blocking presentation timing | `mpv_render_context_render` runs with `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME = 0` for both `render` and `skip_render` across GL and Metal/CGL backends, and `Mpv` sets `video-timing-offset = 0` so mpv signals frames when due instead of 50 ms early without sleeping for presentation timing (GL drawing and driver synchronization still run on the UI thread) |
+| GL / Metal lifetime | Create lazily on the first render callback; fast local video loads wait for it before opening the file; free in `App::on_exit` before mpv. On Linux/Windows (`glow`), dropping a surface never frees GL objects without a context. On macOS (`wgpu`/Metal), `VideoSurface` owns a dedicated offscreen CGL context (preserving VideoToolbox hardware decoding) and copies from mpv's `GL_RGBA8` FBO into a 3-`IOSurface` ring guarded by GL fence sync (`glFenceSync`/`glFlush`, never `glFinish`), wrapped zero-copy as `MTLPixelFormat::BGRA8Unorm` / `wgpu::Texture` for `egui_wgpu`, with `wgpu-hal` >= 30.0.2 configuring macOS sRGB color space on `CAMetalLayer`. |
+| Scrolling | The first accepted frame uses an offscreen target. On Linux/Windows (`glow`), an unclipped, full-window video can then render directly to the default framebuffer while the interface is quiet: the back buffer is not preserved, so mpv renders a direct picture again on every repaint, and three repaints without a new frame within a second (`render::gl_surface::Redraws`) return to the offscreen blit until a whole second passes without them; other views keep a full-sized offscreen target and restore egui's scissor before blitting. On macOS (`wgpu`/Metal), video always renders into the offscreen CGL FBO and 3-`IOSurface` ring (tracking in-flight Metal reads via `RenderPass::on_submitted_work_done`), sampling with UV cropping (`render::ring::scroll_uv_rect`) inside egui's clamped viewport and scissor rect so partially scrolled video keeps its aspect ratio. On every platform, fully clipped surfaces release the target and redraw from mpv on return, and waiting for a file does not allocate a target. |
 | Adaptive streaming | `watch::BufferPolicy` samples recent compressed bitrate at most every ten seconds. Resolution floors and 25% bitrate headroom stay within the selected byte ceilings. A buffering interruption, including one after a seek, restores those ceilings until a minute passes without buffering; adaptation then resumes. |
 | Aspect | Size from `Status::video_aspect` (`video-out-params/aspect`, after autorotate) |
 | Native integration | Pass Wayland/X11 display handles to mpv for hardware-decoding interop; the eframe fork exposes `CreationContext::get_proc_address` |
@@ -216,10 +216,12 @@ mpv skip, without allocating or drawing a target. On return it redraws the
 retained frame even if paused and the framebuffer size has not changed.
 Pop-out picture-in-picture opens a deferred viewport (requesting always-on-top
 where supported). Wayland compositors can match its `youtfast-pip` app ID.
-Alongside the in-window mini player, `player::pip` uses `eframe`'s `glow` backend;
-the backend shares one OpenGL context across viewports while switching surfaces,
-and `VideoSurface::set_viewport` routes `frame_ready` repaints to the active
-viewport.
+Alongside the in-window mini player, `player::pip` uses `eframe`'s active
+backend (`glow` on Linux/Windows, sharing one OpenGL context across viewports;
+`wgpu`/Metal on macOS, sharing one `wgpu::Device` and `egui_wgpu::Renderer`
+across viewports while `VideoSurface` renders through its own offscreen CGL
+context and `IOSurface` ring), and `VideoSurface::set_viewport` routes
+`frame_ready` repaints to the active viewport.
 Client-event wakeups always target root, which drains them in `App::logic`.
 
 ```mermaid

@@ -158,9 +158,9 @@ impl eframe::App for App {
             .save_final(&self.state.library, &self.state.settings, &self.dirs);
         self.backend
             .save_downloads_final(&self.state.downloads, &self.dirs);
-        // The renderer goes first, with the GL context current, and mpv
-        // after it, as libmpv requires.
-        if let (Some(surface), Some(gl)) = (self.surface.take(), gl) {
+        // The renderer goes first (with the GL context current on glow, or
+        // its own CGL context on macOS), and mpv after it, as libmpv requires.
+        if let Some(surface) = self.surface.take() {
             surface.destroy(gl);
         }
         self.player = None;

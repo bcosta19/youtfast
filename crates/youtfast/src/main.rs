@@ -90,8 +90,10 @@ fn main() -> eframe::Result {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([480.0, 360.0])
             .with_icon(app_icon(128)),
-        // The video is drawn by libmpv's OpenGL renderer, so OpenGL it is.
-        renderer: eframe::Renderer::Glow,
+        // macOS renders the UI with wgpu/Metal (bridging libmpv via a
+        // dedicated CGL context and an IOSurface ring); Linux and Windows use
+        // OpenGL directly via glow.
+        renderer: default_renderer(),
         ..Default::default()
     };
     // One running copy: a later launch hands its link or search to the
@@ -162,6 +164,17 @@ fn main() -> eframe::Result {
 /// fullscreen belongs to an active video, and none is open at startup.
 fn clear_startup_fullscreen(builder: egui::ViewportBuilder) -> egui::ViewportBuilder {
     builder.with_fullscreen(false)
+}
+
+pub(crate) fn default_renderer() -> eframe::Renderer {
+    #[cfg(target_os = "macos")]
+    {
+        eframe::Renderer::Wgpu
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        eframe::Renderer::Glow
+    }
 }
 
 const NEEDS_OPENGL: &str = "YouTFast needs OpenGL 2.0 or newer to draw its window. Update the graphics driver; in a virtual machine, turn on 3D acceleration.";
