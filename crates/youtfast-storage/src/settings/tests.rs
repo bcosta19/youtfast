@@ -662,3 +662,83 @@ fn download_settings_are_opt_in_and_keep_defaults_for_older_files() {
     assert_eq!(partial.downloads.parallel, 3);
     assert!(partial.downloads.notify);
 }
+
+#[test]
+fn linked_tvs_persist_deduplicate_sanitize_and_forget() {
+    let legacy: Settings = serde_json::from_str(r#"{"volume":50}"#).unwrap();
+    assert!(legacy.linked_tvs.is_empty());
+
+    let mut settings = Settings::default();
+    assert!(!settings.remember_linked_tv("   ".into(), "TV".into()));
+    assert!(!settings.remember_linked_tv("bad\nid".into(), "TV".into()));
+    assert!(settings.remember_linked_tv("screen-1".into(), "  Living\nroom  ".into()));
+    assert_eq!(
+        settings.linked_tvs,
+        vec![LinkedTv {
+            screen: "screen-1".into(),
+            name: "Livingroom".into(),
+        }]
+    );
+    // Re-pairing the same screen updates its name without duplicating.
+    assert!(settings.remember_linked_tv("screen-1".into(), "Den TV".into()));
+    assert!(!settings.remember_linked_tv("screen-1".into(), "Den TV".into()));
+    assert_eq!(settings.linked_tvs.len(), 1);
+    assert_eq!(settings.linked_tvs[0].name, "Den TV");
+
+    let json = serde_json::to_string(&settings).unwrap();
+    let decoded: Settings = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded.linked_tvs, settings.linked_tvs);
+
+    assert!(settings.forget_linked_tv("screen-1"));
+    assert!(!settings.forget_linked_tv("screen-1"));
+    assert!(settings.linked_tvs.is_empty());
+    // Empty list is omitted from serialized JSON.
+    assert!(
+        !serde_json::to_string(&settings)
+            .unwrap()
+            .contains("linked_tvs")
+    );
+
+    // Deserialization drops invalid entries and caps at MAX_LINKED_TVS.
+    let mut many: Vec<LinkedTv> = (0..40)
+        .map(|i| LinkedTv {
+            screen: format!("screen-{i}"),
+            name: format!("TV {i}"),
+        })
+        .collect();
+    many.push(LinkedTv {
+        screen: String::new(),
+        name: "Invalid".into(),
+    });
+    let bounded = sanitize_linked_tvs(many);
+    assert_eq!(bounded.len(), MAX_LINKED_TVS);
+    assert_eq!(bounded.last().unwrap().screen, "screen-39");
+
+    // Malformed entries and oversized arrays in settings.json never discard other settings.
+    let mut raw_entries: Vec<serde_json::Value> = (0..40)
+        .map(|i| serde_json::json!({"screen": format!("s-{i}"), "name": format!("TV {i}")}))
+        .collect();
+    raw_entries.insert(2, serde_json::json!("not an object"));
+    raw_entries.insert(5, serde_json::json!({"screen": 42, "name": "bad"}));
+    raw_entries.insert(7, serde_json::json!({"screen": "   ", "name": "blank"}));
+    raw_entries.push(serde_json::json!({"screen": "s-39", "name": "Updated TV 39"}));
+    let damaged: Settings = serde_json::from_value(serde_json::json!({
+        "volume": 33.0,
+        "linked_tvs": raw_entries,
+    }))
+    .unwrap();
+    assert_eq!(damaged.volume, 33.0);
+    assert_eq!(damaged.linked_tvs.len(), MAX_LINKED_TVS);
+    assert_eq!(
+        damaged.linked_tvs.last().unwrap(),
+        &LinkedTv {
+            screen: "s-39".into(),
+            name: "Updated TV 39".into(),
+        }
+    );
+
+    let non_array: Settings =
+        serde_json::from_str(r#"{"volume": 44.0, "linked_tvs": {"bad": true}}"#).unwrap();
+    assert_eq!(non_array.volume, 44.0);
+    assert!(non_array.linked_tvs.is_empty());
+}

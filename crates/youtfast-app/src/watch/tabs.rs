@@ -141,25 +141,53 @@ impl App {
         let playing = self.state.take_playing_context();
         let watch = self.state.take_watch_snapshot();
         let live = self.state.watching_live();
-        let playback = match &self.player {
-            Some(player) => {
-                let status = player.status();
-                let position = (!status.idle
-                    && !live
-                    && status.position.is_finite()
-                    && status.position >= 0.0)
-                    .then_some(status.position);
-                PlaybackSnapshot {
-                    position,
-                    paused: status.paused,
-                    audio_only: self.state.audio_only,
-                    manual_speed: self.speed_manual.then_some(status.speed),
-                }
+        let playback = if let Some(session) = self.state.cast.session.as_ref().filter(|s| {
+            s.confirmed
+                && self
+                    .state
+                    .watching
+                    .as_ref()
+                    .is_some_and(|video| video.id == s.video.id)
+        }) {
+            let duration = self
+                .state
+                .watching
+                .as_ref()
+                .and_then(|video| video.duration)
+                .unwrap_or(0.0);
+            let pos = session.estimated_position(std::time::Instant::now(), duration);
+            PlaybackSnapshot {
+                position: (!live && pos.is_finite() && pos >= 0.0).then_some(pos),
+                paused: session.paused,
+                audio_only: self.state.audio_only,
+                manual_speed: None,
             }
-            None => PlaybackSnapshot {
+        } else if self.cast_local_skipped {
+            PlaybackSnapshot {
                 audio_only: self.state.audio_only,
                 ..PlaybackSnapshot::default()
-            },
+            }
+        } else {
+            match &self.player {
+                Some(player) => {
+                    let status = player.status();
+                    let position = (!status.idle
+                        && !live
+                        && status.position.is_finite()
+                        && status.position >= 0.0)
+                        .then_some(status.position);
+                    PlaybackSnapshot {
+                        position,
+                        paused: status.paused,
+                        audio_only: self.state.audio_only,
+                        manual_speed: self.speed_manual.then_some(status.speed),
+                    }
+                }
+                None => PlaybackSnapshot {
+                    audio_only: self.state.audio_only,
+                    ..PlaybackSnapshot::default()
+                },
+            }
         };
         TabSnapshot {
             playing,
@@ -199,7 +227,7 @@ impl App {
             self.select_video_tab(next);
             self.state.view = view;
             if view != View::Watch && mini_closed {
-                self.close_mini_player();
+                self.close_mini_player(ctx);
             }
         } else {
             self.stop_playback(ctx);
@@ -211,8 +239,9 @@ impl App {
 
     fn stop_playback(&mut self, ctx: &egui::Context) {
         self.pending_local_playback = None;
+        self.cast_local_skipped = false;
         self.close_pip(ctx, false);
-        self.close_mini_player();
+        self.close_mini_player(ctx);
         self.clear_sponsor_mute();
         if let Some(surface) = &self.surface {
             surface.forget();

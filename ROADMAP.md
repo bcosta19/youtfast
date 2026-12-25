@@ -33,11 +33,11 @@ the 0.6.1 tag/draft is preserved. Before publishing a version or promoting one t
 
 ## Product follow-ups
 
-- Qualify the optional `catt` Google Cast adapter on physical Chromecast and
-  Google TV devices, and native Windows/macOS. Check resume, live playback,
-  disconnect, network loss and the TV's reported video identity. Bundling the
-  helper, Flatpak qualification, live remote-status synchronization and broader
-  DIAL TV model qualification remain separate work.
+- Qualify native Google Cast v2 casting on physical Chromecast and Google TV
+  devices, as well as native Windows, macOS and Flatpak. Check resume, live
+  playback, player/media-key forwarding, disconnect position restore, network
+  loss and the TV's reported video identity. Broader DIAL TV model
+  qualification remains separate work.
 - Live chat needs its own design and resource/privacy limits.
 - Cookies.txt accounts have no signed-in playback retry; any future session
   handoff to extraction tools must preserve the no-session-file boundary.

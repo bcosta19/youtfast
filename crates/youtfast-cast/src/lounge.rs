@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 use youtfast_youtube::backoff::{RequestGate, RequestIntent};
 
-use super::{Control, Error, Sponsor};
+use super::{Control, Error, Playback, Sponsor};
 
 const BASE: &str = "https://www.youtube.com/api/lounge";
 const LIMIT: usize = 256 * 1024;
@@ -19,6 +19,7 @@ struct Status {
     state: Option<i64>,
     seconds: Option<f64>,
     volume: Option<f64>,
+    muted: Option<bool>,
     ad: bool,
 }
 
@@ -248,6 +249,45 @@ impl Session {
         Err(Error::Unconfirmed)
     }
 
+    pub fn playback(&self, video: &str) -> Playback {
+        let same = self.status.video.as_deref() == Some(video);
+        Playback {
+            position: same.then_some(self.status.seconds).flatten(),
+            paused: same
+                .then_some(self.status.state)
+                .flatten()
+                .and_then(|s| match s {
+                    1 => Some(false),
+                    2 => Some(true),
+                    _ => None,
+                }),
+            volume: self.status.volume,
+            muted: self.status.muted,
+        }
+    }
+
+    /// Queries the TV for a fresh playback position of `video` without
+    /// discarding any previously observed position if the query is cancelled.
+    pub async fn current_position(&mut self, video: &str) -> Option<f64> {
+        let prev_aid = self.aid;
+        if self.command("getNowPlaying", &[]).await.is_ok() {
+            for _ in 0..2 {
+                if self.aid > prev_aid
+                    && self.status.video.as_deref() == Some(video)
+                    && self.status.seconds.is_some()
+                {
+                    break;
+                }
+                if self.poll().await.is_err() {
+                    break;
+                }
+            }
+        }
+        (self.aid > prev_aid)
+            .then(|| self.playback(video).position)
+            .flatten()
+    }
+
     /// Always request fresh telemetry; a cached position must never trigger a seek.
     pub async fn skip_sponsor(
         &mut self,
@@ -264,19 +304,23 @@ impl Session {
             status.video.is_some() && status.state.is_some() && status.seconds.is_some()
         })
         .await?;
-        let next_in = self
+        let position = self
             .status
             .seconds
-            .filter(|_| self.status.video.as_deref() == Some(video))
-            .and_then(|at| super::next_segment_in(at, segments, categories));
+            .filter(|_| self.status.video.as_deref() == Some(video));
+        let next_in = position.and_then(|at| super::next_segment_in(at, segments, categories));
         let Some(end) = self.status.sponsor_target(video, segments, categories) else {
             return Ok(Sponsor {
                 skipped: None,
                 next_in,
+                position,
             });
         };
         if !enabled.load(std::sync::atomic::Ordering::Relaxed) {
-            return Ok(Sponsor::default());
+            return Ok(Sponsor {
+                position,
+                ..Sponsor::default()
+            });
         }
         self.command("seekTo", &[("newTime", end.to_string())])
             .await?;
@@ -285,39 +329,55 @@ impl Session {
         Ok(Sponsor {
             skipped: Some(end),
             next_in: super::next_segment_in(end, segments, categories),
+            position: Some(end),
         })
+    }
+
+    async fn seek_relative(&mut self, delta: f64) -> Result<(), Error> {
+        self.status.seconds = None;
+        self.command("getNowPlaying", &[]).await?;
+        self.wait(3, |status| status.seconds.is_some()).await?;
+        let at = self.status.seconds.ok_or(Error::Unconfirmed)?;
+        let target = (at + delta).max(0.0);
+        self.command("seekTo", &[("newTime", target.to_string())])
+            .await?;
+        self.status.seconds = Some(target);
+        Ok(())
+    }
+
+    async fn current_volume(&mut self) -> Result<f64, Error> {
+        // A TV whose sound goes to a receiver may not answer; the last
+        // volume it reported is then the base.
+        let known = self.status.volume.take();
+        self.command("getVolume", &[]).await?;
+        self.wait(3, |status| status.volume.is_some()).await?;
+        self.status.volume.or(known).ok_or(Error::VolumeUnavailable)
     }
 
     pub async fn control(&mut self, control: Control) -> Result<(), Error> {
         match control {
-            Control::Play => self.command("play", &[]).await,
-            Control::Pause => self.command("pause", &[]).await,
-            Control::Forward | Control::Rewind => {
-                self.status.seconds = None;
-                self.command("getNowPlaying", &[]).await?;
-                self.wait(3, |status| status.seconds.is_some()).await?;
-                let at = self.status.seconds.ok_or(Error::Unconfirmed)?;
-                let target = (at
-                    + if control == Control::Forward {
-                        10.0
-                    } else {
-                        -10.0
-                    })
-                .max(0.0);
-                self.command("seekTo", &[("newTime", target.to_string())])
-                    .await
+            Control::Play => {
+                self.command("play", &[]).await?;
+                self.status.state = Some(1);
+                Ok(())
+            }
+            Control::Pause => {
+                self.command("pause", &[]).await?;
+                self.status.state = Some(2);
+                Ok(())
+            }
+            Control::Forward => self.seek_relative(10.0).await,
+            Control::Rewind => self.seek_relative(-10.0).await,
+            Control::SeekBy(delta) => self.seek_relative(f64::from(delta)).await,
+            Control::SeekTo(seconds) => {
+                let target = f64::from(seconds);
+                self.command("seekTo", &[("newTime", seconds.to_string())])
+                    .await?;
+                self.status.seconds = Some(target);
+                Ok(())
             }
             Control::VolumeUp | Control::VolumeDown => {
-                // A TV whose sound goes to a receiver may not answer; the last
-                // volume it reported is then the base.
-                let known = self.status.volume.take();
-                self.command("getVolume", &[]).await?;
-                self.wait(3, |status| status.volume.is_some()).await?;
-                let volume = self
-                    .status
-                    .volume
-                    .or(known)
-                    .ok_or(Error::VolumeUnavailable)?;
+                let volume = self.current_volume().await?;
                 let target = (volume
                     + if control == Control::VolumeUp {
                         10.0
@@ -331,6 +391,32 @@ impl Session {
                 )
                 .await?;
                 self.status.volume = Some(target);
+                self.status.muted = Some(false);
+                Ok(())
+            }
+            Control::SetVolume(percent) => {
+                let target = f64::from(percent.min(100));
+                self.command(
+                    "setVolume",
+                    &[("volume", target.to_string()), ("muted", "false".into())],
+                )
+                .await?;
+                self.status.volume = Some(target);
+                self.status.muted = Some(false);
+                Ok(())
+            }
+            Control::SetMuted(muted) => {
+                let volume = self.current_volume().await?;
+                self.command(
+                    "setVolume",
+                    &[
+                        ("volume", volume.to_string()),
+                        ("muted", if muted { "true" } else { "false" }.into()),
+                    ],
+                )
+                .await?;
+                self.status.volume = Some(volume);
+                self.status.muted = Some(muted);
                 Ok(())
             }
             Control::Stop => self.command("stopVideo", &[]).await,
@@ -394,6 +480,15 @@ impl Session {
                             number(&data["volume"]).filter(|v| (0.0..=100.0).contains(v))
                         {
                             self.status.volume = Some(volume);
+                        }
+                        if let Some(muted) = data["muted"].as_bool().or_else(|| match data["muted"]
+                            .as_str()
+                        {
+                            Some("true") => Some(true),
+                            Some("false") => Some(false),
+                            _ => None,
+                        }) {
+                            self.status.muted = Some(muted);
                         }
                     }
                     _ => {}

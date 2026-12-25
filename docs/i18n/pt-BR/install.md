@@ -292,11 +292,10 @@ pararem de carregar.
 **Remover:** use **Configurações → Aplicativos → Aplicativos instalados →
 YouTFast** do Windows (ou rode o `Uninstall.exe`) se instalou pelo `.exe`, ou
 apague a pasta extraída se usa o `.zip` portátil.
-**Google Cast (opcional):** a transmissão usa o aplicativo do YouTube da TV e não
-precisa de ferramenta extra. Para encontrar também dispositivos Chromecast,
-instale o catt com `pip install --user catt` (ou `pipx install catt`): o
-YouTFast verifica as pastas que o pip e o pipx usam, então não é preciso mudar o
-`PATH`, e um YouTFast em execução o encontra na próxima busca.
+**Transmitir para TV:** Google Cast (Chromecast/Google TV), TVs com YouTube via
+DIAL e pareamento por código da TV funcionam nativamente, sem ferramentas
+extras. Permita o YouTFast no Firewall do Windows quando solicitado para receber
+as respostas de descoberta na rede local.
 
 ## macOS
 

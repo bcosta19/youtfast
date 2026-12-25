@@ -66,7 +66,7 @@ All paths below are relative to [`crates/`](../crates/).
 | `youtfast-ui` | `frame`: shell with `topbar`, `sidebar`, `shortcuts` and `toast`; `palette`: command palette modal; `player`, `watch`, `downloads`, `library`, `widgets`, `settings`, `account`: presentation; `bench`: frame-cost harness |
 | `youtfast-app` | `App`: runtime handles; `state`, `snapshots`, `history_cache`, `listing_caches`: view state; `lifecycle`, `frame`, `events`, `apply`: startup, frame loop, backend events and actions; `loading`, `watch`, `downloads`, `selection`, `accounts`, `notifications`, `player`, `images`, `dearrow`, `device_sync`, `now_playing` |
 | `youtfast-backend` | `lib`: interface handle; `protocol`: `Command`, `Event`, `Slot`; `runtime` and `context`: worker startup and shared state; `dispatch`: task ordering; `commands/`: routing and domain handlers; `loading`: deadlines and cancellation; `recommendations`: For you candidates; `sessions`: account changes; `persistence`: background writers and final saves; `downloads`: signed-out download queue manager; `sync`: direct peer-to-peer device library listener and client |
-| `youtfast-cast` | `src/lib.rs`: Google Cast adapter; `dial`: discovery/app lifecycle; `lounge`: YouTube on TV transport |
+| `youtfast-cast` | `src/lib.rs`: worker & TV casting coordinator; `castv2`: native Google Cast v2 over TLS (`8009`); `dial`: mDNS/SSDP discovery & DIAL app lifecycle; `lounge`: YouTube on TV transport |
 | `youtfast-youtube` | `backoff`: shared request circuit; `innertube`: data/account API; `ytdlp`: extraction JSON; `download`: signed-out yt-dlp runner, line parser and progress tracker; `extras`: captions/storyboards; `thumbs`: bounded image cache; `sponsorblock`: segments; `dearrow`: community titles/thumbnails |
 | `youtfast-logic` | `alerts`, `history`, `recommend`, `video_tabs`, `warm_pool`: pure decisions over application data |
 | `youtfast-storage` | `library`, `settings`, `downloads`, `recommendations`, `account`, `takeout`, `backup`, `sync`, `paths`: persistence, disposable local recommendation cache, credentials, imports, exports and device sync |
@@ -284,7 +284,7 @@ playback resume uses `State::resume_position`.
 | Comments | `commentSurfaceKey` resolves attachments and voice transcripts; written content wins over a transcript; thread priority marks pinned comments |
 | Continuations | Both endpoint and button forms can load comment replies/pages; authenticated continuations keep their session context |
 | Links in rich text | `Span` maps same-video timestamps, including `0:00`, to seeks; other video/channel/web links retain their target |
-| TLS | All transports use `reqwest`. InnerTube uses the OS verifier (`rustls-platform-verifier`, cached process-wide via `PLATFORM_TLS`); thumbnails, DeArrow, SponsorBlock and the updater use `youtfast-http` with Mozilla roots, isolated from authenticated clients. Only thumbnails automatically follow redirects. The updater validates each destination. DIAL LAN HTTP reuses a plain client. |
+| TLS | All HTTP transports use `reqwest`. InnerTube uses the OS verifier (`rustls-platform-verifier`, cached process-wide via `PLATFORM_TLS`); thumbnails, DeArrow, SponsorBlock and the updater use `youtfast-http` with Mozilla roots, isolated from authenticated clients. Only thumbnails automatically follow redirects. The updater validates each destination. DIAL LAN HTTP reuses a plain client. Google Cast v2 (`youtfast-cast::castv2`) uses `tokio-rustls` on port 8009 with a module-local `SelfSigned` verifier strictly gated on `local_address(host)` and never carries cookies, accounts or Lounge tokens. |
 | History sync | Explicitly opt-in; one report per playback after two seconds of active play, bound to the session at playback start; HTTPS YouTube tracking hosts only, no redirects |
 | SponsorBlock | Off by default; requests use the first four hex digits of the video ID's SHA-256, never the full ID; per-category behaviors (`auto_skip`, `manual_skip`, `seek_bar_only`, `ignore`) apply to `skip` and `mute` segment actions |
 | DeArrow | Off by default; branding requests send the first four hex digits of the video ID's SHA-256, cap the decoded response at 1 MiB and keep only the selected branding in a bounded in-memory cache (`DEARROW_CACHE_LIMIT`); optional community thumbnails from `dearrow-thumb.ajay.app` send the video ID and are kept in memory only (`thumbs::is_memory_only`), never written to disk. Disabling thumbnails revokes their queued requests and outstanding replies; disabling both switches also revokes branding lookups |
@@ -424,7 +424,7 @@ sequenceDiagram
 | Library | `paths::Dirs::library`: device subscriptions, history/resume positions, Watch later, hidden videos and blocked channels, open video tabs (`open_tabs`, device-only, bounded to `OPEN_TABS_LIMIT`, reopened in the background on launch and excluded from device sync and backups), and device-only playlists (`local-` prefix, up to 200 playlists × 5,000 videos). Resume timestamps are pruned with history. Legacy device-scoped playlist IDs are replaced with randomly generated IDs and atomically saved at startup before syncing. |
 | Feed filter persistence | Rebuild indexes on deserialization, keeping the newest 5,000 unique hidden video IDs and 1,000 unique blocked channels. |
 | Device sync | Optional peer-to-peer sync over Tailscale, NetBird, or private LAN addresses. Local addresses shown in Settings (`sync::local_sync_endpoints`) exclude container/VM bridges, classify VPN interfaces (Tailscale, NetBird, WireGuard, ZeroTier, generic VPN, or local network), and are refined off the UI thread from `tailscale`/`netbird status --json` (`DeviceSyncAddresses`) so macOS `utunN` and renamed adapters show the right VPN icon. `youtfast-backend::sync::transport` completes a Noise `NNpsk0` handshake with a generated 256-bit pairing key before either endpoint sends an encrypted library snapshot. Without a peer address a round finds devices three ways: `sync::discovery` reads `tailscale status --json` and `netbird status --json` (parsed in `youtfast-storage::sync`, output never logged); `sync::lan` broadcasts a 43-byte query on the listen port, answered on its own task by the listener's UDP socket (at most 16 answers a second, never waiting on the socket), with an HMAC-SHA-256 tag under the key over a random nonce, and replies bound to the query's nonce, so datagrams prove the key without revealing or linking it and replays answer nothing; and each snapshot's `peers` field shares the devices the sender completed exchanges with (private addresses only, at most 32; this tells other key holders your devices' private addresses), which the round contacts once more and an inbound exchange queues for the next round. Shared devices that don't answer are not retried for 10 minutes; with an address set, a device neither shares nor follows shared devices. Rounds try every candidate, eight exchanges at a time; the devices reached plus those that connected in during the round are remembered (up to 32), searches are reused for 10 minutes, and `DeviceSyncCompleted` carries one snapshot per device reached. Snapshots are capped at 64 MiB and tombstone maps at 2,000 entries each. Accounts, sessions, alert timestamps, and settings stay local. Reconfiguration cancels active exchanges and the app discards stale device-sync events using a generation independent of the YouTube session. |
-| Settings | `paths::Dirs::settings`: playback, appearance and other preferences; new persisted fields need `#[serde(default)]` |
+| Settings | `paths::Dirs::settings`: playback, appearance, locally saved code-paired TVs (`linked_tvs`, capped at `MAX_LINKED_TVS`, never synced or exported) and other preferences; new persisted fields need `#[serde(default)]` |
 | Downloads | `paths::Dirs::downloads`: device-local restartable download queue and history (bounded to 500 records, evicting oldest Finished/Failed first and never active work), persisted through its own `SaveGate` and `App::on_exit` final save; partial files live in `<cache>/downloads/partial/<id>/` and saved thumbnails in `<data>/downloads/thumbnails/` |
 | Local recommendation cache | `paths::Dirs::recommendations_cache` (`<cache>/recommendations.json`): disposable `0o600` cache of up to 64 public local recommendation candidate pages (capped at 4 MiB, fresh for 30 min, stale preview up to 24 h), written with `write_atomic_cache`; corrupt or version-mismatched files are silently ignored |
 | Invalid input | Preserve invalid JSON/UTF-8 before defaults become writable; read failures or failed backups stop startup |
@@ -543,19 +543,30 @@ a one-time notice) and completely independent of signed-in accounts:
 ```mermaid
 flowchart LR
     Action[Explicit cast action] --> Worker[Lazy serialized worker]
-    Worker --> Catt[catt helper]
-    Catt --> Cast[Google Cast TV]
-    Worker --> DIAL[DIAL discovery + app lifecycle]
+    Worker --> CastV2[Native Cast v2 TLS :8009]
+    CastV2 --> Cast[Google Cast TV]
+    Worker --> DIAL[mDNS/SSDP discovery + DIAL lifecycle]
     DIAL --> TV[Selected local TV]
     Worker --> Lounge[YouTube Lounge transport]
     Lounge --> Linked[Paired YouTube on TV screen]
     Hint[Samsung AirPlay advert] -. Discovery hint only .-> DIAL
 ```
 
-The worker is outside the interface and InnerTube session runtime. Discovery
-alone never starts playback, and an AirPlay advert never authorizes AirPlay
-transport. Lounge pairing IDs/tokens live only in its worker; account cookies,
-raw helper output, TV addresses and transport errors are not persisted.
+The worker runs outside the interface and InnerTube session runtime. Native
+Cast v2 (`castv2.rs`) probes port 8009, launches/joins YouTube (`233637DE`) to
+obtain its Lounge `screenId` via `urn:x-cast:com.google.youtube.mdx`, closes
+YouTube (verifying session ownership), and adjusts receiver volume; playback,
+seeking and SponsorBlock skips run over `lounge.rs` for all three routes. Its
+`SelfSigned` verifier stays confined to `castv2.rs` (checked by
+`tools/http_check.py`) and every connection checks `local_address(host)` first.
+Discovery alone never starts playback, and an AirPlay advert never authorizes
+AirPlay transport. While connected to a TV, opening videos routes directly to
+the TV, player/miniplayer/PiP/MPRIS (`now_playing`) controls forward to it, and
+disconnecting or stopping restores the TV's position locally without
+auto-playing. Lounge tokens live only in worker memory; only explicitly
+code-paired TV screen IDs and names are stored locally in `Settings::linked_tvs`
+(with a **Forget** action). Account cookies, TV LAN addresses and raw transport
+errors are never persisted or logged.
 
 ## Desktop and view conventions
 

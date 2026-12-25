@@ -177,6 +177,7 @@ async fn find_and_start_reject_non_local_targets_and_invalid_video_ids() {
     let Reply::Controlled { result, .. } = execute_with_session(
         Request::Control {
             device: public,
+            video: None,
             control: Control::Pause,
         },
         &mut session,

@@ -7,9 +7,33 @@ impl App {
     /// Remembers where the video being watched was left; a live stream has
     /// no such place.
     pub(crate) fn remember_position(&mut self) {
-        if let (Some(video), Some(player)) = (&self.state.watching, &self.player) {
+        let Some(video) = &self.state.watching else {
+            return;
+        };
+        if video.live {
+            return;
+        }
+        if let Some(session) = self
+            .state
+            .cast
+            .session
+            .as_ref()
+            .filter(|s| s.confirmed && s.video.id == video.id)
+        {
+            let duration = video.duration.unwrap_or(0.0);
+            let position = session.estimated_position(std::time::Instant::now(), duration);
+            self.state
+                .library
+                .set_position(&video.id, position, duration);
+            self.save_library();
+            return;
+        }
+        if self.cast_local_skipped {
+            return;
+        }
+        if let Some(player) = &self.player {
             let status = player.status();
-            if !status.idle && !video.live {
+            if !status.idle {
                 self.state
                     .library
                     .set_position(&video.id, status.position, status.duration);

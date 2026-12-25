@@ -1,13 +1,30 @@
-//! TV controls are separate from libmpv, the queue and account history sync.
-//! A pending handoff never pauses a different or newly opened local playback.
+//! TV casting state machine and worker coordination.
+//!
+//! When connected to a TV, opening videos routes directly to the TV and player,
+//! miniplayer and desktop media controls forward to it. Disconnecting restores
+//! the TV's playback position locally without auto-playing on this computer.
 
+use std::collections::VecDeque;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
-use youtfast_cast::{Action, Control, Device, Error, Reply, Request, Worker};
+
+use youtfast_cast::{Action, Control, Device, Error, Protocol, Request};
 use youtfast_core::model::{Segment, SegmentAction, SponsorBehavior, SponsorCategories, Video};
+use youtfast_storage::settings::LinkedTv;
+
+mod app;
+mod replies;
+mod session;
+
+pub(crate) use app::effective_status;
+use session::ControlSnapshot;
+pub use session::Session;
+
+const TV_VOLUME_DEBOUNCE: Duration = Duration::from_millis(250);
+const MAX_QUEUED_CONTROLS: usize = 8;
 
 #[derive(Default)]
 pub struct State {
@@ -21,6 +38,9 @@ pub struct State {
     pub command_sent: bool,
     pending: Option<Pending>,
     local_handoff: Option<u64>,
+    queued_start: Option<QueuedStart>,
+    queued_controls: VecDeque<Control>,
+    pending_disconnect: bool,
     sponsor_pending: Option<PendingSponsorCheck>,
     sponsor_check_at: Option<Instant>,
     sponsor_segments: Vec<Segment>,
@@ -32,21 +52,134 @@ struct PendingSponsorCheck {
     requested_at: Instant,
 }
 
-pub struct Session {
-    pub device: Device,
-    pub video: Video,
-    pub confirmed: bool,
+struct QueuedStart {
+    device: Device,
+    video: Video,
+    seconds: u32,
+    generation: u64,
 }
 
 enum Pending {
     Scan,
     Find,
-    Disconnect,
-    Start { video: Box<Video>, generation: u64 },
-    Control,
+    Link,
+    Disconnect {
+        video: Option<String>,
+        generation: Option<u64>,
+        restore_eligible: bool,
+        fallback_position: Option<f64>,
+        duration: f64,
+    },
+    Start {
+        video: Box<Video>,
+        generation: u64,
+        start: f64,
+        direct_open: bool,
+    },
+    Control {
+        control: Control,
+        video: Option<String>,
+        generation: Option<u64>,
+        restore_eligible: bool,
+        fallback_position: Option<f64>,
+        rollback: Option<ControlSnapshot>,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Restore {
+    pub video: String,
+    pub position: f64,
+    pub generation: Option<u64>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Outcome {
+    /// Confirmed TV handoff `(video_id, local_playback_generation)`.
+    pub handoff: Option<(String, u64)>,
+    /// Direct TV open that failed before confirmation `(video_id, generation)`.
+    pub start_failed: Option<(String, u64)>,
+    /// Newly code-paired `(screen, name)` entries to persist in settings.
+    pub linked: Vec<(String, String)>,
+    /// Local position restore after Disconnect or Stop.
+    pub restore: Option<Restore>,
 }
 
 impl State {
+    /// Keeps the picker's code-paired TVs aligned with persisted settings.
+    pub fn sync_linked_tvs(&mut self, linked: &[LinkedTv]) {
+        self.devices
+            .retain(|device| !matches!(device.protocol, Protocol::Linked { .. }));
+        for entry in linked {
+            self.devices
+                .push(Device::linked(entry.screen.clone(), entry.name.clone()));
+        }
+    }
+
+    pub fn is_tearing_down(&self) -> bool {
+        self.pending_disconnect
+            || matches!(
+                self.pending,
+                Some(
+                    Pending::Disconnect { .. }
+                        | Pending::Control {
+                            control: Control::Stop,
+                            ..
+                        }
+                )
+            )
+    }
+
+    pub fn is_controlling_tv(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.confirmed)
+            && !self.is_tearing_down()
+    }
+
+    pub fn can_open_on_tv(&self) -> bool {
+        self.is_controlling_tv()
+    }
+
+    pub fn controls_watching(&self, video_id: Option<&str>) -> bool {
+        self.session.as_ref().is_some_and(|session| {
+            session.confirmed && video_id.is_none_or(|id| session.video.id == id)
+        }) && !self.is_tearing_down()
+    }
+
+    pub fn active_device_name_for(&self, video_id: &str) -> Option<&str> {
+        self.session
+            .as_ref()
+            .filter(|session| {
+                session.confirmed && session.video.id == video_id && !self.is_tearing_down()
+            })
+            .map(|session| session.device.name.as_str())
+    }
+
+    /// Position to persist if the app exits while casting or disconnecting.
+    pub fn exit_position(&self) -> Option<(String, f64, f64)> {
+        if let Some(session) = self
+            .session
+            .as_ref()
+            .filter(|session| session.confirmed && !session.video.live)
+        {
+            let duration = session.video.duration.unwrap_or(0.0);
+            let position = session.estimated_position(Instant::now(), duration);
+            return Some((session.video.id.clone(), position, duration));
+        }
+        if let Some(Pending::Disconnect {
+            video: Some(id),
+            restore_eligible: true,
+            fallback_position: Some(position),
+            duration,
+            ..
+        }) = &self.pending
+        {
+            return Some((id.clone(), *position, *duration));
+        }
+        None
+    }
+
     pub(super) fn receive_segments(&mut self, id: &str, segments: &[Segment]) {
         if self
             .session
@@ -69,7 +202,7 @@ impl State {
         self.sponsor_check_at = None;
     }
 
-    fn sponsor_request(
+    pub(super) fn sponsor_request(
         &mut self,
         enabled: bool,
         categories: SponsorCategories,
@@ -77,6 +210,7 @@ impl State {
     ) -> Option<Request> {
         if !enabled
             || self.busy()
+            || self.pending_disconnect
             || self.sponsor_pending.is_some()
             || self.sponsor_check_at.is_some_and(|at| now < at)
         {
@@ -131,7 +265,189 @@ impl State {
     }
 
     pub fn scanning(&self) -> bool {
-        matches!(self.pending, Some(Pending::Scan | Pending::Find))
+        matches!(
+            self.pending,
+            Some(Pending::Scan | Pending::Find | Pending::Link)
+        )
+    }
+
+    /// Opens `video` directly on the currently connected TV. Does not mutate
+    /// the confirmed session until the TV confirms the new video.
+    pub fn open_on_connected_tv(
+        &mut self,
+        video: &Video,
+        position: f64,
+        generation: u64,
+    ) -> Option<Request> {
+        if !self.can_open_on_tv() {
+            return None;
+        }
+        let device = {
+            let session = self.session.as_ref()?;
+            let switching =
+                self.queued_start.is_some() || matches!(self.pending, Some(Pending::Start { .. }));
+            if !switching && session.video.id == video.id {
+                return None;
+            }
+            session.device.clone()
+        };
+        let start = if video.live || !position.is_finite() {
+            0.0
+        } else {
+            position.max(0.0)
+        };
+        let seconds = start.floor() as u32;
+        self.cancel_pending_sponsor_check();
+        self.sponsor_segments.clear();
+        self.sponsor_skipped.clear();
+        self.queued_controls.clear();
+        if self.busy() {
+            self.queued_start = Some(QueuedStart {
+                device,
+                video: video.clone(),
+                seconds,
+                generation,
+            });
+            return None;
+        }
+        self.pending = Some(Pending::Start {
+            video: Box::new(video.clone()),
+            generation,
+            start,
+            direct_open: true,
+        });
+        self.error = None;
+        self.command_sent = false;
+        Some(Request::Start {
+            device,
+            video: video.id.clone(),
+            seconds,
+        })
+    }
+
+    fn enqueue_control(&mut self, control: Control) {
+        match control {
+            Control::Stop => {
+                self.queued_controls.clear();
+                self.queued_controls.push_back(Control::Stop);
+                return;
+            }
+            Control::Play | Control::Pause => {
+                self.queued_controls
+                    .retain(|queued| !matches!(queued, Control::Play | Control::Pause));
+            }
+            Control::SetVolume(_) => {
+                self.queued_controls.retain(|queued| {
+                    !matches!(
+                        queued,
+                        Control::SetVolume(_) | Control::VolumeUp | Control::VolumeDown
+                    )
+                });
+            }
+            Control::SetMuted(_) => {
+                self.queued_controls
+                    .retain(|queued| !matches!(queued, Control::SetMuted(_)));
+            }
+            Control::SeekTo(_) => {
+                self.queued_controls.retain(|queued| {
+                    !matches!(
+                        queued,
+                        Control::SeekTo(_)
+                            | Control::SeekBy(_)
+                            | Control::Forward
+                            | Control::Rewind
+                    )
+                });
+            }
+            Control::SeekBy(delta) => {
+                if let Some(Control::SeekBy(existing)) = self.queued_controls.back_mut() {
+                    let sum = existing.saturating_add(delta);
+                    if sum == 0 {
+                        self.queued_controls.pop_back();
+                    } else {
+                        *existing = sum;
+                    }
+                    return;
+                }
+            }
+            Control::Forward | Control::Rewind | Control::VolumeUp | Control::VolumeDown => {}
+        }
+        if self.queued_controls.len() >= MAX_QUEUED_CONTROLS {
+            self.queued_controls.pop_front();
+        }
+        self.queued_controls.push_back(control);
+    }
+
+    fn dispatch_control(&mut self, control: Control) -> Option<Request> {
+        let now = Instant::now();
+        let session = self.session.as_mut()?;
+        if !session.confirmed && control != Control::Stop {
+            return None;
+        }
+        let duration = session.video.duration.unwrap_or(0.0);
+        let current = session.estimated_position(now, duration);
+        let restore_eligible = session.confirmed && !session.video.live;
+        let fallback_position = restore_eligible.then_some(current);
+        let generation = Some(session.generation);
+        let video = Some(session.video.id.clone());
+        let device = session.device.clone();
+        let rollback = (control != Control::Stop).then(|| session.snapshot());
+        session.apply_optimistic(control, now);
+        self.pending = Some(Pending::Control {
+            control,
+            video: video.clone(),
+            generation,
+            restore_eligible,
+            fallback_position,
+            rollback,
+        });
+        self.error = None;
+        self.command_sent = false;
+        Some(Request::Control {
+            device,
+            video,
+            control,
+        })
+    }
+
+    /// Forwards a player, miniplayer or media-key control to the active TV.
+    /// Queues and semantically coalesces controls while a request is in flight.
+    pub fn forward_control(&mut self, control: Control) -> Option<Request> {
+        if !self.is_controlling_tv() {
+            return None;
+        }
+        self.cancel_pending_sponsor_check();
+        if self.busy() {
+            if let Some(session) = self.session.as_mut() {
+                session.apply_optimistic(control, Instant::now());
+            }
+            self.enqueue_control(control);
+            return None;
+        }
+        self.dispatch_control(control)
+    }
+
+    /// Removes a code-paired TV from the picker list. If it is the active
+    /// session, initiates a disconnect now or as soon as the current request ends.
+    pub fn forget_linked(&mut self, screen: &str) -> Option<Request> {
+        self.devices.retain(
+            |device| !matches!(&device.protocol, Protocol::Linked { screen: id } if id == screen),
+        );
+        let active_match = self.session.as_ref().is_some_and(|session| {
+            matches!(&session.device.protocol, Protocol::Linked { screen: id } if id == screen)
+        });
+        if !active_match {
+            return None;
+        }
+        if self.busy() {
+            self.pending_disconnect = true;
+            self.queued_start = None;
+            self.queued_controls.clear();
+            self.cancel_pending_sponsor_check();
+            None
+        } else {
+            self.prepare(Action::Disconnect, None, 0.0, 0)
+        }
     }
 
     /// Pure transition shared by the app and the isolated UI harness.
@@ -142,6 +458,9 @@ impl State {
         position: f64,
         generation: u64,
     ) -> Option<Request> {
+        if let Action::ForgetLinked(screen) = action {
+            return self.forget_linked(&screen);
+        }
         if matches!(
             action,
             Action::Disconnect | Action::Control(_) | Action::Start(_)
@@ -156,6 +475,7 @@ impl State {
         } else if self.busy() {
             return None;
         }
+        let now = Instant::now();
         let (request, pending) = match action {
             Action::Open | Action::Scan => (Request::Scan, Pending::Scan),
             Action::FindYouTube(address) if self.session.is_none() => {
@@ -165,20 +485,21 @@ impl State {
                 };
                 (Request::FindYouTube(host), Pending::Find)
             }
-            Action::Link(code) if self.session.is_none() => (Request::Link(code), Pending::Find),
+            Action::Link(code) if self.session.is_none() => (Request::Link(code), Pending::Link),
             Action::Start(device) if self.session.is_none() => {
                 self.sponsor_segments.clear();
                 self.sponsor_skipped.clear();
                 let video = watching?.clone();
-                // Only targets returned by this run's explicit discovery.
+                // Only targets returned by discovery, IP lookup or saved TV codes.
                 if !self.devices.contains(&device) {
                     return None;
                 }
-                let seconds = if video.live || !position.is_finite() {
-                    0
+                let start = if video.live || !position.is_finite() {
+                    0.0
                 } else {
-                    position.max(0.0).floor() as u32
+                    position.max(0.0)
                 };
+                let seconds = start.floor() as u32;
                 (
                     Request::Start {
                         device,
@@ -188,23 +509,54 @@ impl State {
                     Pending::Start {
                         video: Box::new(video),
                         generation,
+                        start,
+                        direct_open: false,
                     },
                 )
             }
-            Action::Control(control) => (
-                Request::Control {
-                    device: self.session.as_ref()?.device.clone(),
-                    control,
-                },
-                Pending::Control,
-            ),
+            Action::Control(control) => {
+                if control != Control::Stop {
+                    return self.forward_control(control);
+                }
+                return self.dispatch_control(Control::Stop);
+            }
             Action::Disconnect => {
-                self.session = None;
+                let session = self.session.take();
+                let video = session.as_ref().map(|s| s.video.id.clone());
+                let generation = session.as_ref().map(|s| s.generation);
+                let restore_eligible = session
+                    .as_ref()
+                    .is_some_and(|s| s.confirmed && !s.video.live);
+                let duration = session
+                    .as_ref()
+                    .and_then(|s| s.video.duration)
+                    .unwrap_or(0.0);
+                let fallback_position = session
+                    .as_ref()
+                    .filter(|_| restore_eligible)
+                    .map(|s| s.estimated_position(now, duration));
+                self.queued_start = None;
+                self.queued_controls.clear();
+                self.pending_disconnect = false;
                 self.error = None;
                 self.command_sent = false;
-                (Request::Disconnect, Pending::Disconnect)
+                (
+                    Request::Disconnect {
+                        video: video.clone(),
+                    },
+                    Pending::Disconnect {
+                        video,
+                        generation,
+                        restore_eligible,
+                        fallback_position,
+                        duration,
+                    },
+                )
             }
-            Action::Start(_) | Action::FindYouTube(_) | Action::Link(_) => return None,
+            Action::Start(_)
+            | Action::FindYouTube(_)
+            | Action::Link(_)
+            | Action::ForgetLinked(_) => return None,
         };
         self.pending = Some(pending);
         self.error = None;
@@ -212,94 +564,80 @@ impl State {
         Some(request)
     }
 
-    pub fn failed_to_send(&mut self, error: Error) {
-        self.pending = None;
-        self.error = Some(error);
-    }
-
-    /// Returns the local playback to pause only after the TV confirms it.
-    pub fn finish(&mut self, reply: Reply) -> Option<(String, u64)> {
-        if let Reply::SponsorChecked(result) = reply {
-            // Ignore an invalidated check's result and polling advice.
-            let check = self.sponsor_pending.take()?;
-            if !check.enabled.load(Ordering::Relaxed) {
-                return None;
-            }
-            match result {
-                Ok(sponsor) => {
-                    if let Some(end) = sponsor.skipped {
-                        self.sponsor_skipped.push(end);
-                    }
-                    // Far from the next segment, check less often (at most
-                    // every ten seconds, so a seek on the TV is still caught).
-                    if let Some(next_in) = sponsor.next_in {
-                        self.sponsor_check_at = Some(
-                            check.requested_at
-                                + Duration::from_secs_f64((next_in - 1.0).clamp(2.0, 10.0)),
-                        );
+    pub fn failed_to_send(&mut self, error: Error) -> Outcome {
+        let mut outcome = Outcome::default();
+        if let Some(pending) = self.pending.take() {
+            match pending {
+                Pending::Start {
+                    video,
+                    generation,
+                    direct_open: true,
+                    ..
+                } => {
+                    outcome.start_failed = Some((video.id, generation));
+                }
+                Pending::Disconnect {
+                    video: Some(video),
+                    generation,
+                    restore_eligible: true,
+                    fallback_position: Some(position),
+                    ..
+                } => {
+                    outcome.restore = Some(Restore {
+                        video,
+                        position,
+                        generation,
+                    });
+                }
+                Pending::Control {
+                    control,
+                    rollback: Some(snapshot),
+                    ..
+                } => {
+                    if let Some(session) = &mut self.session {
+                        session.rollback(control, snapshot);
                     }
                 }
-                Err(error) => self.error = Some(error),
+                _ => {}
+            }
+        }
+        self.error = Some(error);
+        outcome
+    }
+
+    /// Drains any pending disconnect, queued TV video switch or control once idle.
+    pub fn take_queued(&mut self) -> Option<Request> {
+        if self.busy() {
+            return None;
+        }
+        if self.pending_disconnect {
+            self.pending_disconnect = false;
+            if self.session.is_some() {
+                return self.prepare(Action::Disconnect, None, 0.0, 0);
             }
             return None;
         }
-        let pending = self.pending.take();
-        match (pending, reply) {
-            (Some(Pending::Disconnect), Reply::Disconnected) => {}
-            (Some(Pending::Find), Reply::Devices(result)) => match result {
-                Ok(devices) => {
-                    for device in devices {
-                        if !self.devices.contains(&device) {
-                            self.devices.push(device);
-                        }
-                    }
-                    self.searched = true;
-                }
-                Err(error) => self.error = Some(error),
-            },
-            (Some(Pending::Scan), Reply::Scanned(devices)) => {
-                self.searched = true;
-                match devices {
-                    Ok(devices) => self.devices = devices,
-                    Err(error) => {
-                        self.devices.clear();
-                        self.error = Some(error);
-                    }
-                }
-            }
-            (
-                Some(Pending::Start { video, generation }),
-                Reply::Started {
-                    device,
-                    video: id,
-                    result,
-                },
-            ) if id == video.id => {
-                let confirmed = result.is_ok();
-                self.error = result.err();
-                // A timeout/error may happen after the TV starts. Retain the
-                // target so Stop is available; never claim confirmed playback.
-                if !matches!(self.error, Some(Error::Unavailable | Error::InvalidRequest)) {
-                    self.session = Some(Session {
-                        device,
-                        video: *video,
-                        confirmed,
-                    });
-                }
-                if confirmed {
-                    return Some((id, generation));
-                }
-            }
-            (Some(Pending::Control), Reply::Controlled { control, result }) => match result {
-                Ok(()) => {
-                    self.command_sent = true;
-                    if control == Control::Stop {
-                        self.session = None;
-                    }
-                }
-                Err(error) => self.error = Some(error),
-            },
-            _ => {}
+        if !self.is_controlling_tv() {
+            return None;
+        }
+        if let Some(queued) = self.queued_start.take() {
+            let start = f64::from(queued.seconds);
+            self.pending = Some(Pending::Start {
+                video: Box::new(queued.video.clone()),
+                generation: queued.generation,
+                start,
+                direct_open: true,
+            });
+            self.error = None;
+            self.command_sent = false;
+            return Some(Request::Start {
+                device: queued.device,
+                video: queued.video.id,
+                seconds: queued.seconds,
+            });
+        }
+        if let Some(control) = self.queued_controls.pop_front() {
+            return self.dispatch_control(control);
         }
         None
     }
@@ -323,88 +661,6 @@ impl super::State {
         self.playing_waiting = None;
         self.cast.local_handoff = Some(generation);
         true
-    }
-}
-
-impl super::App {
-    pub(super) fn cast_action(&mut self, ctx: &egui::Context, action: Action) {
-        let position = self.player.as_ref().map_or(0.0, |p| p.status().position);
-        let Some(request) = self.state.cast.prepare(
-            action,
-            self.state.watching.as_ref(),
-            position,
-            self.local_playback_generation,
-        ) else {
-            return;
-        };
-        if self.cast_worker.is_none() {
-            match Worker::start(ctx.clone(), self.backend.youtube_gate().clone()) {
-                Ok(worker) => self.cast_worker = Some(worker),
-                Err(error) => {
-                    self.state.cast.failed_to_send(error);
-                    return;
-                }
-            }
-        }
-        if let Err(error) = self.cast_worker.as_ref().unwrap().send(request) {
-            self.state.cast.failed_to_send(error);
-        }
-    }
-
-    pub(super) fn poll_cast(&mut self, ctx: &egui::Context) {
-        let replies: Vec<_> = self
-            .cast_worker
-            .iter()
-            .flat_map(|worker| worker.poll())
-            .collect();
-        for reply in replies {
-            let handoff = self.state.cast.finish(reply);
-            if let Some((id, _)) = &handoff
-                && self.state.settings.sponsorblock
-            {
-                if self
-                    .state
-                    .watching
-                    .as_ref()
-                    .is_some_and(|video| video.id == *id)
-                {
-                    self.state.cast.receive_segments(id, &self.state.segments);
-                }
-                self.backend
-                    .send(youtfast_backend::Command::LoadSegments(id.clone()));
-            }
-            if let Some((id, generation)) = handoff
-                && self
-                    .state
-                    .accept_cast_handoff(&id, generation, self.local_playback_generation)
-                && let Some(player) = &self.player
-                && player.set_paused(true).is_err()
-            {
-                self.state.notice =
-                    Some("The TV is playing, but local playback could not be paused.".into());
-            }
-        }
-        let enabled = self.state.settings.sponsorblock
-            && !self.state.cast.busy()
-            && self
-                .state
-                .cast
-                .session
-                .as_ref()
-                .is_some_and(|session| session.confirmed && !session.video.live);
-        if enabled {
-            ctx.request_repaint_after(Duration::from_secs(1));
-        }
-        if let Some(request) = self.state.cast.sponsor_request(
-            self.state.settings.sponsorblock,
-            self.state.settings.sponsorblock_categories,
-            Instant::now(),
-        ) && let Some(worker) = &self.cast_worker
-            && let Err(error) = worker.send(request)
-        {
-            self.state.cast.sponsor_pending = None;
-            self.state.cast.error = Some(error);
-        }
     }
 }
 

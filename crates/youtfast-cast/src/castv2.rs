@@ -20,8 +20,14 @@ use tokio::time::Instant;
 use tokio_rustls::{TlsConnector, client::TlsStream};
 
 use super::{Error, local_address};
+use protocol::{
+    MdxStatus, ReceiverStatus, RequestId, YouTubeApp, YouTubeState, check_request_id, mdx_message,
+    parse_receiver_status,
+};
+pub(super) use protocol::{clean_name, is_video_receiver};
 use wire::{Message, decode_message, encode_message};
 
+mod protocol;
 mod wire;
 
 pub(super) const PORT: u16 = 8009;
@@ -46,11 +52,6 @@ const NS_HEARTBEAT: &str = "urn:x-cast:com.google.cast.tp.heartbeat";
 const NS_RECEIVER: &str = "urn:x-cast:com.google.cast.receiver";
 const NS_MDX: &str = "urn:x-cast:com.google.youtube.mdx";
 
-/// Capability bit in Cast mDNS `ca` TXT records indicating video output.
-const CAP_VIDEO_OUT: u64 = 1 << 0;
-/// Capability bit in Cast mDNS `ca` TXT records indicating a speaker group.
-const CAP_MULTIZONE_GROUP: u64 = 1 << 5;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ScreenOrigin {
     Joined,
@@ -67,6 +68,8 @@ pub(super) struct YouTubeScreen {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Volume {
     Delta(f64),
+    Level(f64),
+    Muted(bool),
 }
 
 /// Google Cast receivers present self-signed device certificates whose subject
@@ -131,45 +134,6 @@ static TLS: LazyLock<Option<TlsConnector>> = LazyLock::new(|| {
     Some(TlsConnector::from(Arc::new(config)))
 });
 
-/// Whether a discovered Google Cast service can display video.
-pub(super) fn is_video_receiver(capabilities: Option<&str>, model: Option<&str>) -> bool {
-    if let Some(caps) = capabilities.and_then(|raw| raw.trim().parse::<u64>().ok())
-        && (caps & CAP_VIDEO_OUT == 0 || caps & CAP_MULTIZONE_GROUP != 0)
-    {
-        return false;
-    }
-    !audio_only_model(model)
-}
-
-/// Fallback speaker filter when an mDNS advert omits the `ca` capability mask.
-fn audio_only_model(model: Option<&str>) -> bool {
-    model.is_some_and(|model| {
-        // Exact names: "Google Home Hub" (Nest Hub) has a screen.
-        [
-            "google home",
-            "google home mini",
-            "google home max",
-            "google nest mini",
-            "nest audio",
-            "google nest audio",
-            "chromecast audio",
-            "google nest wifi point",
-        ]
-        .contains(&model.trim().to_ascii_lowercase().as_str())
-    })
-}
-
-/// Sanitizes a discovered friendly name for UI display.
-pub(super) fn clean_name(raw: &str) -> String {
-    let cleaned: String = raw.chars().filter(|c| !c.is_control()).take(100).collect();
-    let trimmed = cleaned.trim();
-    if trimmed.is_empty() {
-        "Google Cast".into()
-    } else {
-        trimmed.into()
-    }
-}
-
 /// Probes whether `host` answers Google Cast v2 receiver status on port 8009.
 pub(super) async fn answers(host: IpAddr) -> bool {
     if !local_address(host) {
@@ -203,8 +167,9 @@ pub(super) async fn close_youtube(
     channel.close_youtube(expected_session).await
 }
 
-/// Adjusts the Cast receiver's volume.
-pub(super) async fn set_volume(host: IpAddr, change: Volume) -> Result<(), Error> {
+/// Adjusts or sets the Cast receiver's volume or mute state, returning the
+/// receiver's confirmed volume level (`0.0..=1.0`) when reported.
+pub(super) async fn set_volume(host: IpAddr, change: Volume) -> Result<Option<f64>, Error> {
     let mut channel = connect_until(host, Instant::now() + CONNECT_TIMEOUT).await?;
     channel.set_volume(change).await
 }
@@ -233,59 +198,9 @@ async fn connect_until(
     Ok(channel)
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct YouTubeApp {
-    session_id: String,
-    transport_id: String,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum YouTubeState {
-    Absent,
-    Initializing,
-    Ready(YouTubeApp),
-}
-
-#[derive(Debug, PartialEq)]
-struct ReceiverVolume {
-    level: Option<f64>,
-    fixed: bool,
-}
-
-#[derive(Debug, PartialEq)]
-struct ReceiverStatus {
-    youtube: YouTubeState,
-    volume: Option<ReceiverVolume>,
-}
-
 enum RecvOutcome<T> {
     Matched(T),
     Deadline,
-}
-
-enum MdxStatus {
-    Ignored,
-    Pending,
-    Ready(String),
-}
-
-enum RequestId {
-    Matches,
-    Broadcast,
-    Other,
-    Invalid,
-}
-
-fn check_request_id(json: &Value, expected: u64) -> RequestId {
-    match json.get("requestId") {
-        None => RequestId::Broadcast,
-        Some(value) => match value.as_u64() {
-            Some(id) if id == expected => RequestId::Matches,
-            Some(0) => RequestId::Broadcast,
-            Some(_) => RequestId::Other,
-            None => RequestId::Invalid,
-        },
-    }
 }
 
 struct Channel<S> {
@@ -668,31 +583,44 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
         .await
     }
 
-    async fn set_volume(&mut self, change: Volume) -> Result<(), Error> {
+    async fn set_volume(&mut self, change: Volume) -> Result<Option<f64>, Error> {
         let status = self.receiver_status(Instant::now() + IO_TIMEOUT).await?;
         let volume = status.volume.ok_or(Error::VolumeUnavailable)?;
         if volume.fixed {
             return Err(Error::VolumeUnavailable);
         }
-        let target = match change {
+        let (body, expected_level, expected_muted) = match change {
             Volume::Delta(delta) => {
                 if !delta.is_finite() {
                     return Err(Error::InvalidRequest);
                 }
                 let current = volume.level.ok_or(Error::VolumeUnavailable)?;
-                (current + delta).clamp(0.0, 1.0)
+                let target = (current + delta).clamp(0.0, 1.0);
+                (
+                    json!({ "level": target, "muted": false }),
+                    Some(target),
+                    None,
+                )
             }
+            Volume::Level(level) => {
+                if !level.is_finite() {
+                    return Err(Error::InvalidRequest);
+                }
+                let target = level.clamp(0.0, 1.0);
+                (
+                    json!({ "level": target, "muted": false }),
+                    Some(target),
+                    None,
+                )
+            }
+            Volume::Muted(muted) => (json!({ "muted": muted }), None, Some(muted)),
         };
         let deadline = Instant::now() + IO_TIMEOUT;
         let rid = self.next_request_id();
         self.send_json(
             RECEIVER_ID,
             NS_RECEIVER,
-            &json!({
-                "type": "SET_VOLUME",
-                "volume": { "level": target, "muted": false },
-                "requestId": rid,
-            }),
+            &json!({ "type": "SET_VOLUME", "volume": body, "requestId": rid }),
             deadline,
         )
         .await?;
@@ -707,17 +635,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
                     Some("RECEIVER_STATUS") => match check_request_id(json, rid) {
                         RequestId::Invalid => return Err(Error::InvalidResponse),
                         RequestId::Matches => {
-                            let _ = parse_receiver_status(json)?;
-                            return Ok(Some(()));
+                            let parsed = parse_receiver_status(json)?;
+                            return Ok(Some(
+                                parsed.volume.and_then(|v| v.level).or(expected_level),
+                            ));
                         }
                         RequestId::Broadcast => {
                             let parsed = parse_receiver_status(json)?;
-                            if parsed
-                                .volume
-                                .and_then(|vol| vol.level)
-                                .is_some_and(|level| (level - target).abs() <= 0.02)
-                            {
-                                return Ok(Some(()));
+                            if let Some(vol) = parsed.volume {
+                                let level_ok = expected_level.is_none_or(|target| {
+                                    vol.level
+                                        .is_some_and(|level| (level - target).abs() <= 0.02)
+                                });
+                                let muted_ok =
+                                    expected_muted.is_none_or(|muted| vol.muted == Some(muted));
+                                if level_ok && muted_ok {
+                                    return Ok(Some(vol.level.or(expected_level)));
+                                }
                             }
                         }
                         RequestId::Other => {}
@@ -729,74 +663,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
         })
         .await
     }
-}
-
-fn mdx_message(msg: &Message, json: &Value, transport_id: &str) -> Result<MdxStatus, Error> {
-    if msg.source != transport_id {
-        return Ok(MdxStatus::Ignored);
-    }
-    if msg.namespace == NS_CONNECTION && json["type"] == "CLOSE" {
-        return Err(Error::ConnectionExpired);
-    }
-    if msg.namespace == NS_MDX && json["type"] == "mdxSessionStatus" {
-        if let Some(screen) = json["data"]["screenId"]
-            .as_str()
-            .filter(|id| !id.is_empty() && id.len() <= MAX_SCREEN_ID)
-        {
-            return Ok(MdxStatus::Ready(screen.to_owned()));
-        }
-        return Ok(MdxStatus::Pending);
-    }
-    Ok(MdxStatus::Ignored)
-}
-
-fn parse_receiver_status(json: &Value) -> Result<ReceiverStatus, Error> {
-    let status = json
-        .get("status")
-        .and_then(Value::as_object)
-        .ok_or(Error::InvalidResponse)?;
-    let youtube = match status.get("applications") {
-        None | Some(Value::Null) => YouTubeState::Absent,
-        Some(Value::Array(apps)) => {
-            let mut found = YouTubeState::Absent;
-            for app in apps {
-                let obj = app.as_object().ok_or(Error::InvalidResponse)?;
-                if obj.get("appId").and_then(Value::as_str) != Some(YOUTUBE_APP_ID) {
-                    continue;
-                }
-                let session_id = obj
-                    .get("sessionId")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty());
-                let transport_id = obj
-                    .get("transportId")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty());
-                found = match (session_id, transport_id) {
-                    (Some(session_id), Some(transport_id)) => YouTubeState::Ready(YouTubeApp {
-                        session_id: session_id.to_owned(),
-                        transport_id: transport_id.to_owned(),
-                    }),
-                    _ => YouTubeState::Initializing,
-                };
-                break;
-            }
-            found
-        }
-        Some(_) => return Err(Error::InvalidResponse),
-    };
-    let volume = match status.get("volume") {
-        None | Some(Value::Null) => None,
-        Some(Value::Object(vol)) => Some(ReceiverVolume {
-            level: vol
-                .get("level")
-                .and_then(Value::as_f64)
-                .filter(|v| v.is_finite() && (0.0..=1.0).contains(v)),
-            fixed: vol.get("controlType").and_then(Value::as_str) == Some("fixed"),
-        }),
-        Some(_) => return Err(Error::InvalidResponse),
-    };
-    Ok(ReceiverStatus { youtube, volume })
 }
 
 #[cfg(test)]

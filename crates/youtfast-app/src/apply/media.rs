@@ -1,6 +1,6 @@
 //! Actions on the video playing: pause, seek, volume, chapters, the mini player.
 
-use crate::{Action, App, Instant, Mpv, VOLUME_SAVE_AFTER, View, navigation, util, watch};
+use crate::{Action, App, Instant, VOLUME_SAVE_AFTER, View, navigation, util, watch};
 
 impl App {
     pub(super) fn toggle_transcript(&mut self) {
@@ -12,11 +12,9 @@ impl App {
     }
 
     pub(super) fn seek_chapter(&mut self, ctx: &egui::Context, forward: bool) {
-        if let (Some(status), Some(details)) = (
-            self.player.as_ref().map(Mpv::status),
-            self.state.details.ready(),
-        ) && let Some(seconds) =
-            navigation::chapter_target(&details.chapters, status.position, forward)
+        let position = self.effective_status().map(|status| status.position);
+        if let (Some(position), Some(details)) = (position, self.state.details.ready())
+            && let Some(seconds) = navigation::chapter_target(&details.chapters, position, forward)
         {
             self.apply(
                 ctx,
@@ -50,7 +48,18 @@ impl App {
         self.save_settings();
     }
 
-    pub(super) fn toggle_pause(&mut self) {
+    pub(super) fn toggle_pause(&mut self, ctx: &egui::Context) {
+        if self.controls_watching_tv()
+            && let Some(session) = self.state.cast.session.as_ref()
+        {
+            let control = if session.paused {
+                youtfast_cast::Control::Play
+            } else {
+                youtfast_cast::Control::Pause
+            };
+            self.cast_control(ctx, control);
+            return;
+        }
         if let Some(paused) = self.player.as_ref().map(|player| player.status().paused) {
             // Unpausing shows the video: in the mini player, or back
             // on its page once that was closed.
@@ -64,7 +73,16 @@ impl App {
         }
     }
 
-    pub(super) fn set_paused(&mut self, paused: bool) {
+    pub(super) fn set_paused(&mut self, ctx: &egui::Context, paused: bool) {
+        if self.controls_watching_tv() {
+            let control = if paused {
+                youtfast_cast::Control::Pause
+            } else {
+                youtfast_cast::Control::Play
+            };
+            self.cast_control(ctx, control);
+            return;
+        }
         if paused {
             self.remember_position();
         } else {
@@ -74,7 +92,24 @@ impl App {
         self.with_player(|player| player.set_paused(paused));
     }
 
-    pub(super) fn seek_by(&mut self, seconds: f64) {
+    pub(super) fn seek_by(&mut self, ctx: &egui::Context, seconds: f64) {
+        if self.controls_watching_tv() {
+            if self.state.watching_live() {
+                return;
+            }
+            self.show_osd(if seconds < 0.0 {
+                format!("−{:.0} s", -seconds)
+            } else {
+                format!("+{seconds:.0} s")
+            });
+            let target = self
+                .effective_status()
+                .map_or(seconds, |status| status.position + seconds);
+            let at = self.clamp_tv_seek(target);
+            self.cast_control(ctx, youtfast_cast::Control::SeekBy(seconds.round() as i32));
+            self.media.seeked(at);
+            return;
+        }
         self.show_osd(if seconds < 0.0 {
             format!("−{:.0} s", -seconds)
         } else {
@@ -89,6 +124,10 @@ impl App {
     }
 
     pub(super) fn set_volume(&mut self, ctx: &egui::Context, volume: f64) {
+        if self.controls_watching_tv() {
+            self.queue_tv_volume(ctx, volume);
+            return;
+        }
         self.state.settings.volume = volume;
         if let Some(status) = self.player.as_ref().map(|player| player.status())
             && self
@@ -103,8 +142,8 @@ impl App {
     }
 
     pub(super) fn copy_link_at_current_time(&mut self, ctx: &egui::Context) {
-        if let (Some(video), Some(player)) = (&self.state.watching, &self.player) {
-            let position = player.status().position;
+        if let (Some(video), Some(status)) = (&self.state.watching, self.effective_status()) {
+            let position = status.position;
             let seconds = if position.is_finite() {
                 position.max(0.0) as u64
             } else {

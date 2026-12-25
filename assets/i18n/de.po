@@ -1631,8 +1631,11 @@ msgstr "Auf TV übertragen"
 msgid "Google Cast devices on your local network."
 msgstr "Google Cast-Geräte in deinem lokalen Netzwerk."
 
-msgid "Install catt"
-msgstr "catt installieren"
+msgid "Forget"
+msgstr "Vergessen"
+
+msgid "Casting to {tv}"
+msgstr "Übertragung auf {tv}"
 
 msgid "Searching for TVs…"
 msgstr "TVs werden gesucht…"
@@ -1661,8 +1664,8 @@ msgstr "TV-Lautstärke +"
 msgid "Command sent to TV."
 msgstr "Befehl an den TV gesendet."
 
-msgid "Use these controls for the TV. Player controls and media keys control this computer."
-msgstr "Diese Steuerelemente bedienen den TV. Player und Medientasten steuern diesen Computer."
+msgid "Player controls, miniplayer and media keys also control this TV. Opening another video plays it on the TV."
+msgstr "Player-Steuerelemente, Miniplayer und Medientasten steuern ebenfalls diesen TV. Das Öffnen eines anderen Videos spielt es auf dem TV ab."
 
 msgid "Stop on TV"
 msgstr "Auf TV stoppen"
@@ -1685,12 +1688,6 @@ msgstr "TVs suchen"
 msgid "The TV uses its YouTube app and account. Local playback pauses only after confirmation."
 msgstr "Der TV nutzt seine YouTube-App und sein Konto. Die lokale Wiedergabe pausiert erst nach Bestätigung."
 
-msgid "Install catt to use Google Cast, then search again."
-msgstr "Installiere catt für Google Cast und suche erneut."
-
-msgid "Google Cast is optional: without the catt tool, only TVs with the YouTube app are found."
-msgstr "Google Cast ist optional: Ohne das Programm catt werden nur TVs mit der YouTube-App gefunden."
-
 msgid "Could not start the TV connection. Try again."
 msgstr "Die TV-Verbindung konnte nicht gestartet werden. Versuche es erneut."
 
@@ -1699,9 +1696,6 @@ msgstr "Der TV-Befehl ist fehlgeschlagen. Prüfe TV und Netzwerk und versuche es
 
 msgid "The TV did not respond in time. Check the TV before retrying."
 msgstr "Der TV hat nicht rechtzeitig geantwortet. Prüfe ihn vor einem neuen Versuch."
-
-msgid "Could not read the TV response. Update catt and retry."
-msgstr "Die TV-Antwort konnte nicht gelesen werden. Aktualisiere catt und versuche es erneut."
 
 msgid "Playback on TV was not confirmed. Check the TV before retrying."
 msgstr "Die TV-Wiedergabe wurde nicht bestätigt. Prüfe den TV vor einem neuen Versuch."

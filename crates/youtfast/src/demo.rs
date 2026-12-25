@@ -282,6 +282,7 @@ pub(crate) fn fixture(page: &str) -> State {
                 device,
                 video: state.watching.as_ref().unwrap().id.clone(),
                 result: Ok(()),
+                playback: None,
             });
         }
     }
@@ -338,7 +339,10 @@ impl eframe::App for Demo {
                             Request::CheckSponsor { .. } => {
                                 Reply::SponsorChecked(Ok(Default::default()))
                             }
-                            Request::Disconnect => Reply::Disconnected,
+                            Request::Disconnect { video } => Reply::Disconnected {
+                                video,
+                                position: Some(self.status.position),
+                            },
                             Request::FindYouTube(host) => Reply::Devices(Ok(vec![Device {
                                 host,
                                 name: "Demo Samsung TV".into(),
@@ -365,13 +369,15 @@ impl eframe::App for Demo {
                                 device,
                                 video,
                                 result: Ok(()),
+                                playback: None,
                             },
                             Request::Control { control, .. } => Reply::Controlled {
                                 control,
                                 result: Ok(()),
+                                playback: None,
                             },
                         };
-                        if self.state.cast.finish(reply).is_some() {
+                        if self.state.cast.finish(reply).handoff.is_some() {
                             self.status.paused = true;
                         }
                     }

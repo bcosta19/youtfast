@@ -67,6 +67,7 @@ pub struct PipSnapshot {
     pub status: Option<PictureStatus>,
     pub player_error: Option<Arc<str>>,
     pub audio_only: bool,
+    pub cast_target: Option<Arc<str>>,
     pub watching_live: bool,
     pub thumbnail: Option<Arc<str>>,
     pub palette: Palette,
@@ -97,13 +98,25 @@ impl PipBridge {
         demo_synthetic_images: bool,
     ) -> bool {
         let mut shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let cover_video = state.watching.as_ref().filter(|_| state.audio_only);
+        let cast_target_name = state
+            .watching
+            .as_ref()
+            .and_then(|video| state.cast.active_device_name_for(&video.id));
+        let cover_video = state
+            .watching
+            .as_ref()
+            .filter(|_| state.audio_only || cast_target_name.is_some());
         let cover_id = cover_video.map(|video| video.id.as_str());
         let thumbnail = if shared.thumbnail_video_id.as_deref() == cover_id {
             shared.snapshot.thumbnail.clone()
         } else {
             shared.thumbnail_video_id = cover_id.map(str::to_owned);
             cover_video.map(|video| Arc::from(video.thumbnail()))
+        };
+        let cast_target = if shared.snapshot.cast_target.as_deref() == cast_target_name {
+            shared.snapshot.cast_target.clone()
+        } else {
+            cast_target_name.map(Arc::from)
         };
         let player_error =
             if shared.snapshot.player_error.as_deref() == state.player_error.as_deref() {
@@ -115,6 +128,7 @@ impl PipBridge {
             status: status.map(PictureStatus::from),
             player_error,
             audio_only: state.audio_only,
+            cast_target,
             watching_live: state.watching_live(),
             thumbnail,
             palette: state.palette,
@@ -173,6 +187,7 @@ struct SnapshotKey<'a> {
     status: Option<StatusKey>,
     player_error: Option<&'a str>,
     audio_only: bool,
+    cast_target: Option<&'a str>,
     watching_live: bool,
     thumbnail: Option<&'a str>,
     palette: Palette,
@@ -195,6 +210,7 @@ fn snapshot_key(snapshot: &PipSnapshot) -> SnapshotKey<'_> {
         }),
         player_error: snapshot.player_error.as_deref(),
         audio_only: snapshot.audio_only,
+        cast_target: snapshot.cast_target.as_deref(),
         watching_live: snapshot.watching_live,
         thumbnail: snapshot.thumbnail.as_deref(),
         palette: snapshot.palette,

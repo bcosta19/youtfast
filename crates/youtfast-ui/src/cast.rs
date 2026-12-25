@@ -1,5 +1,5 @@
-//! Native TV picker and remote. These controls explicitly target the TV;
-//! libmpv's controls and media keys continue to target this computer.
+//! Native TV picker and remote. While connected to a TV, player controls,
+//! miniplayer, and media keys also forward to the TV.
 
 use crate::widgets;
 use egui::RichText;
@@ -186,7 +186,7 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
             ui.label(
                 RichText::new(tr(
                     locale,
-                    "Use these controls for the TV. Player controls and media keys control this computer.",
+                    "Player controls, miniplayer and media keys also control this TV. Opening another video plays it on the TV.",
                 ))
                 .font(theme::regular(12.5))
                 .color(palette.secondary),
@@ -212,30 +212,43 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
                     );
                 }
                 ui.add_space(10.0);
-                ui.add_enabled_ui(state.watching.is_some(), |ui| {
-                    for (idx, device) in cast.devices.iter().enumerate() {
-                        if idx > 0 {
-                            ui.add_space(6.0);
-                        }
-                        if widgets::button(
-                            ui,
-                            &raised,
-                            &device.name,
-                            widgets::ButtonStyle::Normal,
-                        )
-                        .clicked()
-                        {
-                            actions.push(Action::Cast(CastAction::Start(device.clone())));
-                        }
-                        if !matches!(device.protocol, youtfast_cast::Protocol::Linked { .. }) {
-                            ui.label(
-                                RichText::new(device.host.to_string())
-                                    .font(theme::regular(12.0))
-                                    .color(palette.secondary),
-                            );
-                        }
+                for (idx, device) in cast.devices.iter().enumerate() {
+                    if idx > 0 {
+                        ui.add_space(6.0);
                     }
-                });
+                    ui.horizontal(|ui| {
+                        ui.add_enabled_ui(state.watching.is_some(), |ui| {
+                            if widgets::button(
+                                ui,
+                                &raised,
+                                &device.name,
+                                widgets::ButtonStyle::Normal,
+                            )
+                            .clicked()
+                            {
+                                actions.push(Action::Cast(CastAction::Start(device.clone())));
+                            }
+                        });
+                        if let youtfast_cast::Protocol::Linked { screen } = &device.protocol
+                            && widgets::button(
+                                ui,
+                                &raised,
+                                tr(locale, "Forget").as_ref(),
+                                widgets::ButtonStyle::Normal,
+                            )
+                            .clicked()
+                        {
+                            actions.push(Action::Cast(CastAction::ForgetLinked(screen.clone())));
+                        }
+                    });
+                    if !matches!(device.protocol, youtfast_cast::Protocol::Linked { .. }) {
+                        ui.label(
+                            RichText::new(device.host.to_string())
+                                .font(theme::regular(12.0))
+                                .color(palette.secondary),
+                        );
+                    }
+                }
                 if cast.searched && cast.devices.is_empty() && cast.error.is_none() {
                     ui.label(
                         RichText::new(tr(
@@ -544,6 +557,7 @@ mod tests {
                 device: device(),
                 video: "abcdefghijk".into(),
                 result: Ok(()),
+                playback: None,
             });
             let mut actions = Vec::new();
             render(
@@ -697,6 +711,7 @@ mod tests {
             device: device(),
             video: "abcdefghijk".into(),
             result: Ok(()),
+            playback: None,
         });
         let size = egui::vec2(480.0, 360.0);
         let mut actions = Vec::new();
@@ -728,6 +743,44 @@ mod tests {
         assert_eq!(
             actions,
             vec![Action::Cast(CastAction::Control(Control::Stop))]
+        );
+    }
+
+    #[test]
+    fn linked_tv_offers_forget_action_even_without_an_open_video() {
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        state.cast.open = true;
+        state.cast.searched = true;
+        state.cast.devices.push(Device {
+            host: std::net::Ipv4Addr::UNSPECIFIED.into(),
+            name: "Bedroom TV".into(),
+            protocol: youtfast_cast::Protocol::Linked {
+                screen: "saved-screen-1".into(),
+            },
+        });
+        let mut actions = Vec::new();
+        render(
+            &ctx,
+            &mut state,
+            egui::vec2(900.0, 800.0),
+            vec![],
+            &mut actions,
+        );
+        let labels = render(
+            &ctx,
+            &mut state,
+            egui::vec2(900.0, 800.0),
+            vec![],
+            &mut actions,
+        );
+        let at = labels.iter().find(|(text, _)| text == "Forget").unwrap().1;
+        click(&ctx, &mut state, at, &mut actions);
+        assert_eq!(
+            actions,
+            vec![Action::Cast(CastAction::ForgetLinked(
+                "saved-screen-1".into()
+            ))]
         );
     }
 }

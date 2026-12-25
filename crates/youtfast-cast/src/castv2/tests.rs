@@ -646,7 +646,7 @@ async fn set_volume_clamps_steps_rejects_fixed_and_correlates_replies() {
         .await;
     };
     let (res, ()) = tokio::join!(channel.set_volume(Volume::Delta(0.10)), server_task);
-    assert_eq!(res, Ok(()));
+    assert_eq!(res, Ok(Some(1.0)));
 
     // Fixed volume receiver returns VolumeUnavailable without sending SET_VOLUME.
     let (client, mut server) = tokio::io::duplex(4096);
@@ -668,6 +668,75 @@ async fn set_volume_clamps_steps_rejects_fixed_and_correlates_replies() {
     };
     let (res, ()) = tokio::join!(channel.set_volume(Volume::Delta(-0.10)), server_task);
     assert_eq!(res, Err(Error::VolumeUnavailable));
+
+    // Absolute volume level and mute toggle.
+    let (client, mut server) = tokio::io::duplex(4096);
+    let mut channel = Channel::new(client);
+    let server_task = async {
+        let (_, req) = read_client_msg(&mut server).await;
+        write_server_msg(
+            &mut server,
+            RECEIVER_ID,
+            SENDER_ID,
+            NS_RECEIVER,
+            &json!({
+                "type": "RECEIVER_STATUS",
+                "requestId": req["requestId"],
+                "status": { "volume": { "level": 0.4, "muted": false } }
+            }),
+        )
+        .await;
+        let (_, vol_req) = read_client_msg(&mut server).await;
+        assert_eq!(vol_req["volume"], json!({ "level": 0.75, "muted": false }));
+        write_server_msg(
+            &mut server,
+            RECEIVER_ID,
+            SENDER_ID,
+            NS_RECEIVER,
+            &json!({
+                "type": "RECEIVER_STATUS",
+                "requestId": vol_req["requestId"],
+                "status": { "volume": { "level": 0.75, "muted": false } }
+            }),
+        )
+        .await;
+        let (_, req2) = read_client_msg(&mut server).await;
+        write_server_msg(
+            &mut server,
+            RECEIVER_ID,
+            SENDER_ID,
+            NS_RECEIVER,
+            &json!({
+                "type": "RECEIVER_STATUS",
+                "requestId": req2["requestId"],
+                "status": { "volume": { "level": 0.75, "muted": false } }
+            }),
+        )
+        .await;
+        let (_, mute_req) = read_client_msg(&mut server).await;
+        assert_eq!(mute_req["volume"], json!({ "muted": true }));
+        write_server_msg(
+            &mut server,
+            RECEIVER_ID,
+            SENDER_ID,
+            NS_RECEIVER,
+            &json!({
+                "type": "RECEIVER_STATUS",
+                "requestId": 0,
+                "status": { "volume": { "level": 0.75, "muted": true } }
+            }),
+        )
+        .await;
+    };
+    let (res, ()) = tokio::join!(
+        async {
+            let level = channel.set_volume(Volume::Level(0.75)).await?;
+            assert_eq!(level, Some(0.75));
+            channel.set_volume(Volume::Muted(true)).await
+        },
+        server_task
+    );
+    assert_eq!(res, Ok(Some(0.75)));
 }
 
 #[tokio::test]

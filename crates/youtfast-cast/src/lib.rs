@@ -2,7 +2,7 @@
 //! No account cookies, raw transport errors or TV addresses are saved.
 //! A lazy worker serializes commands outside the UI and YouTube session runtime.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -38,12 +38,24 @@ pub struct Device {
     pub protocol: Protocol,
 }
 
+impl Device {
+    /// Builds a code-paired TV target from its saved Lounge screen ID and name.
+    pub fn linked(screen: String, name: String) -> Self {
+        Self {
+            host: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            name,
+            protocol: Protocol::Linked { screen },
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Open,
     Scan,
     FindYouTube(String),
     Link(String),
+    ForgetLinked(String),
     Start(Device),
     Control(Control),
     Disconnect,
@@ -55,8 +67,12 @@ pub enum Control {
     Pause,
     Rewind,
     Forward,
+    SeekTo(u32),
+    SeekBy(i32),
     VolumeDown,
     VolumeUp,
+    SetVolume(u8),
+    SetMuted(bool),
     Stop,
 }
 
@@ -110,7 +126,9 @@ pub enum Request {
         categories: youtfast_core::model::SponsorCategories,
     },
     Scan,
-    Disconnect,
+    Disconnect {
+        video: Option<String>,
+    },
     FindYouTube(IpAddr),
     Link(String),
     Start {
@@ -120,24 +138,38 @@ pub enum Request {
     },
     Control {
         device: Device,
+        video: Option<String>,
         control: Control,
     },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Playback {
+    pub position: Option<f64>,
+    pub paused: Option<bool>,
+    pub volume: Option<f64>,
+    pub muted: Option<bool>,
 }
 
 pub enum Reply {
     /// The segment end skipped to, and seconds until the next segment starts.
     SponsorChecked(Result<Sponsor, Error>),
-    Disconnected,
+    Disconnected {
+        video: Option<String>,
+        position: Option<f64>,
+    },
     Devices(Result<Vec<Device>, Error>),
     Scanned(Result<Vec<Device>, Error>),
     Started {
         device: Device,
         video: String,
         result: Result<(), Error>,
+        playback: Option<Playback>,
     },
     Controlled {
         control: Control,
         result: Result<(), Error>,
+        playback: Option<Playback>,
     },
 }
 
@@ -145,6 +177,7 @@ pub enum Reply {
 pub struct Sponsor {
     pub skipped: Option<f64>,
     pub next_in: Option<f64>,
+    pub position: Option<f64>,
 }
 
 pub struct Worker {
@@ -273,9 +306,20 @@ async fn execute_with_session(
             .unwrap_or(Err(Error::TimedOut));
             Reply::SponsorChecked(result)
         }
-        Request::Disconnect => {
+        Request::Disconnect { video } => {
+            let position = if let (Some(id), Some(session)) = (
+                video.as_deref(),
+                active.as_mut().and_then(|s| s.lounge.as_mut()),
+            ) {
+                tokio::time::timeout(Duration::from_secs(2), session.current_position(id))
+                    .await
+                    .ok()
+                    .flatten()
+            } else {
+                None
+            };
             *active = None;
-            Reply::Disconnected
+            Reply::Disconnected { video, position }
         }
         Request::Scan => {
             let devices = tokio::time::timeout(DEADLINE, async {
@@ -330,6 +374,19 @@ async fn execute_with_session(
                 if !reachable(&device) || !valid_video_id(&video) {
                     return Err(Error::InvalidRequest);
                 }
+                // Reuse the open Lounge session when switching videos on the
+                // same TV so playback starts without relaunching the receiver.
+                if let Some(session) = active
+                    .as_mut()
+                    .filter(|s| s.device == device)
+                    .and_then(|s| s.lounge.as_mut())
+                {
+                    match session.play(&video, seconds).await {
+                        Ok(()) => return Ok(()),
+                        Err(Error::ConnectionExpired) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
                 *active = None;
                 let (session, cast_session_id) =
                     start_lounge_session(&device, gate, active).await?;
@@ -346,18 +403,54 @@ async fn execute_with_session(
             })
             .await
             .unwrap_or(Err(Error::TimedOut));
+            let playback = if result.is_ok() {
+                active
+                    .as_ref()
+                    .filter(|s| s.device == device)
+                    .and_then(|s| s.lounge.as_ref())
+                    .map(|session| session.playback(&video))
+            } else {
+                None
+            };
             Reply::Started {
                 device,
                 video,
                 result,
+                playback,
             }
         }
-        Request::Control { device, control } => {
+        Request::Control {
+            device,
+            video,
+            control,
+        } => {
+            let mut playback = None;
             let result = tokio::time::timeout(DEADLINE, async {
                 if !reachable(&device) {
                     return Err(Error::InvalidRequest);
                 }
                 if control == Control::Stop {
+                    if let (Some(id), Some(session)) = (
+                        video.as_deref(),
+                        active
+                            .as_mut()
+                            .filter(|s| s.device == device)
+                            .and_then(|s| s.lounge.as_mut()),
+                    ) {
+                        let fresh = tokio::time::timeout(
+                            Duration::from_secs(2),
+                            session.current_position(id),
+                        )
+                        .await
+                        .ok()
+                        .flatten();
+                        if fresh.is_some() {
+                            playback = Some(Playback {
+                                position: fresh,
+                                ..Playback::default()
+                            });
+                        }
+                    }
                     let expected_cast = active
                         .as_ref()
                         .filter(|s| s.device == device)
@@ -398,26 +491,98 @@ async fn execute_with_session(
                     }
                     return Err(direct_error.unwrap_or(Error::ConnectionExpired));
                 }
-                if device.protocol == Protocol::GoogleCast
-                    && matches!(control, Control::VolumeUp | Control::VolumeDown)
-                {
-                    let delta = if control == Control::VolumeUp {
-                        0.1
-                    } else {
-                        -0.1
-                    };
-                    return castv2::set_volume(device.host, castv2::Volume::Delta(delta)).await;
+                if device.protocol == Protocol::GoogleCast {
+                    match control {
+                        Control::VolumeUp | Control::VolumeDown => {
+                            let delta = if control == Control::VolumeUp {
+                                0.1
+                            } else {
+                                -0.1
+                            };
+                            let level =
+                                castv2::set_volume(device.host, castv2::Volume::Delta(delta))
+                                    .await?;
+                            playback = Some(Playback {
+                                volume: level.map(|v| (v * 100.0).clamp(0.0, 100.0)),
+                                muted: Some(false),
+                                ..Playback::default()
+                            });
+                            return Ok(());
+                        }
+                        Control::SetVolume(percent) => {
+                            let level = f64::from(percent.min(100)) / 100.0;
+                            let confirmed =
+                                castv2::set_volume(device.host, castv2::Volume::Level(level))
+                                    .await?;
+                            playback = Some(Playback {
+                                volume: confirmed
+                                    .map(|v| (v * 100.0).clamp(0.0, 100.0))
+                                    .or(Some(f64::from(percent.min(100)))),
+                                muted: Some(false),
+                                ..Playback::default()
+                            });
+                            return Ok(());
+                        }
+                        Control::SetMuted(muted) => {
+                            let _ = castv2::set_volume(device.host, castv2::Volume::Muted(muted))
+                                .await?;
+                            playback = Some(Playback {
+                                muted: Some(muted),
+                                ..Playback::default()
+                            });
+                            return Ok(());
+                        }
+                        _ => {}
+                    }
                 }
                 let session = active
                     .as_mut()
                     .filter(|s| s.device == device)
                     .and_then(|s| s.lounge.as_mut())
                     .ok_or(Error::ConnectionExpired)?;
-                session.control(control).await
+                session.control(control).await?;
+                let id = video.as_deref().unwrap_or_default();
+                let observed = session.playback(id);
+                // Return only fields freshly changed or queried by this command
+                // so stale Lounge timestamps never rewind the UI's progress.
+                playback = Some(match control {
+                    Control::Play => Playback {
+                        paused: Some(false),
+                        ..Playback::default()
+                    },
+                    Control::Pause => Playback {
+                        paused: Some(true),
+                        ..Playback::default()
+                    },
+                    Control::Forward | Control::Rewind | Control::SeekBy(_) => Playback {
+                        position: observed.position,
+                        ..Playback::default()
+                    },
+                    Control::SeekTo(seconds) => Playback {
+                        position: Some(f64::from(seconds)),
+                        ..Playback::default()
+                    },
+                    Control::VolumeUp | Control::VolumeDown | Control::SetVolume(_) => Playback {
+                        volume: observed.volume,
+                        muted: Some(false),
+                        ..Playback::default()
+                    },
+                    Control::SetMuted(muted) => Playback {
+                        volume: observed.volume,
+                        muted: Some(muted),
+                        ..Playback::default()
+                    },
+                    Control::Stop => Playback::default(),
+                });
+                Ok(())
             })
             .await
             .unwrap_or(Err(Error::TimedOut));
-            Reply::Controlled { control, result }
+            Reply::Controlled {
+                control,
+                result,
+                playback: if result.is_ok() { playback } else { None },
+            }
         }
     }
 }

@@ -173,15 +173,17 @@ soient disponibles, ce qui provoque des échecs HTTP 403 intermittents. L'import
 facultatif de la session du navigateur nécessite aussi `python3` avec le module
 `yt_dlp`. Voir les [prérequis](user-guide.md#prérequis).
 
-**Diffuser sur la TV** prend en charge les TV YouTube via DIAL/Lounge en natif,
-y compris les TV Samsung compatibles sans Chromecast. La prise en charge de
-Google Cast utilise en plus un exécutable
-[`catt`](https://github.com/skorokithakis/catt) installé séparément dans le
-`PATH`. Le bouton à côté de Audio seul dans le lecteur, ou dans la barre
-supérieure, ouvre le sélecteur de TV et la télécommande. Une TV peut aussi être
-trouvée par son adresse IP locale. Voir la
-[diffusion sur la TV](user-guide.md#diffuser-sur-la-tv) pour la configuration,
-les appareils pris en charge et les limites.
+**Diffuser sur la TV** prend en charge nativement les appareils Google Cast
+(Chromecast, Google TV, Android TV), les TV YouTube DIAL (y compris les TV
+Samsung et LG compatibles) et toute TV associée avec le code TV à 12 chiffres de
+YouTube — sans aucun outil auxiliaire externe. Le bouton à côté de Audio seul
+dans le lecteur, ou dans la barre supérieure, ouvre le sélecteur de TV et la
+télécommande. Tant que vous êtes connecté à une TV, ouvrir des vidéos les lit
+sur la TV, les commandes du lecteur/mini-lecteur et les touches multimédias du
+bureau la contrôlent, et se déconnecter restaure localement la position de la
+TV. Les TV associées par code restent enregistrées jusqu'à ce que vous les
+oubliiez. Voir la [diffusion sur la TV](user-guide.md#diffuser-sur-la-tv) pour
+la configuration, les appareils pris en charge et les limites.
 
 ## Votre aide est la bienvenue
 
