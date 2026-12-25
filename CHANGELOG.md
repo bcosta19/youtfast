@@ -12,6 +12,21 @@ are the distribution record.
 
 - Remember open video tabs across launches and reopen them in the background without autoplaying.
 - Resume videos from your YouTube account watch history and display account watch progress on video cards when signed in.
+- Native Google Cast v2 support (TLS over port 8009 with mDNS discovery, IP
+  probing, YouTube app launch/join, volume control, and Lounge playback) without
+  requiring an external `catt` installation.
+- While connected to a TV, opening videos plays them directly on the TV,
+  player, miniplayer, picture-in-picture and desktop media-key controls forward
+  to the TV, and disconnecting or stopping restores the TV's playback position
+  locally (paused).
+- Code-paired TVs are saved locally across restarts and can be removed at any
+  time with **Forget**.
+
+### Changed
+
+- Removed the external `catt` helper requirement for Google Cast; SponsorBlock
+  TV skipping now uses Lounge advertisement-aware playback telemetry across
+  Google Cast, DIAL and code-paired TVs.
 
 ### Fixed
 

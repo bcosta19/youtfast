@@ -52,6 +52,23 @@ async fn read(response: Response) -> Result<Value, Error> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 """
+CASTV2 = """
+#[derive(Debug)]
+struct SelfSigned;
+impl rustls::client::danger::ServerCertVerifier for SelfSigned {}
+fn tls() -> Option<TlsConnector> {
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions().ok()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(SelfSigned))
+        .with_no_client_auth();
+    Some(TlsConnector::from(Arc::new(config)))
+}
+async fn connect(host: IpAddr) -> Result<(), Error> {
+    if !local_address(host) { return Err(Error::InvalidRequest); }
+    Ok(())
+}
+"""
 FEATURE = "crates/youtfast-youtube/src/feature.rs"
 
 
@@ -60,6 +77,7 @@ def run(**extra):
         "crates/youtfast-http/src/lib.rs": PUBLIC,
         "crates/youtfast-youtube/src/innertube.rs": INNERTUBE,
         "crates/youtfast-cast/src/dial.rs": DIAL,
+        "crates/youtfast-cast/src/castv2.rs": CASTV2,
         "crates/youtfast-youtube/src/innertube/client.rs": SESSION,
     }
     sources.update(extra.get("files", {}))
@@ -89,11 +107,22 @@ class EstablishedTests(unittest.TestCase):
     def test_a_moved_transport_is_reported(self):
         sources = {"crates/youtfast-http/src/lib.rs": PUBLIC,
                    "crates/youtfast-youtube/src/innertube.rs": INNERTUBE,
+                   "crates/youtfast-cast/src/castv2.rs": CASTV2,
                    "crates/youtfast-youtube/src/innertube/client.rs": SESSION}
         diagnostics = list(http_check.check(Path("."), sources))
         self.assertEqual(diagnostics, [
             "crates/youtfast-cast/src/dial.rs:1: established HTTP client file is missing; update "
             "tools/http_check.py ESTABLISHED with the client's new home"])
+
+    def test_a_moved_castv2_transport_is_reported(self):
+        sources = {"crates/youtfast-http/src/lib.rs": PUBLIC,
+                   "crates/youtfast-youtube/src/innertube.rs": INNERTUBE,
+                   "crates/youtfast-cast/src/dial.rs": DIAL,
+                   "crates/youtfast-youtube/src/innertube/client.rs": SESSION}
+        diagnostics = list(http_check.check(Path("."), sources))
+        self.assertEqual(diagnostics, [
+            "crates/youtfast-cast/src/castv2.rs:1: Cast v2 TLS transport file is missing; update "
+            "tools/http_check.py CASTV2_TLS with its new home"])
 
 
 class ConstructionTests(unittest.TestCase):
@@ -169,6 +198,23 @@ class TransportTests(unittest.TestCase):
                      "impl ServerCertVerifier for Anything {}", ".https_only(false)"):
             with self.subTest(code=code):
                 self.assertEqual(len(feature(f"fn f() {{ builder{code}; }}\n")), 1)
+
+    def test_castv2_tls_exception_is_narrow_and_enforces_local_and_protocol_guards(self):
+        self.assertEqual(run(), [])
+        no_local = CASTV2.replace("local_address(host)", "true")
+        diagnostics = run(files={"crates/youtfast-cast/src/castv2.rs": no_local})
+        self.assertEqual(len(diagnostics), 1)
+        self.assertIn("local_address", diagnostics[0])
+        no_versions = CASTV2.replace(".with_safe_default_protocol_versions().ok()?", "")
+        diagnostics = run(files={"crates/youtfast-cast/src/castv2.rs": no_versions})
+        self.assertEqual(len(diagnostics), 1)
+        self.assertIn("safe protocol versions", diagnostics[0])
+        for disallowed in (".danger_accept_invalid_certs(true)", ".use_native_tls()", ".https_only(false)"):
+            with self.subTest(disallowed=disallowed):
+                bad = CASTV2 + f"\nfn bad() {{ builder{disallowed}; }}\n"
+                self.assertEqual(len(run(files={"crates/youtfast-cast/src/castv2.rs": bad})), 1)
+        with_cookie = CASTV2 + '\nfn bad() { req.header("Cookie", v); }\n'
+        self.assertIn("session credentials", run(files={"crates/youtfast-cast/src/castv2.rs": with_cookie})[0])
 
     def test_cookie_jars_are_reported(self):
         self.assertIn("jar", feature("fn f() { builder.cookie_store(true); }\n")[0])

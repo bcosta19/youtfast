@@ -317,71 +317,159 @@ impl Drop for Mdns {
     }
 }
 
-pub(super) async fn discover() -> Result<Vec<Device>, Error> {
-    let (hints, descriptions) = tokio::join!(mdns_hosts(), ssdp_descriptions());
-    let client = client()?;
-    let mut found = Vec::new();
-    let mut tasks = tokio::task::JoinSet::new();
-    for (host, name) in hints.unwrap_or_default().into_iter().take(32) {
-        tasks.spawn(async move {
-            find(host).await.map(|mut device| {
-                device.name = name;
-                device
-            })
-        });
-    }
-    for (host, location) in descriptions.into_iter().take(32) {
-        let client = client.clone();
-        tasks.spawn(async move { Ok(device(host, described(&client, host, location).await?)) });
-    }
-    while let Some(result) = tasks.join_next().await {
-        if let Ok(Ok(device)) = result
-            && !found.iter().any(|known: &Device| known.host == device.host)
-        {
-            found.push(device);
+pub(super) async fn discover_all() -> (Result<Vec<Device>, Error>, Result<Vec<Device>, Error>) {
+    let (mdns, descriptions) = tokio::join!(mdns_discover(), ssdp_descriptions());
+    let (cast_result, hints) = match mdns {
+        Ok(found) => (found.cast_devices, found.dial_hints),
+        Err(error) => (Err(error), Vec::new()),
+    };
+    let dial_result = match client() {
+        Ok(client) => {
+            let mut found = Vec::new();
+            let mut tasks = tokio::task::JoinSet::new();
+            for (host, name) in hints.into_iter().take(32) {
+                tasks.spawn(async move {
+                    find(host).await.map(|mut device| {
+                        device.name = name;
+                        device
+                    })
+                });
+            }
+            for (host, location) in descriptions.into_iter().take(32) {
+                let client = client.clone();
+                tasks.spawn(
+                    async move { Ok(device(host, described(&client, host, location).await?)) },
+                );
+            }
+            while let Some(result) = tasks.join_next().await {
+                if let Ok(Ok(device)) = result
+                    && !found.iter().any(|known: &Device| known.host == device.host)
+                {
+                    found.push(device);
+                }
+            }
+            Ok(found)
         }
-    }
-    Ok(found)
+        Err(error) => Err(error),
+    };
+    (cast_result, dial_result)
 }
 
-/// Addresses announced over mDNS, probed for a YouTube DIAL endpoint. Samsung
-/// and LG announce AirPlay; Android TV and Google TV announce Google Cast.
-async fn mdns_hosts() -> Result<Vec<(IpAddr, String)>, Error> {
+struct MdnsDiscovery {
+    dial_hints: Vec<(IpAddr, String)>,
+    cast_devices: Result<Vec<Device>, Error>,
+}
+
+/// Filters mDNS addresses to connectable local targets. Link-local IPv6
+/// addresses require an interface scope ID that `IpAddr` does not carry, so
+/// only private/link-local IPv4 and unique-local IPv6 (`fc00::/7`) are kept.
+fn connectable_local_ips(addrs: impl IntoIterator<Item = IpAddr>) -> Vec<IpAddr> {
+    let mut ips: Vec<IpAddr> = addrs
+        .into_iter()
+        .filter(|ip| match ip {
+            IpAddr::V4(_) => local_address(*ip),
+            IpAddr::V6(v6) => v6.is_unique_local(),
+        })
+        .collect();
+    // Prefer IPv4 before IPv6 when a device announces both.
+    ips.sort_by_key(|ip| (ip.is_ipv6(), *ip));
+    ips.dedup();
+    ips
+}
+
+/// Addresses announced over mDNS. Samsung and LG announce AirPlay (DIAL
+/// discovery hints only); Chromecast, Android TV and Google TV announce
+/// `_googlecast._tcp.local.` (both native Google Cast targets and DIAL hints).
+async fn mdns_discover() -> Result<MdnsDiscovery, Error> {
     let daemon = Mdns(ServiceDaemon::new().map_err(|_| Error::Unavailable)?);
-    let airplay = daemon
-        .0
-        .browse("_airplay._tcp.local.")
-        .map_err(|_| Error::Unavailable)?;
-    let cast = daemon
-        .0
-        .browse("_googlecast._tcp.local.")
-        .map_err(|_| Error::Unavailable)?;
+    let mut airplay = daemon.0.browse("_airplay._tcp.local.").ok();
+    let cast_browse = daemon.0.browse("_googlecast._tcp.local.");
+    let cast_failed = cast_browse.is_err();
+    let mut cast = cast_browse.ok();
+    if airplay.is_none() && cast.is_none() {
+        return Err(Error::Unavailable);
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut hosts = Vec::new();
+    let mut dial_hints = Vec::new();
+    let mut cast_devices = Vec::new();
     loop {
-        let event = tokio::select! {
-            event = tokio::time::timeout_at(deadline, airplay.recv_async()) => event,
-            event = tokio::time::timeout_at(deadline, cast.recv_async()) => event,
+        let next = match (&airplay, &cast) {
+            (Some(ap), Some(gc)) => tokio::select! {
+                event = tokio::time::timeout_at(deadline, ap.recv_async()) => (false, event),
+                event = tokio::time::timeout_at(deadline, gc.recv_async()) => (true, event),
+            },
+            (Some(ap), None) => (
+                false,
+                tokio::time::timeout_at(deadline, ap.recv_async()).await,
+            ),
+            (None, Some(gc)) => (
+                true,
+                tokio::time::timeout_at(deadline, gc.recv_async()).await,
+            ),
+            (None, None) => break,
         };
-        let Ok(Ok(event)) = event else { break };
+        let (is_cast, timed) = next;
+        let Ok(received) = timed else { break };
+        let Ok(event) = received else {
+            if is_cast {
+                cast = None;
+            } else {
+                airplay = None;
+            }
+            continue;
+        };
         if let ServiceEvent::ServiceResolved(info) = event {
-            let name = info
+            let raw_name = info
                 .get_property_val_str("fn")
+                .or_else(|| info.get_property_val_str("md"))
                 .or_else(|| info.get_property_val_str("model"))
                 .unwrap_or("YouTube on TV");
-            let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
-            for host in info.get_addresses_v4() {
-                let host = IpAddr::V4(host);
-                if local_address(host)
-                    && !hosts.iter().any(|(ip, _)| *ip == host)
-                    && hosts.len() < 32
+            let dial_name: String = raw_name
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(80)
+                .collect();
+            let cast_ok = is_cast
+                && info.get_port() == super::castv2::PORT
+                && super::castv2::is_video_receiver(
+                    info.get_property_val_str("ca"),
+                    info.get_property_val_str("md"),
+                );
+            let cast_name = if cast_ok {
+                super::castv2::clean_name(
+                    info.get_property_val_str("fn")
+                        .or_else(|| info.get_property_val_str("md"))
+                        .unwrap_or(""),
+                )
+            } else {
+                String::new()
+            };
+            let ips = connectable_local_ips(info.get_addresses().iter().map(|ip| ip.to_ip_addr()));
+            for host in ips {
+                if !dial_hints.iter().any(|(ip, _)| *ip == host) && dial_hints.len() < 32 {
+                    dial_hints.push((host, dial_name.clone()));
+                }
+                if cast_ok
+                    && !cast_devices.iter().any(|known: &Device| known.host == host)
+                    && cast_devices.len() < 128
                 {
-                    hosts.push((host, name.clone()));
+                    cast_devices.push(Device {
+                        host,
+                        name: cast_name.clone(),
+                        protocol: Protocol::GoogleCast,
+                    });
                 }
             }
         }
     }
-    Ok(hosts)
+    Ok(MdnsDiscovery {
+        dial_hints,
+        cast_devices: if cast_failed {
+            Err(Error::Unavailable)
+        } else {
+            Ok(cast_devices)
+        },
+    })
 }
 
 const SSDP: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(239, 255, 255, 250)), 1900);

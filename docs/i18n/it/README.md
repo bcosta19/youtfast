@@ -170,12 +170,15 @@ aprire gli URL dei flussi prima che diventino disponibili, causando errori HTTP
 anche `python3` con il modulo `yt_dlp`. Vedi i
 [requisiti](user-guide.md#requisiti).
 
-**Trasmetti alla TV** supporta le TV con YouTube tramite DIAL/Lounge nativi,
-comprese le TV Samsung compatibili senza Chromecast. Il supporto a Google Cast
-usa inoltre un eseguibile [`catt`](https://github.com/skorokithakis/catt)
-installato separatamente nel `PATH`. Il pulsante accanto a Solo audio nel player,
-o nella barra superiore, apre la scelta della TV e il telecomando. Una TV può
-anche essere trovata tramite il suo IP locale. Vedi
+**Trasmetti alla TV** supporta nativamente dispositivi Google Cast (Chromecast,
+Google TV, Android TV), TV YouTube DIAL (comprese TV Samsung e LG compatibili) e
+qualsiasi TV collegata con il codice TV a 12 cifre di YouTube, senza alcun
+programma di supporto esterno. Il pulsante accanto a Solo audio nel player, o
+nella barra superiore, apre la scelta della TV e il telecomando. Mentre sei
+connesso a una TV, aprire altri video li riproduce sulla TV, i controlli del
+player/miniplayer e i tasti multimediali del desktop la controllano, e
+disconnettersi ripristina localmente la posizione della TV. Le TV collegate con
+codice restano salvate finché non le dimentichi. Vedi
 [Trasmetti alla TV](user-guide.md#trasmetti-alla-tv) per configurazione,
 dispositivi supportati e limiti.
 

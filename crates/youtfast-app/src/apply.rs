@@ -167,21 +167,35 @@ impl App {
                 self.state.selection.clear();
                 self.load(self.state.view, false);
             }
-            Action::TogglePause => self.toggle_pause(),
-            Action::SetPaused(paused) => self.set_paused(paused),
+            Action::TogglePause => self.toggle_pause(ctx),
+            Action::SetPaused(paused) => self.set_paused(ctx, paused),
             // A seek before the video has opened would fail in mpv: a
             // shortcut typed as the window appears, or the desktop's media
             // controls while it loads.
             Action::SeekTo { .. } | Action::SeekBy(_)
-                if !self
-                    .player
-                    .as_ref()
-                    .is_some_and(|player| player.status().seekable) => {}
+                if self.controls_watching_tv() && self.state.watching_live() => {}
+            Action::SeekTo { .. } | Action::SeekBy(_)
+                if !self.controls_watching_tv()
+                    && !self
+                        .player
+                        .as_ref()
+                        .is_some_and(|player| player.status().seekable) => {}
             Action::SeekTo { seconds, exact } => {
-                self.with_player(|player| player.seek_to(seconds, exact));
-                self.media.seeked(seconds);
+                if self.controls_watching_tv() {
+                    if exact {
+                        let clamped = self.clamp_tv_seek(seconds);
+                        self.cast_control(
+                            ctx,
+                            youtfast_cast::Control::SeekTo(clamped.round() as u32),
+                        );
+                        self.media.seeked(clamped);
+                    }
+                } else {
+                    self.with_player(|player| player.seek_to(seconds, exact));
+                    self.media.seeked(seconds);
+                }
             }
-            Action::SeekBy(seconds) => self.seek_by(seconds),
+            Action::SeekBy(seconds) => self.seek_by(ctx, seconds),
             Action::SetVolume(volume) => self.set_volume(ctx, volume),
             Action::ToggleFullscreen => self.set_fullscreen(ctx, !self.state.fullscreen),
             Action::ExitFullscreen => self.set_fullscreen(ctx, false),
@@ -310,9 +324,9 @@ impl App {
                     self.save_settings();
                 }
             }
-            Action::ToggleMute => self.toggle_mute(),
+            Action::ToggleMute => self.toggle_mute(ctx),
             Action::FrameStep(forward) => self.with_player(|player| player.frame_step(forward)),
-            Action::SeekFraction(fraction) => self.seek_fraction(fraction),
+            Action::SeekFraction(fraction) => self.seek_fraction(ctx, fraction),
             Action::SetSubtitle(id) => self.set_subtitle(id),
             Action::ToggleCaptions => self.toggle_captions(),
             Action::GoLive => self.go_live(),
@@ -347,7 +361,7 @@ impl App {
             Action::SetDeArrowThumbnails(on) => self.set_dearrow_thumbnails(ctx, on),
             Action::SkipSegment => self.skip_segment(),
             Action::ReturnToWatch => self.return_to_watch(),
-            Action::CloseMiniPlayer => self.close_mini_player(),
+            Action::CloseMiniPlayer => self.close_mini_player(ctx),
             Action::TogglePip => {
                 if self.state.pip_open {
                     self.return_from_pip(ctx);

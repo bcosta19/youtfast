@@ -66,12 +66,15 @@ impl App {
     }
 
     pub(crate) fn open_video(&mut self, mut video: Video, allow_probe: bool, origin: OpenOrigin) {
-        let local_file = (!video.live)
+        let casting_to_tv = self.state.cast.can_open_on_tv();
+        let local_file = (!video.live && !casting_to_tv)
             .then(|| self.state.local_download_file(&video.id))
             .flatten();
-        let warm_hit =
-            !video.live && self.player.is_some() && self.warm_pool.contains_warm(&video.id);
-        let admission = if warm_hit || local_file.is_some() {
+        let warm_hit = !casting_to_tv
+            && !video.live
+            && self.player.is_some()
+            && self.warm_pool.contains_warm(&video.id);
+        let admission = if casting_to_tv || warm_hit || local_file.is_some() {
             None
         } else {
             self.player
@@ -95,7 +98,8 @@ impl App {
             .is_some_and(|p| self.state.carried_mute(p.status().muted));
         self.clear_sponsor_mute();
         let outgoing_live = self.state.watching_live();
-        let outgoing_loaded = self.player.as_ref().is_some_and(Mpv::has_loaded_file)
+        let outgoing_loaded = !self.cast_local_skipped
+            && self.player.as_ref().is_some_and(Mpv::has_loaded_file)
             && self.state.player_error.is_none();
         let keep_outgoing = matches!(origin, OpenOrigin::Tab)
             || self.state.video_tabs.will_keep_active_on_open(&video.id);
@@ -316,6 +320,7 @@ impl App {
         self.applied_speed_live = video.live;
         self.speed_channel_applied = !video.live && video.channel_id.is_some();
         let looping = self.state.playback_loop || self.state.loops_short(&video);
+        self.cast_local_skipped = casting_to_tv;
         if let Some(player) = &mut self.player {
             apply_playback_buffer(player, self.state.settings.playback_buffer);
             if let Err(error) = player.set_volume(self.state.settings.volume) {
@@ -342,7 +347,16 @@ impl App {
             if let Err(error) = player.set_speed(initial_speed) {
                 log::warn!("mpv: {error}");
             }
-            if promoted_warm {
+            if casting_to_tv {
+                // Keep local mpv quiet while the video opens directly on the TV.
+                if let Err(error) = player.set_paused(true) {
+                    log::warn!("mpv: {error}");
+                }
+                self.playback_request = None;
+                self.state.player_error = None;
+                self.state.playing_local = false;
+                self.cast_local_skipped = true;
+            } else if promoted_warm {
                 self.playback_request = None;
                 self.state.player_error = None;
                 self.active_streams = cached_streams;
@@ -428,7 +442,11 @@ impl App {
             }
         }
         let id = video.id.clone();
+        let tv_video = video.clone();
         self.state.watching = Some(video);
+        if casting_to_tv {
+            self.open_video_on_tv(None, &tv_video, start.unwrap_or(0.0));
+        }
         self.state.save_targets = Fetch::Idle;
         self.state.share_at_time = false;
         self.state.extras = Fetch::Idle;
@@ -467,6 +485,57 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Loads `video` into local mpv paused at `start` after disconnecting from
+    /// a TV where the video had been opened without starting local playback.
+    pub(crate) fn load_watching_local_paused(&mut self, video: &Video, start: Option<f64>) {
+        let local_file = (!video.live)
+            .then(|| self.state.local_download_file(&video.id))
+            .flatten();
+        if let Some(local_path) = local_file {
+            if let Some(surface) = &self.surface {
+                surface.forget();
+            }
+            self.queue_local_playback(&video.id, local_path, start, true);
+            return;
+        }
+        let Some(player) = &mut self.player else {
+            return;
+        };
+        let request = match self.backend.begin_playback(false) {
+            Ok(request) => request,
+            Err(message) => {
+                if let Err(error) = player.stop() {
+                    log::warn!("mpv: {error}");
+                }
+                self.playback_request = None;
+                self.playback_deferred = true;
+                self.state.player_error = Some(message.into());
+                return;
+            }
+        };
+        if let Some(surface) = &self.surface {
+            surface.forget();
+        }
+        self.state.playing_local = false;
+        self.state.player_error = player
+            .load_with_browser_session(&video.url(), start, false)
+            .err()
+            .map(|error| error.to_string());
+        if self.state.player_error.is_none()
+            && let Err(error) = player.set_paused(true)
+        {
+            log::warn!("mpv: {error}");
+        }
+        self.playback_request = self.state.player_error.is_none().then(|| {
+            PlaybackRequest::new(
+                player.load_id(),
+                request,
+                Instant::now(),
+                self.backend.context(),
+            )
+        });
     }
 }
 

@@ -1,6 +1,7 @@
 //! The choices kept between runs: video quality and volume. One JSON file,
 //! written atomically off the interface thread.
 
+mod cast;
 mod downloads;
 mod playback;
 mod recommendations;
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use youtfast_appearance::theme::CustomTheme;
 use youtfast_core::model::{Quality, SponsorCategories};
 
+pub use cast::{LinkedTv, MAX_LINKED_TVS, sanitize_linked_tvs};
 pub use downloads::DownloadSettings;
 pub use playback::{
     ChannelSpeed, MAX_CHANNEL_SPEEDS, MAX_SPEED, MIN_SPEED, PlaybackBuffer, sanitize_speed,
@@ -32,6 +34,7 @@ pub use sidebar::{SidebarButton, SidebarEntry, default_sidebar, sanitize_sidebar
 pub use sync::{DeviceSync, HistorySync, clamp_alerts_every};
 pub use theme::ThemeChoice;
 
+use cast::{normalize_linked_tv, read_linked_tvs};
 use playback::{default_playback_speed, read_channel_speeds, read_playback_speed};
 use sidebar::read_sidebar;
 use sync::default_alerts_every;
@@ -189,6 +192,14 @@ pub struct Settings {
     /// Hide watched videos on Home and Subscriptions.
     #[serde(default)]
     pub hide_watched: bool,
+    /// TVs paired via YouTube's 12-digit TV code, persisted locally so they
+    /// remain available across restarts. Never exported or synced.
+    #[serde(
+        default,
+        deserialize_with = "read_linked_tvs",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub linked_tvs: Vec<LinkedTv>,
 }
 
 impl Default for Settings {
@@ -230,6 +241,7 @@ impl Default for Settings {
             last_updated_version: None,
             last_updated_changelog: None,
             hide_watched: false,
+            linked_tvs: Vec::new(),
         }
     }
 }
@@ -279,5 +291,32 @@ impl Settings {
         self.channel_speeds
             .retain(|entry| entry.channel_id != channel_id);
         self.channel_speeds.len() != before
+    }
+
+    /// Remembers a code-paired TV by `screen` ID, updating its name and
+    /// capping the list to [`MAX_LINKED_TVS`]. Returns whether `linked_tvs` changed.
+    pub fn remember_linked_tv(&mut self, screen: String, name: String) -> bool {
+        let Some(entry) = normalize_linked_tv(&screen, &name) else {
+            return false;
+        };
+        if self.linked_tvs.last() == Some(&entry) {
+            return false;
+        }
+        self.linked_tvs
+            .retain(|existing| existing.screen != entry.screen);
+        self.linked_tvs.push(entry);
+        if self.linked_tvs.len() > MAX_LINKED_TVS {
+            let excess = self.linked_tvs.len() - MAX_LINKED_TVS;
+            self.linked_tvs.drain(..excess);
+        }
+        true
+    }
+
+    /// Forgets a previously code-paired TV by `screen` ID. Returns whether it
+    /// was present.
+    pub fn forget_linked_tv(&mut self, screen: &str) -> bool {
+        let before = self.linked_tvs.len();
+        self.linked_tvs.retain(|entry| entry.screen != screen);
+        self.linked_tvs.len() != before
     }
 }

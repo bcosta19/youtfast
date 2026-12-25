@@ -18,6 +18,7 @@ impl App {
     /// replacing its queue/source list.
     pub(crate) fn retry_playback(&mut self) {
         self.local_playback_generation += 1;
+        self.cast_local_skipped = false;
         let Some(video) = &self.state.watching else {
             return;
         };
@@ -154,7 +155,18 @@ impl App {
         }
     }
 
-    pub(crate) fn toggle_mute(&mut self) {
+    pub(crate) fn toggle_mute(&mut self, ctx: &egui::Context) {
+        if self.controls_watching_tv()
+            && let Some(session) = self.state.cast.session.as_ref()
+        {
+            let muted = !session.muted.unwrap_or(false);
+            // Flush any debounced volume change before muting so a later
+            // volume dispatch does not immediately unmute the TV.
+            self.flush_tv_volume(ctx);
+            self.cast_control(ctx, youtfast_cast::Control::SetMuted(muted));
+            self.show_osd(if muted { "Muted" } else { "Unmuted" }.to_owned());
+            return;
+        }
         let Some(status) = self.player.as_ref().map(|player| player.status()) else {
             return;
         };
@@ -165,7 +177,18 @@ impl App {
         self.show_osd(if unmute { "Unmuted" } else { "Muted" }.to_owned());
     }
 
-    pub(crate) fn seek_fraction(&mut self, fraction: f64) {
+    pub(crate) fn seek_fraction(&mut self, ctx: &egui::Context, fraction: f64) {
+        if self.controls_watching_tv() {
+            if let Some(status) = self.effective_status()
+                && status.duration > 0.0
+                && !self.state.watching_live()
+            {
+                let seconds = self.clamp_tv_seek(status.duration * fraction.clamp(0.0, 1.0));
+                self.cast_control(ctx, youtfast_cast::Control::SeekTo(seconds.round() as u32));
+                self.media.seeked(seconds);
+            }
+            return;
+        }
         let Some(status) = self.player.as_ref().map(Mpv::status) else {
             return;
         };
@@ -360,9 +383,13 @@ impl App {
         }
     }
 
-    pub(crate) fn close_mini_player(&mut self) {
-        self.remember_position();
-        self.with_player(|player| player.set_paused(true));
+    pub(crate) fn close_mini_player(&mut self, ctx: &egui::Context) {
+        if self.controls_watching_tv() {
+            self.cast_control(ctx, youtfast_cast::Control::Pause);
+        } else {
+            self.remember_position();
+            self.with_player(|player| player.set_paused(true));
+        }
         self.state.mini_closed = true;
         self.state.playing_waiting = None;
         self.state.autoplay = None;
@@ -411,8 +438,14 @@ impl App {
         ctx.send_viewport_cmd_to(pip_id, egui::ViewportCommand::Visible(false));
         ctx.send_viewport_cmd_to(pip_id, egui::ViewportCommand::Close);
         if pause {
-            self.remember_position();
-            pause_closed_pip(&mut self.state, self.player.as_ref());
+            if self.controls_watching_tv() {
+                self.cast_control(ctx, youtfast_cast::Control::Pause);
+                self.state.playing_waiting = None;
+                self.state.autoplay = None;
+            } else {
+                self.remember_position();
+                pause_closed_pip(&mut self.state, self.player.as_ref());
+            }
         }
         ctx.request_repaint();
     }
@@ -430,11 +463,10 @@ impl App {
                 d.get_temp::<bool>(egui::Id::unique("synthetic-images"))
                     .unwrap_or(false)
             });
-        self.state.pip_bridge.sync(
-            &self.state,
-            self.player.as_ref().map(Mpv::status),
-            demo_synthetic,
-        )
+        let status = self.effective_status();
+        self.state
+            .pip_bridge
+            .sync(&self.state, status.as_deref(), demo_synthetic)
     }
 
     /// Each frame: the countdown to the next video, SponsorBlock's skips,

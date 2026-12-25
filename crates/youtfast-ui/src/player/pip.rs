@@ -113,6 +113,7 @@ fn show_pip_contents(
         PictureContent {
             locale,
             audio_only: snapshot.audio_only,
+            cast_target: snapshot.cast_target.as_deref(),
             thumbnail: snapshot.thumbnail.as_deref(),
             player_error: snapshot.player_error.as_deref(),
             retry_hint: None,

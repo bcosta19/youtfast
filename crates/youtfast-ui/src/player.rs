@@ -120,6 +120,7 @@ pub(crate) fn space_pressed(
         && status.duration > 0.0
         && state.player_error.is_none()
         && !state.pip_open
+        && !state.cast.is_controlling_tv()
         && state.autoplay.is_none()
         && !youtfast_app::player::at_live_edge(state.watching_live(), status)
     {
@@ -237,6 +238,7 @@ fn speed_hold(
         && held
         && !status.idle
         && !status.paused
+        && !state.cast.is_controlling_tv()
         && state.player_error.is_none()
         && !youtfast_app::player::at_live_edge(state.watching_live(), status)
         && let Some(video) = &state.watching

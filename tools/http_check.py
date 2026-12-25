@@ -53,6 +53,16 @@ REDIRECTS_ALLOWED = {
     "crates/youtfast-youtube/src/thumbs.rs",
     "crates/youtfast-youtube/src/innertube.rs",
 }
+# Local Google Cast v2 receivers on port 8009 present self-signed certificates
+# without a public CA chain or SAN matching the LAN IP. Only this file may
+# install a custom rustls `ServerCertVerifier` via `.dangerous()`, and only
+# alongside `local_address(...)` gating and rustls' safe protocol versions.
+CASTV2_TLS = "crates/youtfast-cast/src/castv2.rs"
+CASTV2_TLS_ALLOWED = re.compile(r"^(?:dangerous\s*\(\s*\)|ServerCertVerifier)$")
+CASTV2_GUARANTEES = (
+    (r"\blocal_address\s*\(", "Cast v2 connects only to private or link-local LAN addresses"),
+    (r"\.with_safe_default_protocol_versions\(", "Cast v2 keeps rustls' safe protocol versions"),
+)
 
 CONSTRUCTION = re.compile(
     r"\breqwest\s*::\s*(?:blocking\b|get\s*\(|Client\s*::\s*(?:new|builder|default)\s*\("
@@ -110,6 +120,9 @@ def check(root, sources):
         if path not in sources:
             yield (f"{path}:1: established HTTP client file is missing; update "
                    "tools/http_check.py ESTABLISHED with the client's new home")
+    if CASTV2_TLS not in sources:
+        yield (f"{CASTV2_TLS}:1: Cast v2 TLS transport file is missing; update "
+               "tools/http_check.py CASTV2_TLS with its new home")
     for path, text, clean, code in production_files(sources):
         yield from _construction(path, text, code)
         yield from _transport(path, text, clean, code)
@@ -144,8 +157,15 @@ def _construction(path, text, code):
 
 def _transport(path, text, clean, code):
     for match in WEAK_TLS.finditer(code):
+        if path == CASTV2_TLS and CASTV2_TLS_ALLOWED.match(match[1]):
+            continue
         yield (f"{path}:{line(text, match.start())}: `{match[1]}` weakens or replaces TLS "
                "verification; keep rustls with the platform verifier or Mozilla roots")
+    if path == CASTV2_TLS:
+        for pattern, guarantee in CASTV2_GUARANTEES:
+            if not re.search(pattern, code):
+                yield (f"{path}:1: Cast v2 TLS transport lost `{pattern}`: {guarantee}; "
+                       "restore it or update tools/http_check.py with the reviewed replacement")
     for match in COOKIE_JAR.finditer(code):
         yield (f"{path}:{line(text, match.start())}: `{match[1]}` keeps cookies in a reqwest "
                "jar; the session lives only in the InnerTube client's memory")

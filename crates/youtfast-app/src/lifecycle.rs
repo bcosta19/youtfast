@@ -82,6 +82,7 @@ impl App {
             ..State::default()
         };
         restore_open_tabs(&mut state);
+        state.cast.sync_linked_tvs(&state.settings.linked_tvs);
         state.refresh_sync_addresses();
         let gl_proc_address = cc.get_proc_address.clone();
         let native_display = native_display(cc);
@@ -98,6 +99,8 @@ impl App {
             surface: None,
             generation: 0,
             cast_worker: None,
+            cast_local_skipped: false,
+            tv_volume_pending: None,
             local_playback_generation: 0,
             generations: HashMap::new(),
             topic_search: loading::ForYouTopicSearch::default(),
