@@ -9,9 +9,9 @@ use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 #[cfg(not(target_os = "macos"))]
 use super::NativeDisplay;
 use super::{
-    AccountState, Action, App, Backend, Command, Dirs, Downloads, HashMap, HashSet, Instant,
-    Library, Mpv, Quality, Settings, State, VideoSurface, View, Views, WarmPool, device_sync,
-    history_sync, images, instance, loading, mpv, now_playing, player, theme, themes, util, watch,
+    AccountState, Action, App, Backend, Command, Dirs, Downloads, HashMap, Instant, Library, Mpv,
+    Quality, Settings, State, VideoSurface, View, Views, WarmPool, device_sync, history_sync,
+    images, instance, loading, mpv, now_playing, player, theme, themes, util, watch,
 };
 
 /// Where the chosen quality was kept in eframe's storage before the
@@ -127,7 +127,7 @@ impl App {
             direct_fallback: None,
             pending_local_playback: None,
             playback_deferred: false,
-            bot_checked_videos: HashSet::new(),
+            bot_check: watch::BotCheckRecovery::default(),
             playback_report: history_sync::PlaybackReport::default(),
             playback_tick: Instant::now(),
             buffer_policy: Default::default(),

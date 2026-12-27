@@ -1,4 +1,5 @@
 use super::buffer::{BufferStep, stream_limits};
+use super::fallback::{BotCheckRecovery, PlaybackSession};
 use super::open::visible_videos;
 use super::preload::new_warm_player;
 use super::requests::{PLAYBACK_PROBE_TIMEOUT, playback_was_limited};
@@ -188,54 +189,84 @@ fn expired_cached_stream_retries_under_the_same_probe() {
 }
 
 #[test]
-fn only_an_admitted_probe_for_the_bot_checked_video_uses_the_browser() {
+fn only_a_user_initiated_retry_for_the_bot_checked_video_uses_the_browser() {
     use youtfast_youtube::backoff::{RequestGate, Status};
 
     let ctx = egui::Context::default();
     let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
     let gate = RequestGate::default();
     let initial = gate.begin(RequestIntent::Background).unwrap();
-    let mut checked = HashSet::from(["synthetic"].map(str::to_owned));
+    let mut recovery = BotCheckRecovery::default();
+    recovery.record_bot_check("synthetic".to_owned());
     player.set_cookies_from_browser(Some("firefox:synthetic".into()));
-    assert!(!take_bot_check_retry(
-        &mut checked,
-        "synthetic",
-        &initial,
-        &player
-    ));
+    assert_eq!(
+        recovery.select_session("synthetic", &initial, &player),
+        PlaybackSession::SignedOut
+    );
     initial.limited(None);
     assert!(gate.begin(RequestIntent::UserInitiated).is_err());
-    assert!(checked.contains("synthetic"));
     let Status::PausedUntil(now) = gate.status() else {
         panic!("expected pause")
     };
     let probe = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
-    assert!(!take_bot_check_retry(
-        &mut checked,
-        "unrelated",
-        &probe,
-        &player
-    ));
+    assert_eq!(
+        recovery.select_session("unrelated", &probe, &player),
+        PlaybackSession::SignedOut
+    );
     player.set_cookies_from_browser(None);
-    assert!(!take_bot_check_retry(
-        &mut checked,
-        "synthetic",
-        &probe,
-        &player
-    ));
+    assert_eq!(
+        recovery.select_session("synthetic", &probe, &player),
+        PlaybackSession::SignedOut
+    );
     player.set_cookies_from_browser(Some("firefox:synthetic".into()));
-    assert!(take_bot_check_retry(
-        &mut checked,
-        "synthetic",
-        &probe,
-        &player
-    ));
-    assert!(!take_bot_check_retry(
-        &mut checked,
-        "synthetic",
-        &probe,
-        &player
-    ));
+    assert_eq!(
+        recovery.select_session("synthetic", &probe, &player),
+        PlaybackSession::SignedInBotCheckRetry
+    );
+    assert_eq!(
+        recovery.select_session("synthetic", &probe, &player),
+        PlaybackSession::SignedOut
+    );
+}
+
+#[test]
+fn user_retry_keeps_browser_fallback_after_another_request_closes_the_circuit() {
+    use youtfast_youtube::backoff::{RequestGate, Status};
+
+    let ctx = egui::Context::default();
+    let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+    player.set_cookies_from_browser(Some("brave+gnomekeyring".into()));
+    let gate = RequestGate::default();
+    gate.begin(RequestIntent::Background).unwrap().limited(None);
+    let mut recovery = BotCheckRecovery::default();
+    recovery.record_bot_check("synthetic".to_owned());
+
+    // Simulate an InnerTube probe succeeding after the cooldown expires and
+    // closing the circuit back to Ready before the user retries the video.
+    let Status::PausedUntil(after_cooldown) = gate.status() else {
+        panic!("expected pause")
+    };
+    gate.begin_at(RequestIntent::UserInitiated, after_cooldown)
+        .unwrap()
+        .success();
+    assert_eq!(gate.status(), Status::Ready);
+
+    let retry = gate
+        .begin_at(RequestIntent::UserInitiated, after_cooldown)
+        .unwrap();
+    assert!(!retry.is_probe());
+    assert_eq!(
+        recovery.select_session("synthetic", &retry, &player),
+        PlaybackSession::SignedInBotCheckRetry
+    );
+
+    // Clearing recovery state (e.g. on sign-out) drops pending retries.
+    recovery.record_bot_check("synthetic".to_owned());
+    recovery.clear_all();
+    assert_eq!(
+        recovery.select_session("synthetic", &retry, &player),
+        PlaybackSession::SignedOut
+    );
 }
 
 #[test]
@@ -250,13 +281,12 @@ fn a_new_warm_player_can_retry_with_the_session_when_the_active_slot_is_empty() 
         panic!("expected pause")
     };
     let permit = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
-    let mut checked = HashSet::from(["synthetic".to_owned()]);
-    assert!(take_bot_check_retry(
-        &mut checked,
-        "synthetic",
-        &permit,
-        &player
-    ));
+    let mut recovery = BotCheckRecovery::default();
+    recovery.record_bot_check("synthetic".to_owned());
+    assert_eq!(
+        recovery.select_session("synthetic", &permit, &player),
+        PlaybackSession::SignedInBotCheckRetry
+    );
 }
 
 #[test]

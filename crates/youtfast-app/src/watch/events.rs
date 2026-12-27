@@ -141,7 +141,7 @@ impl App {
                     if failure == mpv::Failure::BotCheck
                         && let Some(video) = &self.state.watching
                     {
-                        self.bot_checked_videos.insert(video.id.clone());
+                        self.bot_check.record_bot_check(video.id.clone());
                     }
                     // Bot checks wait for a later explicit probe. An age
                     // restriction already proved YouTube answered this probe.

@@ -53,8 +53,10 @@ impl App {
         if let Some(surface) = &self.surface {
             surface.forget();
         }
-        let signed_in =
-            watch::take_bot_check_retry(&mut self.bot_checked_videos, &video.id, &request, player);
+        let signed_in = self
+            .bot_check
+            .select_session(&video.id, &request, player)
+            .uses_browser_session();
         let result = if self.playback_deferred {
             self.playback_deferred = false;
             let start = (!video.live)

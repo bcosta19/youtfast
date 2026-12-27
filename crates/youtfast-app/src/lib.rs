@@ -104,7 +104,7 @@ pub struct App {
     direct_fallback: Option<watch::DirectFallback>,
     pending_local_playback: Option<watch::LocalPlayback>,
     playback_deferred: bool,
-    bot_checked_videos: HashSet<String>,
+    bot_check: watch::BotCheckRecovery,
     surface: Option<VideoSurface>,
     /// Bumped by every request; each slot remembers its latest, so a late
     /// answer to an older request is dropped.

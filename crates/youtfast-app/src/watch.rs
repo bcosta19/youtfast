@@ -14,7 +14,7 @@ mod requests;
 mod tabs;
 
 pub(super) use buffer::{BufferPolicy, apply_playback_buffer};
-pub(super) use fallback::{DirectFallback, take_bot_check_retry};
+pub(super) use fallback::{BotCheckRecovery, DirectFallback};
 pub(super) use local::LocalPlayback;
 pub(super) use open::OpenOrigin;
 pub(super) use preload::WarmSlot;

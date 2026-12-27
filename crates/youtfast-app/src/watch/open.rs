@@ -5,7 +5,7 @@ use super::preload::prepare_slot_for_warm;
 use super::{
     App, BufferPolicy, Command, CommentsKey, DETAILS_FRESH, DirectFallback, Fetch, Instant, Mpv,
     Page, PlaybackRequest, State, Video, View, WarmSlot, apply_playback_buffer, history_sync, mpv,
-    player, take_bot_check_retry, util,
+    player, util,
 };
 use crate::navigation::Location;
 use youtfast_logic::warm_pool::AcquireResult;
@@ -370,12 +370,10 @@ impl App {
                 self.state.playing_local = false;
                 match admission.expect("playback admission requires a player") {
                     Ok(request) => {
-                        let signed_in = take_bot_check_retry(
-                            &mut self.bot_checked_videos,
-                            &video.id,
-                            &request,
-                            player,
-                        );
+                        let signed_in = self
+                            .bot_check
+                            .select_session(&video.id, &request, player)
+                            .uses_browser_session();
                         // Skip direct stream reuse when captions are enabled so
                         // yt-dlp still supplies YouTube subtitle tracks to mpv.
                         let direct_streams =
