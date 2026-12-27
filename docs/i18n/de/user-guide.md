@@ -795,6 +795,13 @@ nächste Versuch ebenfalls blockiert wird, kann ein anderes Netz helfen: Die
 Begrenzung kann für eine gemeinsam genutzte öffentliche IP-Adresse gelten.
 Ein Netzwechsel überspringt den Countdown der App nicht.
 
+Wenn Sie mit einem Browserkonto angemeldet sind und YouTube bei der
+abgemeldeten Wiedergabe eine Bot-Prüfung verlangt, versucht YouTFast dieses
+Video einmalig mit Ihrer Browsersitzung abzuspielen, ohne die App zu pausieren,
+und nutzt diese Sitzung 30 Minuten lang weiter für die Wiedergabe, bevor es
+wieder abgemeldet versucht wird. Die abgemeldete Nutzung und Downloads lesen
+niemals Browser-Cookies.
+
 YouTube verweigert die Streams eines Videos einige Sekunden lang, nachdem es sie
 ausgegeben hat (bis zu ihrem Zeitpunkt `available_at`). libmpv 0.42+ (mit Lua)
 wartet diesen Zeitpunkt ab; mit älterem libmpv versucht YouTFast den

@@ -685,6 +685,12 @@ Waiting gives YouTube time to lift the temporary limit. If the next try is
 still blocked, using a different network can help: the limit can apply to a
 shared public IP address. Changing networks does not skip the app's countdown.
 
+When you are signed in with a browser account and YouTube asks for a bot check
+on signed-out playback, YouTFast retries that video once with your browser
+session without pausing the app and keeps using it for playback for 30 minutes
+before trying signed out again. Signed-out usage and downloads never read
+browser cookies.
+
 YouTube refuses a video's streams for a few seconds after handing them out
 (until their `available_at` time). libmpv 0.42+ (with Lua) waits for that time;
 with older libmpv, YouTFast retries a refused stream after 0, 1, 3 and 7

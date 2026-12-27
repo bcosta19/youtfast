@@ -818,6 +818,13 @@ suivant échoue encore, utiliser un autre réseau peut aider : la limite peut
 s'appliquer à une adresse IP publique partagée. Changer de réseau ne permet
 pas d'ignorer le compte à rebours de l'application.
 
+Lorsque vous êtes connecté avec un compte de navigateur et que YouTube demande
+une vérification anti-robot lors d'une lecture déconnectée, YouTFast réessaie
+cette vidéo une fois avec la session de votre navigateur sans mettre
+l'application en pause et continue de l'utiliser pour la lecture pendant 30
+minutes avant de réessayer déconnecté. L'utilisation déconnectée et les
+téléchargements ne lisent jamais les cookies du navigateur.
+
 YouTube refuse les flux d'une vidéo pendant quelques secondes après les avoir
 fournis (jusqu'à leur heure `available_at`). libmpv 0.42+ (avec Lua) attend
 cette heure ; avec une libmpv plus ancienne, YouTFast réessaie d'ouvrir le flux

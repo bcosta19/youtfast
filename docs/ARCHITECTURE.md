@@ -137,14 +137,13 @@ distinguishes account and device listings.
 ```mermaid
 flowchart TB
     Open[Open a watch URL] --> Hook[mpv ytdl hook]
-    Hook --> Extract[yt-dlp extracts signed out]
+    Hook --> Extract[yt-dlp extracts signed out<br/>or via browser session during 30 min bot-check window]
     Extract --> Result{Extraction accepted?}
     Result -->|Yes| Wait[Wait for format available_at:<br/>mpv 0.42 hook, or ffmpeg retrying 403]
-    Result -->|Bot check or 429| Cooldown[Pause new YouTube requests]
-    Result -->|Age restriction or unavailable| Account{Browser account available?}
+    Result -->|HTTP 429| Cooldown[Pause new YouTube requests]
+    Result -->|Bot check, age restriction, or unavailable| Account{Browser account available?}
     Account -->|Yes, once| Retry[Retry via cookies-from-browser]
-    Retry --> Wait
-    Account -->|No, or cookies.txt account| Error[Controlled playback error]
+    Account -->|No, or cookies.txt account| Error[Controlled playback error<br/>and pause circuit on bot check]
     Retry --> RetryResult{Retry accepted?}
     RetryResult -->|Yes| Wait
     RetryResult -->|No| Error
@@ -153,13 +152,21 @@ flowchart TB
     FBO --> Blit[Linux/Windows: egui_glow blits<br/>macOS: CGL copies to 3-IOSurface ring -> Metal/wgpu]
 ```
 
-A failed retry also ends in the playback error. Bot checks and rate limits
-never trigger the signed-in fallback. `account::ytdl_browser` supplies
-the browser/profile and Linux keyring selection; account cookies are not
-attached to normal extraction. Updating yt-dlp can fix extraction without an
-application release. On the matching `Loaded` event, the app takes the hook's
-extraction JSON and removes the libmpv property before `ytdlp::ytdl_loaded`
-parses the owned result. Warm players need not retain the raw extraction.
+A failed retry also ends in the playback error (and opens the request pause if
+the retry still hits a bot check or HTTP 429). HTTP 429 rate limits never
+trigger the signed-in fallback. When a signed-out load hits a bot check and the
+active account has a browser session, YouTFast retries that video once
+immediately through `cookies-from-browser` under the same playback permit and
+probe deadline without pausing the circuit; once that fallback loads,
+subsequent videos reuse the browser session for 30 minutes in memory before
+probing signed out again (cleared on sign-out, account switch, or a signed-in
+limit). Signed-out and `cookies.txt` usage never touch browser cookies.
+`account::ytdl_browser` supplies the browser/profile and Linux keyring
+selection; normal extraction still starts signed out. Updating yt-dlp can fix
+extraction without an application release. On the matching `Loaded` event, the
+app takes the hook's extraction JSON and removes the libmpv property before
+`ytdlp::ytdl_loaded` parses the owned result. Warm players need not retain the
+raw extraction.
 YouTube refuses a stream with HTTP 403 until its `available_at`; the ytdl hook
 of libmpv 0.42+ waits for it, and `STREAM_OPTIONS` (mpv's `stream-lavf-o`) has
 ffmpeg retry the 403 for up to about 11 seconds on older libmpv
@@ -309,8 +316,9 @@ YouTube transports. Never create an independent `Client::default_client()` for
 a backend feature. Account epochs still gate private results. InnerTube POSTs and GETs (including
 RSS, timed text and watch metadata) acquire permits before sending; new mpv
 loads, reloads and signed-in fallbacks use the same gate synchronously through
-`Backend`. A YouTube HTTP 429, bot check, Google `/sorry` redirect or an mpv
-`BotCheck` / `RateLimited` opens it. Existing requests can finish, but their
+`Backend`. A YouTube HTTP 429, InnerTube bot check, Google `/sorry` redirect,
+an mpv `RateLimited`, or an mpv `BotCheck` without a succeeding browser-session
+fallback opens it. Existing requests can finish, but their
 successes do not clear the pause. The delay doubles from 2 to 4, 8, 16 and 32
 minutes, then caps the local backoff at 60 minutes; a longer `Retry-After`
 header wins.
@@ -325,9 +333,14 @@ unlike automatic pagination; revealing already-loaded rows remains local.
 A successful probe closes the circuit; an inconclusive or cancelled probe
 releases the slot for another deliberate attempt, not for background traffic.
 A playback probe cancels its own mpv load after 45 seconds without a terminal
-result. A probe that hits the limit opens the circuit for the longer delay. After a playback
-bot check, the next admitted manual probe of that video uses the configured
-browser session if available. A recognized age restriction proves the probe
+result. A probe that hits the limit opens the circuit for the longer delay. When
+a signed-out playback load hits a bot check and the active account has a browser
+session, the load retries once immediately with that session under the same
+permit and probe deadline, and on success remembers in memory to reuse the
+browser session for 30 minutes before probing signed out again. After a playback
+bot check that did pause the circuit, the next manual retry of that video still
+uses the configured browser session if available, even if another request closed
+the circuit first. A recognized age restriction proves the probe
 reached YouTube and closes the circuit; its signed-in fallback retains the
 intent of the original open. The backend sends account-independent status
 events to the app; the views only render the

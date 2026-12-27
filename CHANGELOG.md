@@ -8,6 +8,15 @@ are the distribution record.
 
 ## [Unreleased]
 
+### Fixed
+
+- Retry signed-out playback bot checks once immediately through the active
+  browser account's session without pausing the app, reuse that session for
+  playback for 30 minutes before probing signed out again, keep manual
+  browser-session retries after another request closes the cooldown circuit,
+  and clarify the bot-check player error message. Signed-out usage,
+  `cookies.txt` accounts and downloads remain unaffected.
+
 ## [0.15.0] - 2026-12-25
 
 ### Added
