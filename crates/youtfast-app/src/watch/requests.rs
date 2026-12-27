@@ -123,7 +123,7 @@ pub(super) fn playback_was_limited(failure: mpv::Failure) -> bool {
 pub fn failure_message(failure: mpv::Failure) -> &'static str {
     match failure {
         mpv::Failure::BotCheck => {
-            "YouTube is limiting requests from this connection. Try again later."
+            "YouTube asked to confirm you are not a bot for this connection. Sign in with a browser account or try again later."
         }
         mpv::Failure::AgeRestricted => "This video is age-restricted and needs signing in.",
         mpv::Failure::Unavailable => "This video is private or unavailable.",
