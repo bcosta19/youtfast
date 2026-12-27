@@ -77,8 +77,10 @@ impl App {
                     );
                 }
                 mpv::Event::Loaded(load) => {
-                    if let Some(request) = &mut self.playback_request {
-                        request.loaded(load);
+                    if let Some(request) = &mut self.playback_request
+                        && request.loaded(load)
+                    {
+                        self.bot_check.mark_signed_in_required(now);
                     }
                     let _ = self
                         .direct_fallback
@@ -136,6 +138,19 @@ impl App {
                             }
                         }
                     }
+                    if failure == mpv::Failure::BotCheck
+                        && let Some(player) = &mut self.player
+                        && super::fallback::retry_bot_check_signed_in(player, &mut request)
+                    {
+                        self.playback_request = Some(request);
+                        log::info!("refused signed out ({failure:?}); trying signed in");
+                        continue;
+                    }
+                    if playback_was_limited(failure)
+                        && self.player.as_ref().is_some_and(Mpv::is_signed_in)
+                    {
+                        self.bot_check.clear_window();
+                    }
                     let enable_captions = request.enable_captions;
                     let intent = request.failed(failure);
                     if failure == mpv::Failure::BotCheck
@@ -143,8 +158,8 @@ impl App {
                     {
                         self.bot_check.record_bot_check(video.id.clone());
                     }
-                    // Bot checks wait for a later explicit probe. An age
-                    // restriction already proved YouTube answered this probe.
+                    // An age restriction or unavailable video already proved
+                    // YouTube answered this load; try the browser session once.
                     let retried = matches!(
                         failure,
                         mpv::Failure::AgeRestricted | mpv::Failure::Unavailable

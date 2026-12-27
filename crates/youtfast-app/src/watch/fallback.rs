@@ -2,21 +2,33 @@
 //! yt-dlp, and a video YouTube refuses signed out retries with the browser's
 //! session.
 
-use super::{App, HashSet, Instant, Mpv, PlaybackRequest, mpv};
+use super::{App, Duration, HashSet, Instant, Mpv, PlaybackRequest, mpv};
 use youtfast_youtube::backoff::{RequestIntent, RequestPermit};
+
+/// How long playback keeps using the configured browser session after a
+/// signed-out bot check is resolved by that session. Once expired, the next
+/// video probes signed out again.
+pub(crate) const BOT_CHECK_SESSION_WINDOW: Duration = Duration::from_secs(30 * 60);
 
 /// How an admitted playback load should authenticate with yt-dlp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PlaybackSession {
     /// Extract signed out (the default for all playback).
-    SignedOut,
+    Anonymous,
+    /// Extract with the configured browser session while an earlier signed-out
+    /// bot check on this connection is within [`BOT_CHECK_SESSION_WINDOW`].
+    BrowserWindow,
     /// One-shot user-initiated retry of a video that previously hit a bot check.
-    SignedInBotCheckRetry,
+    BrowserBotCheckRetry,
 }
 
 impl PlaybackSession {
     pub(crate) fn uses_browser_session(self) -> bool {
-        !matches!(self, Self::SignedOut)
+        !matches!(self, Self::Anonymous)
+    }
+
+    pub(crate) fn confirms_bot_check_recovery(self) -> bool {
+        matches!(self, Self::BrowserBotCheckRetry)
     }
 }
 
@@ -27,6 +39,7 @@ impl PlaybackSession {
 #[derive(Default)]
 pub(crate) struct BotCheckRecovery {
     checked_videos: HashSet<String>,
+    signed_in_until: Option<Instant>,
 }
 
 impl BotCheckRecovery {
@@ -34,27 +47,63 @@ impl BotCheckRecovery {
         self.checked_videos.insert(video_id);
     }
 
+    pub(crate) fn mark_signed_in_required(&mut self, now: Instant) {
+        self.signed_in_until = Some(now + BOT_CHECK_SESSION_WINDOW);
+    }
+
+    pub(crate) fn clear_window(&mut self) {
+        self.signed_in_until = None;
+    }
+
     pub(crate) fn clear_all(&mut self) {
         self.checked_videos.clear();
+        self.signed_in_until = None;
     }
 
     /// Chooses whether an admitted load should use the configured browser
-    /// session. Always returns [`PlaybackSession::SignedOut`] when no browser
+    /// session. Always returns [`PlaybackSession::Anonymous`] when no browser
     /// session is configured (signed-out or `cookies.txt` usage).
     pub(crate) fn select_session(
         &mut self,
         video: &str,
         permit: &RequestPermit,
         player: &Mpv,
+        now: Instant,
     ) -> PlaybackSession {
         if !player.has_browser_session() {
-            return PlaybackSession::SignedOut;
+            return PlaybackSession::Anonymous;
+        }
+        if let Some(until) = self.signed_in_until {
+            if now < until {
+                self.checked_videos.remove(video);
+                return PlaybackSession::BrowserWindow;
+            }
+            self.signed_in_until = None;
         }
         if permit.intent() == RequestIntent::UserInitiated && self.checked_videos.remove(video) {
-            return PlaybackSession::SignedInBotCheckRetry;
+            return PlaybackSession::BrowserBotCheckRetry;
         }
-        PlaybackSession::SignedOut
+        PlaybackSession::Anonymous
     }
+}
+
+/// Retries a signed-out playback load that hit YouTube's bot check using the
+/// configured browser session, keeping the original request permit and probe
+/// deadline so the shared circuit is only paused if the retry also fails.
+pub(super) fn retry_bot_check_signed_in(player: &mut Mpv, request: &mut PlaybackRequest) -> bool {
+    let paused = player.status().paused;
+    let retried = player.retry_signed_in().unwrap_or_else(|error| {
+        log::warn!("mpv: {error}");
+        false
+    });
+    if retried {
+        if paused && let Err(error) = player.set_paused(true) {
+            log::warn!("mpv: {error}");
+        }
+        request.load = player.load_id();
+        request.bot_check_fallback = true;
+    }
+    retried
 }
 
 /// Parameters kept while a cached direct stream load is opening so a stale or

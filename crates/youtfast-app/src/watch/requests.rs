@@ -11,6 +11,7 @@ pub(crate) struct PlaybackRequest {
     permit: RequestPermit,
     pub(super) deadline: Option<Instant>,
     pub(super) enable_captions: bool,
+    pub(crate) bot_check_fallback: bool,
 }
 
 impl PlaybackRequest {
@@ -29,6 +30,7 @@ impl PlaybackRequest {
             permit,
             deadline,
             enable_captions: false,
+            bot_check_fallback: false,
         }
     }
 
@@ -50,11 +52,15 @@ impl PlaybackRequest {
         expired
     }
 
-    pub(super) fn loaded(&mut self, load: mpv::LoadId) {
-        if self.load == load {
-            self.permit.mark_success();
-            self.deadline = None;
+    /// Marks the admitted request successful when `load` matches and returns
+    /// whether this load recovered from a signed-out bot check.
+    pub(super) fn loaded(&mut self, load: mpv::LoadId) -> bool {
+        if self.load != load {
+            return false;
         }
+        self.permit.mark_success();
+        self.deadline = None;
+        std::mem::take(&mut self.bot_check_fallback)
     }
     pub(super) fn failed(self, failure: mpv::Failure) -> RequestIntent {
         let intent = self.permit.intent();

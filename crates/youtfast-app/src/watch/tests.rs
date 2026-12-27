@@ -1,5 +1,7 @@
 use super::buffer::{BufferStep, stream_limits};
-use super::fallback::{BotCheckRecovery, PlaybackSession};
+use super::fallback::{
+    BOT_CHECK_SESSION_WINDOW, BotCheckRecovery, PlaybackSession, retry_bot_check_signed_in,
+};
 use super::open::visible_videos;
 use super::preload::new_warm_player;
 use super::requests::{PLAYBACK_PROBE_TIMEOUT, playback_was_limited};
@@ -200,8 +202,8 @@ fn only_a_user_initiated_retry_for_the_bot_checked_video_uses_the_browser() {
     recovery.record_bot_check("synthetic".to_owned());
     player.set_cookies_from_browser(Some("firefox:synthetic".into()));
     assert_eq!(
-        recovery.select_session("synthetic", &initial, &player),
-        PlaybackSession::SignedOut
+        recovery.select_session("synthetic", &initial, &player, Instant::now()),
+        PlaybackSession::Anonymous
     );
     initial.limited(None);
     assert!(gate.begin(RequestIntent::UserInitiated).is_err());
@@ -210,22 +212,22 @@ fn only_a_user_initiated_retry_for_the_bot_checked_video_uses_the_browser() {
     };
     let probe = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
     assert_eq!(
-        recovery.select_session("unrelated", &probe, &player),
-        PlaybackSession::SignedOut
+        recovery.select_session("unrelated", &probe, &player, now),
+        PlaybackSession::Anonymous
     );
     player.set_cookies_from_browser(None);
     assert_eq!(
-        recovery.select_session("synthetic", &probe, &player),
-        PlaybackSession::SignedOut
+        recovery.select_session("synthetic", &probe, &player, now),
+        PlaybackSession::Anonymous
     );
     player.set_cookies_from_browser(Some("firefox:synthetic".into()));
     assert_eq!(
-        recovery.select_session("synthetic", &probe, &player),
-        PlaybackSession::SignedInBotCheckRetry
+        recovery.select_session("synthetic", &probe, &player, now),
+        PlaybackSession::BrowserBotCheckRetry
     );
     assert_eq!(
-        recovery.select_session("synthetic", &probe, &player),
-        PlaybackSession::SignedOut
+        recovery.select_session("synthetic", &probe, &player, now),
+        PlaybackSession::Anonymous
     );
 }
 
@@ -256,16 +258,120 @@ fn user_retry_keeps_browser_fallback_after_another_request_closes_the_circuit() 
         .unwrap();
     assert!(!retry.is_probe());
     assert_eq!(
-        recovery.select_session("synthetic", &retry, &player),
-        PlaybackSession::SignedInBotCheckRetry
+        recovery.select_session("synthetic", &retry, &player, after_cooldown),
+        PlaybackSession::BrowserBotCheckRetry
     );
 
     // Clearing recovery state (e.g. on sign-out) drops pending retries.
     recovery.record_bot_check("synthetic".to_owned());
     recovery.clear_all();
     assert_eq!(
-        recovery.select_session("synthetic", &retry, &player),
-        PlaybackSession::SignedOut
+        recovery.select_session("synthetic", &retry, &player, after_cooldown),
+        PlaybackSession::Anonymous
+    );
+}
+
+#[test]
+fn immediate_bot_check_fallback_keeps_permit_runs_once_and_never_touches_anonymous_users() {
+    use youtfast_youtube::backoff::{RequestGate, Status};
+
+    let ctx = egui::Context::default();
+    let gate = RequestGate::default();
+    let now = Instant::now();
+
+    // Anonymous / signed-out user: never retries with a browser session.
+    let mut anon = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+    anon.load("memory://synthetic", None).unwrap();
+    let permit = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
+    let mut request = PlaybackRequest::new(anon.load_id(), permit, now, &ctx);
+    assert!(!retry_bot_check_signed_in(&mut anon, &mut request));
+    assert!(!anon.is_signed_in());
+    request.failed(mpv::Failure::BotCheck);
+    assert!(matches!(gate.status(), Status::PausedUntil(_)));
+
+    // Browser-signed-in user on an admitted probe: immediate signed-in retry
+    // keeps the probe open, runs only once, and closes the circuit on load.
+    let Status::PausedUntil(after_cooldown) = gate.status() else {
+        panic!("expected pause");
+    };
+    let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+    player.set_cookies_from_browser(Some("brave+gnomekeyring".into()));
+    player.load("memory://synthetic", None).unwrap();
+    let initial_load = player.load_id();
+    let probe = gate
+        .begin_at(RequestIntent::UserInitiated, after_cooldown)
+        .unwrap();
+    let mut request = PlaybackRequest::new(initial_load, probe, after_cooldown, &ctx);
+
+    assert!(retry_bot_check_signed_in(&mut player, &mut request));
+    assert!(player.is_signed_in());
+    assert_ne!(player.load_id(), initial_load);
+    assert!(matches!(gate.status(), Status::Probing { .. }));
+    // A second BotCheck on the signed-in attempt must not loop.
+    assert!(!retry_bot_check_signed_in(&mut player, &mut request));
+    // Old load ID does not confirm recovery; matching load ID closes the probe
+    // and confirms bot-check recovery once.
+    assert!(!request.loaded(initial_load));
+    assert!(request.loaded(player.load_id()));
+    assert!(!request.loaded(player.load_id()));
+    assert_eq!(gate.status(), Status::Ready);
+}
+
+#[test]
+fn bot_check_signed_in_window_reuses_browser_session_until_expiry_or_clear() {
+    use youtfast_youtube::backoff::RequestGate;
+
+    let ctx = egui::Context::default();
+    let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+    player.set_cookies_from_browser(Some("brave+gnomekeyring".into()));
+    let gate = RequestGate::default();
+    let now = Instant::now();
+    let background = gate.begin_at(RequestIntent::Background, now).unwrap();
+    let user = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
+
+    let mut recovery = BotCheckRecovery::default();
+    recovery.mark_signed_in_required(now);
+
+    // Other videos reuse the browser session while the 30-minute window is active.
+    assert_eq!(
+        recovery.select_session("other-video", &user, &player, now),
+        PlaybackSession::BrowserWindow
+    );
+    assert_eq!(
+        recovery.select_session(
+            "autoplay-video",
+            &background,
+            &player,
+            now + BOT_CHECK_SESSION_WINDOW - Duration::from_secs(1)
+        ),
+        PlaybackSession::BrowserWindow
+    );
+
+    // Removing the browser session immediately returns to signed-out extraction.
+    player.set_cookies_from_browser(None);
+    assert_eq!(
+        recovery.select_session("other-video", &user, &player, now),
+        PlaybackSession::Anonymous
+    );
+    player.set_cookies_from_browser(Some("brave+gnomekeyring".into()));
+
+    // Expiry returns playback to signed-out extraction so lifted IP blocks recover.
+    assert_eq!(
+        recovery.select_session(
+            "after-window",
+            &user,
+            &player,
+            now + BOT_CHECK_SESSION_WINDOW
+        ),
+        PlaybackSession::Anonymous
+    );
+
+    // Clearing the window (e.g. when signed-in also hits a limit) ends it early.
+    recovery.mark_signed_in_required(now);
+    recovery.clear_window();
+    assert_eq!(
+        recovery.select_session("other-video", &user, &player, now),
+        PlaybackSession::Anonymous
     );
 }
 
@@ -284,8 +390,8 @@ fn a_new_warm_player_can_retry_with_the_session_when_the_active_slot_is_empty() 
     let mut recovery = BotCheckRecovery::default();
     recovery.record_bot_check("synthetic".to_owned());
     assert_eq!(
-        recovery.select_session("synthetic", &permit, &player),
-        PlaybackSession::SignedInBotCheckRetry
+        recovery.select_session("synthetic", &permit, &player, now),
+        PlaybackSession::BrowserBotCheckRetry
     );
 }
 

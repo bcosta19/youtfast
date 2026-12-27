@@ -53,10 +53,11 @@ impl App {
         if let Some(surface) = &self.surface {
             surface.forget();
         }
-        let signed_in = self
+        let now = Instant::now();
+        let session = self
             .bot_check
-            .select_session(&video.id, &request, player)
-            .uses_browser_session();
+            .select_session(&video.id, &request, player, now);
+        let signed_in = session.uses_browser_session();
         let result = if self.playback_deferred {
             self.playback_deferred = false;
             let start = (!video.live)
@@ -74,12 +75,10 @@ impl App {
         };
         self.state.player_error = result.err().map(|error| error.to_string());
         self.playback_request = self.state.player_error.is_none().then(|| {
-            watch::PlaybackRequest::new(
-                player.load_id(),
-                request,
-                Instant::now(),
-                self.backend.context(),
-            )
+            let mut playback =
+                watch::PlaybackRequest::new(player.load_id(), request, now, self.backend.context());
+            playback.bot_check_fallback = session.confirms_bot_check_recovery();
+            playback
         });
     }
 

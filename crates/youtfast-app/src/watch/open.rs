@@ -370,10 +370,11 @@ impl App {
                 self.state.playing_local = false;
                 match admission.expect("playback admission requires a player") {
                     Ok(request) => {
-                        let signed_in = self
+                        let now = Instant::now();
+                        let session = self
                             .bot_check
-                            .select_session(&video.id, &request, player)
-                            .uses_browser_session();
+                            .select_session(&video.id, &request, player, now);
+                        let signed_in = session.uses_browser_session();
                         // Skip direct stream reuse when captions are enabled so
                         // yt-dlp still supplies YouTube subtitle tracks to mpv.
                         let direct_streams =
@@ -420,12 +421,14 @@ impl App {
                             }
                         }
                         self.playback_request = self.state.player_error.is_none().then(|| {
-                            PlaybackRequest::new(
+                            let mut playback = PlaybackRequest::new(
                                 player.load_id(),
                                 request,
-                                Instant::now(),
+                                now,
                                 self.backend.context(),
-                            )
+                            );
+                            playback.bot_check_fallback = session.confirms_bot_check_recovery();
+                            playback
                         });
                     }
                     Err(message) => {
