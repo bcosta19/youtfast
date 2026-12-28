@@ -57,22 +57,15 @@ impl App {
         let session = self
             .bot_check
             .select_session(&video.id, &request, player, now);
-        let signed_in = session.uses_browser_session();
-        let result = if self.playback_deferred {
+        let start = if self.playback_deferred {
             self.playback_deferred = false;
-            let start = (!video.live)
+            (!video.live)
                 .then(|| self.state.resume_position(&video.id))
-                .flatten();
-            player.load_with_browser_session(&video.url(), start, signed_in)
-        } else if signed_in {
-            player.load_with_browser_session(
-                &video.url(),
-                Some(player.status().position.max(0.0)),
-                true,
-            )
+                .flatten()
         } else {
-            player.reload(&video.url(), player.status().position.max(0.0), false)
+            Some(player.status().position.max(0.0))
         };
+        let result = watch::load_retry_playback(player, &video.url(), start, session);
         self.state.player_error = result.err().map(|error| error.to_string());
         self.playback_request = self.state.player_error.is_none().then(|| {
             let mut playback =

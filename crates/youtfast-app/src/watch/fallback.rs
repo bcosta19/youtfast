@@ -87,6 +87,18 @@ impl BotCheckRecovery {
     }
 }
 
+/// Starts a manual playback retry with the explicitly selected `session`,
+/// instead of letting `Mpv::reload` carry forward a stale `signed_in` flag
+/// after `clear_window()` or window expiry.
+pub(crate) fn load_retry_playback(
+    player: &mut Mpv,
+    url: &str,
+    start: Option<f64>,
+    session: PlaybackSession,
+) -> Result<(), mpv::Error> {
+    player.load_with_browser_session(url, start, session.uses_browser_session())
+}
+
 /// Retries a signed-out playback load that hit YouTube's bot check using the
 /// configured browser session, keeping the original request permit and probe
 /// deadline so the shared circuit is only paused if the retry also fails.
