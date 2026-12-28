@@ -16,6 +16,8 @@ are the distribution record.
   browser-session retries after another request closes the cooldown circuit,
   and clarify the bot-check player error message. Signed-out usage,
   `cookies.txt` accounts and downloads remain unaffected.
+- Show ten interface texts that stayed in English in every other language, among
+  them **Hide watched**, **On this device**, **Unblock** and **Link TV**.
 
 ## [0.15.0] - 2026-12-25
 
