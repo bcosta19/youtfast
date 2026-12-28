@@ -98,6 +98,8 @@ pub enum Action {
     SetScrollMiniplayer(bool),
     /// The sidebar's buttons: their order and which are shown.
     SetSidebar(Vec<youtfast_storage::settings::SidebarEntry>),
+    /// Start on the sidebar's first button instead of on Home.
+    SetStartOnFirstButton(bool),
     SetPlaybackBuffer(youtfast_storage::settings::PlaybackBuffer),
     SetHistorySync(youtfast_storage::settings::HistorySync),
     SeekChapter(bool),

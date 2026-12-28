@@ -65,6 +65,16 @@ impl App {
             self.push_location();
         }
         self.leave_video(ctx);
+        // A browser profile made since start-up shows up too.
+        if view == View::Account {
+            self.backend.send(Command::LoadBrowserProfiles);
+        }
+        self.enter_view(view);
+    }
+
+    /// Shows a view and loads what it needs: the end of a navigation, and
+    /// the view the application starts on.
+    pub(crate) fn enter_view(&mut self, view: View) {
         self.state.view = view;
         self.state.selection.clear();
         if view == View::Notifications {
@@ -72,10 +82,6 @@ impl App {
         }
         if view == View::Downloads {
             self.state.downloads_unseen = false;
-        }
-        // A browser profile made since start-up shows up too.
-        if view == View::Account {
-            self.backend.send(Command::LoadBrowserProfiles);
         }
         // The Downloads settings report the tools even while
         // downloads are off, when start-up does not look for them.

@@ -162,7 +162,7 @@ impl App {
             views,
         };
         let open = open.filter(|text| !text.trim().is_empty());
-        // Start session restoration or the initial Home load before libmpv
+        // Start session restoration or the first view's load before libmpv
         // and secondary background services so network/cache work overlaps
         // with player initialization.
         if let Some(active) = app.state.library.active_account
@@ -172,7 +172,7 @@ impl App {
             app.backend.send(Command::Switch(account));
         }
         if open.is_none() {
-            app.load(View::Home, false);
+            app.enter_view(app.state.start_view());
         }
         app.init_player(ctx);
         if app.state.settings.device_sync.enabled {

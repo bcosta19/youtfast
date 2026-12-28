@@ -32,6 +32,7 @@ fn the_alerts_settings_clamp_and_default() {
     assert!(parsed.alerts);
     assert!(parsed.desktop_notifications);
     assert!(!parsed.scroll_miniplayer);
+    assert!(!parsed.start_on_first_button);
     assert_eq!(parsed.volume, 40.0);
 }
 
@@ -79,6 +80,7 @@ fn round_trip() {
         quality: Quality::Max(720),
         volume: 40.0,
         scroll_miniplayer: true,
+        start_on_first_button: true,
         ..Settings::default()
     };
     settings.save(&path).unwrap();
