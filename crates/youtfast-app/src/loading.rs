@@ -275,6 +275,24 @@ impl State {
         true
     }
 
+    /// Defers Subscriptions and Liked videos the same way: signed out, one
+    /// would load a feed soon thrown away and the other has nothing to ask.
+    /// The end of the sign-in, either way, loads the view on screen again.
+    fn defer_account_load_for_sign_in(&mut self, view: View) -> bool {
+        if self.account != AccountState::SigningIn {
+            return false;
+        }
+        let listing = match view {
+            View::Subscriptions => &mut self.feed,
+            View::Liked => &mut self.liked,
+            _ => return false,
+        };
+        if matches!(listing, Listing::Idle) {
+            *listing = Listing::Loading;
+        }
+        true
+    }
+
     /// Holds off on starting the subscription feed while the visible For you
     /// tab is still loading so startup RSS/Shorts traffic does not compete
     /// with recommendations.

@@ -434,6 +434,40 @@ fn signing_in_defers_home_load_and_marks_active_tab_loading() {
 }
 
 #[test]
+fn signing_in_defers_the_subscriptions_and_liked_loads() {
+    let signing_in = || State {
+        account: AccountState::SigningIn,
+        ..State::default()
+    };
+    let mut state = signing_in();
+    assert!(state.defer_account_load_for_sign_in(View::Subscriptions));
+    assert!(matches!(state.feed, Listing::Loading));
+    assert!(matches!(state.liked, Listing::Idle));
+
+    let mut state = signing_in();
+    assert!(state.defer_account_load_for_sign_in(View::Liked));
+    assert!(matches!(state.liked, Listing::Loading));
+    assert!(matches!(state.feed, Listing::Idle));
+
+    // What is already on screen stays there.
+    let mut state = signing_in();
+    state.feed = Listing::Ready(Vec::new());
+    assert!(state.defer_account_load_for_sign_in(View::Subscriptions));
+    assert!(matches!(state.feed, Listing::Ready(_)));
+
+    // Pages with a device list of their own are not held back.
+    assert!(!signing_in().defer_account_load_for_sign_in(View::History));
+    for account in [AccountState::SignedOut, AccountState::SignedIn(1)] {
+        let mut state = State {
+            account,
+            ..State::default()
+        };
+        assert!(!state.defer_account_load_for_sign_in(View::Liked));
+        assert!(matches!(state.liked, Listing::Idle));
+    }
+}
+
+#[test]
 fn home_defers_subscription_feed_only_while_visible_for_you_is_loading() {
     let mut state = State {
         view: View::Home,

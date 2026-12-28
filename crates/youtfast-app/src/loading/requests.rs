@@ -47,6 +47,9 @@ impl App {
         fn stale_fetch<T>(fetch: &Fetch<T>) -> bool {
             matches!(fetch, Fetch::Idle | Fetch::Failed(_))
         }
+        if self.state.defer_account_load_for_sign_in(view) {
+            return;
+        }
         let allows_background = self.backend.youtube_gate().status().allows(
             youtfast_youtube::backoff::RequestIntent::Background,
             Instant::now(),
