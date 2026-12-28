@@ -9,7 +9,7 @@ use youtfast_i18n::gettext as tr;
 use youtfast_mpv::Status;
 
 use super::{PaletteItem, RECENT_HISTORY_LIMIT};
-use crate::{SidebarButton, sidebar_buttons};
+use crate::SidebarButton;
 
 /// Builds the full unfiltered list of command palette items in logical order:
 /// views, page/player actions, Settings groups, recent searches, and recent history.
@@ -20,7 +20,7 @@ pub fn candidate_items(state: &State, status: Option<&Status>) -> Vec<PaletteIte
     // 1. Views (the sidebar's buttons)
     let view_category = tr(locale, "View").into_owned();
     let mut has_downloads_view = false;
-    for (index, button) in sidebar_buttons(state).enumerate() {
+    for (index, button) in state.sidebar_buttons().enumerate() {
         let shortcut = (index < 9).then(|| (index + 1).to_string());
         if button == SidebarButton::Downloads {
             has_downloads_view = true;

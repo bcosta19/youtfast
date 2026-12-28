@@ -333,11 +333,10 @@ pub(super) fn handle(
         }
         if state.view != View::Watch {
             // The number keys follow the buttons as the sidebar shows them.
-            let views = sidebar_views(state);
             if let Some(index) = DIGITS.iter().position(|key| input.key_pressed(*key))
-                && let Some(view) = views.get(index)
+                && let Some(view) = state.sidebar_views().nth(index)
             {
-                actions.push(Action::Navigate(*view));
+                actions.push(Action::Navigate(view));
             }
             if !focused {
                 let down = input.count_and_consume_key(egui::Modifiers::NONE, Key::ArrowDown);

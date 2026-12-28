@@ -35,7 +35,7 @@ mod watch;
 mod widgets;
 mod youtube_pause;
 use shortcuts::{cursor_count, keys_overlay, open_at};
-use sidebar::{sidebar, sidebar_buttons, sidebar_views};
+use sidebar::sidebar;
 use toast::notice_toast;
 use topbar::top_bar;
 

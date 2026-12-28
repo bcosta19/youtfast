@@ -93,47 +93,11 @@ pub(super) fn sidebar(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action
     }
 }
 
-/// The buttons the sidebar draws, in the order the user chose (the number
-/// keys' order too): hidden ones are left out, and Liked videos needs a
-/// signed-in account whatever the setting says. The stored list is already
-/// sanitized (on load, by default and by `SetSidebar`).
-pub(super) fn sidebar_buttons(state: &State) -> impl Iterator<Item = SidebarButton> + '_ {
-    state
-        .settings
-        .sidebar
-        .iter()
-        .filter(|entry| entry.visible)
-        .map(|entry| entry.button)
-        .filter(|button| match button {
-            SidebarButton::Liked => state.signed_in(),
-            SidebarButton::Downloads => state.settings.downloads.enabled,
-            _ => true,
-        })
-}
-
-/// The views of [`sidebar_buttons`], for the number keys.
-pub(super) fn sidebar_views(state: &State) -> Vec<View> {
-    sidebar_buttons(state)
-        .filter_map(|button| match button {
-            SidebarButton::Home => Some(View::Home),
-            SidebarButton::Subscriptions => Some(View::Subscriptions),
-            SidebarButton::History => Some(View::History),
-            SidebarButton::WatchLater => Some(View::WatchLater),
-            SidebarButton::Downloads => Some(View::Downloads),
-            SidebarButton::Liked => Some(View::Liked),
-            SidebarButton::Playlists => Some(View::Playlists),
-            SidebarButton::Notifications => Some(View::Notifications),
-            SidebarButton::Account => Some(View::Account),
-            SidebarButton::Settings => Some(View::Settings),
-            SidebarButton::Unknown => None,
-        })
-        .collect()
-}
-
 /// The sidebar's views: icon, view, label and a count to show.
 pub(super) fn sidebar_items(state: &State) -> Vec<(Icon, View, Cow<'_, str>, Option<usize>)> {
     let locale = state.settings.language;
-    sidebar_buttons(state)
+    state
+        .sidebar_buttons()
         .filter_map(|button| {
             let item = |icon, view, label: &'static str, count| {
                 Some((icon, view, tr(locale, label), count))

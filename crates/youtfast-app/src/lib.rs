@@ -204,6 +204,7 @@ mod notifications;
 pub mod now_playing;
 pub mod player;
 mod selection;
+mod sidebar;
 mod snapshots;
 mod state;
 #[cfg(test)]
