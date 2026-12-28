@@ -173,6 +173,26 @@ mod tests {
         }
     }
 
+    /// Every message a catalog translates reaches the interface: two entries
+    /// with no blank line between them compile into one that matches neither.
+    #[test]
+    fn neighbouring_catalog_entries_are_compiled_apart() {
+        for &locale in Locale::ALL.iter().skip(1) {
+            for label in [
+                "Link TV",
+                "Choose which buttons the sidebar shows and in what order. The number keys 1 to 9 follow the buttons as shown. Account and Settings always stay.",
+                "Segment muted",
+                "Hide watched",
+                "Unblock",
+                "On this device",
+                "Added to Watch later",
+                "Best up to 1080p",
+            ] {
+                assert_ne!(gettext(locale, label), label, "{locale:?}: {label}");
+            }
+        }
+    }
+
     #[test]
     fn interface_language_defaults_and_unknown_preferences_fall_back_to_english() {
         assert_eq!(Locale::default(), Locale::English);

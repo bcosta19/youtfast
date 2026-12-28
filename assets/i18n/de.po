@@ -1750,6 +1750,7 @@ msgstr "Öffne auf dem TV YouTube, dann Einstellungen, dann Mit TV-Code verknüp
 
 msgid "Link TV"
 msgstr "TV verknüpfen"
+
 msgid "Choose which buttons the sidebar shows and in what order. The number keys 1 to 9 follow the buttons as shown. Account and Settings always stay."
 msgstr "Lege fest, welche Schaltflächen die Seitenleiste zeigt und in welcher Reihenfolge. Die Zifferntasten 1 bis 9 folgen den Schaltflächen, wie sie angezeigt werden. Konto und Einstellungen bleiben immer erhalten."
 
@@ -1948,6 +1949,7 @@ msgstr "Diese Sicherungsdatei überschreitet 20.000 Abos."
 
 msgid "Imported {subscriptions} new subscriptions, {history} new videos of history, and {watch_later} Watch later videos."
 msgstr "{subscriptions} neue Abos, {history} neue Verlaufsvideos und {watch_later} „Später ansehen“-Videos importiert."
+
 msgid "Sponsor"
 msgstr "Sponsor"
 
@@ -2025,6 +2027,7 @@ msgstr "Füllmaterial stummgeschaltet"
 
 msgid "Segment muted"
 msgstr "Segment stummgeschaltet"
+
 msgid "Hide watched"
 msgstr "Angesehene ausblenden"
 
@@ -2058,6 +2061,7 @@ msgstr[1] "{count} Kanäle blockiert."
 
 msgid "Unblock"
 msgstr "Freigeben"
+
 msgid "On this device"
 msgstr "Auf diesem Gerät"
 
@@ -2411,6 +2415,7 @@ msgstr "{count} ausgewählt"
 
 msgid "Added to Watch later"
 msgstr "Zu Später ansehen hinzugefügt"
+
 msgid "Best up to 1080p"
 msgstr "Beste bis 1080p"
 

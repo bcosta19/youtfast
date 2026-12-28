@@ -103,6 +103,16 @@ class I18nCheckTests(unittest.TestCase):
                       "translate it so the language does not fall back to English", errors)
         self.assertTrue(any(error.startswith("assets/i18n/fr.po:1: 'Only here' is missing") for error in errors))
 
+    def test_entries_without_a_blank_line_between_them_are_reported(self):
+        apart = po(message("One"), message("Two"), "#. a comment\n" + message("Three"))
+        joined = po(message("One") + message("Two"), message("Three"))
+        commented = po(message("One") + "#. a comment\n" + message("Two"), message("Three"))
+        self.catalogs(de=apart, es=joined, fr=commented)
+        errors = self.check({UI: ""})
+        self.assertEqual([error.split(": ")[0] for error in errors],
+                         ["assets/i18n/es.po:7", "assets/i18n/fr.po:7"])
+        self.assertIn("put a blank line between them", errors[0])
+
     def test_multiline_catalog_strings_and_obsolete_entries(self):
         self.catalogs(de=po('msgid ""\n"Long "\n"message"\nmsgstr ""\n"Lange "\n"Nachricht"\n',
                             '#~ msgid "Old"\n#~ msgstr "Alt"\n'),

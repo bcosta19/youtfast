@@ -1750,6 +1750,7 @@ msgstr "Sulla TV apri YouTube, poi Impostazioni, poi Collega con codice TV."
 
 msgid "Link TV"
 msgstr "Collega TV"
+
 msgid "Choose which buttons the sidebar shows and in what order. The number keys 1 to 9 follow the buttons as shown. Account and Settings always stay."
 msgstr "Scegli quali pulsanti mostra la barra laterale e in che ordine. I tasti numerici da 1 a 9 seguono i pulsanti come mostrati. Account e Impostazioni restano sempre."
 
@@ -1948,6 +1949,7 @@ msgstr "Questo file di backup supera le 20.000 iscrizioni."
 
 msgid "Imported {subscriptions} new subscriptions, {history} new videos of history, and {watch_later} Watch later videos."
 msgstr "Importate {subscriptions} nuove iscrizioni, {history} nuovi video della cronologia e {watch_later} video di Guarda più tardi."
+
 msgid "Sponsor"
 msgstr "Sponsor"
 
@@ -2025,6 +2027,7 @@ msgstr "Riempitivo silenziato"
 
 msgid "Segment muted"
 msgstr "Segmento silenziato"
+
 msgid "Hide watched"
 msgstr "Nascondi visti"
 
@@ -2058,6 +2061,7 @@ msgstr[1] "{count} canali bloccati."
 
 msgid "Unblock"
 msgstr "Sblocca"
+
 msgid "On this device"
 msgstr "Su questo dispositivo"
 
@@ -2411,6 +2415,7 @@ msgstr "{count} selezionati"
 
 msgid "Added to Watch later"
 msgstr "Aggiunto a Guarda più tardi"
+
 msgid "Best up to 1080p"
 msgstr "Migliore fino a 1080p"
 

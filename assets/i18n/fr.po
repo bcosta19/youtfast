@@ -1750,6 +1750,7 @@ msgstr "Sur la TV, ouvrez YouTube, puis Paramètres, puis Associer avec un code 
 
 msgid "Link TV"
 msgstr "Associer la TV"
+
 msgid "Choose which buttons the sidebar shows and in what order. The number keys 1 to 9 follow the buttons as shown. Account and Settings always stay."
 msgstr "Choisissez les boutons affichés dans le volet latéral et leur ordre. Les touches numériques 1 à 9 suivent les boutons tels qu'ils sont affichés. Compte et Paramètres restent toujours."
 
@@ -1948,6 +1949,7 @@ msgstr "Ce fichier de sauvegarde dépasse 20 000 abonnements."
 
 msgid "Imported {subscriptions} new subscriptions, {history} new videos of history, and {watch_later} Watch later videos."
 msgstr "{subscriptions} nouveaux abonnements, {history} nouvelles vidéos d'historique et {watch_later} vidéos À regarder plus tard ont été importés."
+
 msgid "Sponsor"
 msgstr "Sponsor"
 
@@ -2025,6 +2027,7 @@ msgstr "Digression mise en sourdine"
 
 msgid "Segment muted"
 msgstr "Segment mis en sourdine"
+
 msgid "Hide watched"
 msgstr "Masquer les vidéos vues"
 
@@ -2058,6 +2061,7 @@ msgstr[1] "{count} chaînes bloquées."
 
 msgid "Unblock"
 msgstr "Débloquer"
+
 msgid "On this device"
 msgstr "Sur cet appareil"
 
@@ -2411,6 +2415,7 @@ msgstr "{count} sélectionnés"
 
 msgid "Added to Watch later"
 msgstr "Ajouté à « À regarder plus tard »"
+
 msgid "Best up to 1080p"
 msgstr "Meilleure jusqu’à 1080p"
 

@@ -7,6 +7,8 @@ from one, left empty or marked fuzzy shows in English in that language
 - every literal passed to `youtfast_i18n`'s `gettext`, `format` or `ngettext`
   (under any `use … as` alias, such as `tr` and `trf`) in production code is
   translated in every catalog, with the same plural for `ngettext`;
+- a blank line separates the entries of a catalog, which the compiler would
+  otherwise join into one that translates neither message;
 - every catalog translates every message any catalog has, which also covers
   messages the code looks up through a variable;
 - no production widget shows a literal directly: a label, button, tooltip,
@@ -127,6 +129,19 @@ def catalog(text):
             entry[key] += po_string(stripped[1:-1])
     finish()
     return entries
+
+
+def joined_entries(text):
+    """Yields the line of each entry that starts with no blank line after the one before it.
+
+    The compiler reads the two as one entry, whose message matches neither.
+    """
+    after_string = False
+    for number, raw in enumerate(text.splitlines(), 1):
+        stripped = raw.strip()
+        if after_string and re.match(r'msgid\s|#(?!~)', stripped):
+            yield number
+        after_string = bool(stripped) and not stripped.startswith("#")
 
 
 def catalogs(root):
@@ -298,6 +313,9 @@ def check(root, sources):
     union = {}
     for language, (po, entries) in loaded.items():
         relative = po.relative_to(root).as_posix()
+        for at in joined_entries(po.read_text(encoding="utf-8")):
+            yield (f"{relative}:{at}: this entry is joined to the one before it, so both show "
+                   "in English; put a blank line between them")
         for message, entry in entries.items():
             for dup_line in entry.get("duplicates", ()):
                 yield (f"{relative}:{dup_line}: duplicate msgid {message!r}; "
