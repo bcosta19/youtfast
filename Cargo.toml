@@ -64,7 +64,8 @@ egui = "0.38"
 # Backend supplies bytes, including disk hits; egui only needs decoders.
 egui_extras = { version = "0.38", default-features = false, features = ["image"] }
 # Rasterize the static white icon set at build time, not on the interface thread.
-resvg = { version = "0.45", default-features = false }
+# The version egui_extras' `svg` feature uses, so the demo builds only one.
+resvg = { version = "0.50", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 # The wl_display or X11 Display handed to libmpv, so hardware decoding can
 # share frames with the GL context instead of copying them back.
