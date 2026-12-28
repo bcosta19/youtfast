@@ -30,6 +30,8 @@ are the distribution record.
 - Media keys and the desktop's media controls work again in the Flatpak on
   Ubuntu 24.04, Linux Mint 22 and other systems with an older Flatpak. They
   stopped working in 0.15.0.
+- The Flatpak can show desktop notifications: it lacked the permission to reach
+  the desktop's notification service.
 - Emoji are sharp at every size, and those newer than Windows 10's own emoji
   font show their picture instead of an empty box.
 - A touchpad glide ends when the pointer moves to another pane.
