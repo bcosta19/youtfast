@@ -324,8 +324,11 @@ impl App {
         self.state.history_filter = youtfast_logic::history::HistoryFilter::All;
         self.state.history_needs_refresh = false;
         // The account's subscriptions keep their channels out of the
-        // RSS half of the feed, so they come first.
-        self.request(Slot::Subscriptions, Request::Subscriptions);
+        // RSS half of the feed, so they come first. Their own page asks for
+        // them, also before the feed, when it loads below.
+        if self.state.view != View::Subscriptions {
+            self.request(Slot::Subscriptions, Request::Subscriptions);
+        }
         self.state.feed = Listing::Idle;
         self.state.shorts = Listing::Idle;
         self.load(self.state.view, true);
