@@ -335,7 +335,12 @@ fn checked_line(state: &State) -> String {
     let mut line = match state.last_checked {
         Some(at) => {
             let clock = jiff::Timestamp::from_second(at)
-                .map(|at| format!("{}", at.to_zoned(jiff::tz::TimeZone::system()).time()))
+                .map(|at| {
+                    format!(
+                        "{}",
+                        at.to_zoned_datetime(jiff::tz::TimeZone::system()).time()
+                    )
+                })
                 .unwrap_or_else(|_| "?".to_owned());
             trf(
                 locale,

@@ -132,14 +132,14 @@ pub fn runs(entries: &[Entry]) -> Vec<Run> {
 fn date(at: i64) -> Option<jiff::civil::Date> {
     jiff::Timestamp::from_second(at)
         .ok()
-        .map(|at| at.to_zoned(jiff::tz::TimeZone::system()).date())
+        .map(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()).date())
 }
 
 // The request uses InnerTube's UTC default, independently of the UI's clock.
 fn account_date(at: i64) -> Option<jiff::civil::Date> {
     jiff::Timestamp::from_second(at)
         .ok()
-        .map(|at| at.to_zoned(jiff::tz::TimeZone::UTC).date())
+        .map(|at| at.to_zoned_datetime(jiff::tz::TimeZone::UTC).date())
 }
 
 /// InnerTube's request language is English. Only these two exact
@@ -314,7 +314,7 @@ mod tests {
         day.parse::<jiff::civil::Date>()
             .unwrap()
             .at(12, 0, 0, 0)
-            .to_zoned(jiff::tz::TimeZone::UTC)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
             .unwrap()
             .timestamp()
             .as_second()

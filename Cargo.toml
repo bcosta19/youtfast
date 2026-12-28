@@ -112,7 +112,7 @@ fastframe-scroll = { git = "https://github.com/crmne/fastframe", tag = "v0.21.0"
 # Where the library and caches live (XDG on Linux).
 directories = "6"
 # Google Takeout's RFC 3339 times.
-jiff = "0.2"
+jiff = "1"
 # History playback reports use yt-dlp's random client playback nonce.
 rand = "0.10"
 url = "2"

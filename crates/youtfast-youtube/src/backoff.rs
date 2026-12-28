@@ -203,7 +203,10 @@ pub(crate) fn retry_after(value: &str, now: jiff::Timestamp) -> Option<Duration>
         return Some(Duration::from_secs(seconds));
     }
     let date = jiff::civil::DateTime::strptime("%a, %d %b %Y %H:%M:%S GMT", value).ok()?;
-    let at = date.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp();
+    let at = date
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .ok()?
+        .timestamp();
     Some(Duration::from_secs(
         (at.as_second() - now.as_second()).max(0) as u64,
     ))

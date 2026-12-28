@@ -222,7 +222,7 @@ fn http_failures_are_classified_and_retry_after_supports_dates() {
     let future = jiff::Timestamp::now()
         .checked_add(std::time::Duration::from_secs(600))
         .unwrap()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .strftime("%a, %d %b %Y %H:%M:%S GMT")
         .to_string();
     assert!((598..=600).contains(&retry_after(Some(&future))));

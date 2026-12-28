@@ -143,7 +143,7 @@ impl Today {
         let zone = jiff::tz::TimeZone::system();
         let Some(today) = jiff::Timestamp::from_second(now)
             .ok()
-            .map(|at| at.to_zoned(zone.clone()).date())
+            .map(|at| at.to_zoned_datetime(zone.clone()).date())
         else {
             return Self {
                 valid: false,
@@ -155,7 +155,7 @@ impl Today {
         };
         let midnight = |days_ago: i64| -> Option<i64> {
             let date = today.checked_sub(jiff::Span::new().days(days_ago)).ok()?;
-            date.to_zoned(zone.clone())
+            date.to_zoned_datetime(zone.clone())
                 .ok()
                 .map(|zoned| zoned.timestamp().as_second())
         };
@@ -474,16 +474,16 @@ mod tests {
         assert_eq!(today.bucket(None), AgeBucket::Undated);
         assert_eq!(today.bucket(Some(i64::MIN)), AgeBucket::Undated);
         assert_eq!(today.bucket(Some(i64::MAX)), AgeBucket::Undated);
-        // Exact midnight boundary transitions match `jiff::Zoned::date()` subtraction.
+        // Exact midnight boundary transitions match `jiff::ZonedDateTime::date()` subtraction.
         let zone = jiff::tz::TimeZone::system();
         let today_date = jiff::Timestamp::from_second(now)
             .unwrap()
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .date();
         let expected = |ts: i64| {
             let then = jiff::Timestamp::from_second(ts)
                 .unwrap()
-                .to_zoned(zone.clone())
+                .to_zoned_datetime(zone.clone())
                 .date();
             match (today_date - then).get_days() {
                 ..=0 => AgeBucket::Today,
@@ -497,7 +497,7 @@ mod tests {
             let midnight = today_date
                 .checked_sub(jiff::Span::new().days(days_ago))
                 .unwrap()
-                .to_zoned(zone.clone())
+                .to_zoned_datetime(zone.clone())
                 .unwrap()
                 .timestamp()
                 .as_second();
