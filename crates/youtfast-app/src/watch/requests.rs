@@ -125,6 +125,15 @@ pub(super) fn playback_was_limited(failure: mpv::Failure) -> bool {
     matches!(failure, mpv::Failure::BotCheck | mpv::Failure::RateLimited)
 }
 
+/// What the watch page says when a video could not play, taking into account
+/// whether the failed load already used the browser session.
+pub(super) fn failure_message_for_load(failure: mpv::Failure, signed_in: bool) -> &'static str {
+    if failure == mpv::Failure::BotCheck && signed_in {
+        return "YouTube asked to confirm you are not a bot even with your browser session. Verify your session in the browser or try again later.";
+    }
+    failure_message(failure)
+}
+
 /// What the watch page says when a video could not play.
 pub fn failure_message(failure: mpv::Failure) -> &'static str {
     match failure {

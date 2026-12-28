@@ -1,7 +1,7 @@
 //! What mpv has to say: loads, failures, the end of a video and yt-dlp's
 //! answer.
 
-use super::requests::playback_was_limited;
+use super::requests::{failure_message_for_load, playback_was_limited};
 use super::{
     App, CachedStreams, Command, Instant, Mpv, PlaybackRequest, PlaylistAdvance, VideoSurface,
     failure_message, mpv, ytdlp,
@@ -146,9 +146,8 @@ impl App {
                         log::info!("refused signed out ({failure:?}); trying signed in");
                         continue;
                     }
-                    if playback_was_limited(failure)
-                        && self.player.as_ref().is_some_and(Mpv::is_signed_in)
-                    {
+                    let was_signed_in = self.player.as_ref().is_some_and(Mpv::is_signed_in);
+                    if playback_was_limited(failure) && was_signed_in {
                         self.bot_check.clear_window();
                     }
                     let enable_captions = request.enable_captions;
@@ -168,7 +167,8 @@ impl App {
                         log::info!("refused signed out ({failure:?}); trying signed in");
                     } else {
                         self.playback_report.cancel();
-                        self.state.player_error = Some(failure_message(failure).into());
+                        self.state.player_error =
+                            Some(failure_message_for_load(failure, was_signed_in).into());
                     }
                 }
                 mpv::Event::Idle => {

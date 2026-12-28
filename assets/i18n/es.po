@@ -1214,6 +1214,9 @@ msgstr "YouTube está limitando las solicitudes (HTTP 429). Espera un momento an
 msgid "YouTube asked to confirm you are not a bot for this connection. Sign in with a browser account or try again later."
 msgstr "YouTube pidió confirmar que no eres un bot en esta conexión. Inicia sesión con una cuenta del navegador o inténtalo más tarde."
 
+msgid "YouTube asked to confirm you are not a bot even with your browser session. Verify your session in the browser or try again later."
+msgstr "YouTube pidió confirmar que no eres un bot incluso con la sesión del navegador. Verifica tu sesión en el navegador o inténtalo más tarde."
+
 msgid "YouTube is limiting requests. Retry later."
 msgstr "YouTube está limitando las solicitudes. Inténtalo más tarde."
 
