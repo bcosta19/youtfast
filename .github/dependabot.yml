@@ -25,3 +25,7 @@ updates:
       fastframe:
         patterns:
           - fastframe-*
+    ignore:
+      # Held on zbus 5 for older Flatpak systems; see Cargo.toml.
+      - dependency-name: notify-rust
+        versions: [">=4.19.0"]

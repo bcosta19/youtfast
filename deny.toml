@@ -15,11 +15,10 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "required through zbus 5 by the D-Bus crates; no zbus 6 path yet" },
     { id = "RUSTSEC-2026-0371", reason = "required through zbus 5 by the D-Bus crates; no zbus 6 path yet" },
     { id = "RUSTSEC-2026-0372", reason = "required through zbus 5 by the D-Bus crates; no zbus 6 path yet" },
-    # Patched only in zbus >= 6.9.0 (applied above for zbus 6); zbus 5 has no
-    # patched 5.x release and is still required by accesskit/atspi, fastframe
-    # and secret-service. YouTFast only talks to the user's session bus, never
-    # a privileged system-bus service.
-    { id = "RUSTSEC-2026-0724", reason = "zbus 6 updated to 6.9.0; zbus 5 has no 5.x fix and is only used on the user session bus" },
+    # Patched only in zbus >= 6.9.0; zbus 5 has no patched 5.x release and is
+    # still required by the crates above. YouTFast only talks to the user's
+    # session bus, never a privileged system-bus service.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5 has no 5.x fix and is only used on the user session bus" },
 ]
 
 [licenses]
