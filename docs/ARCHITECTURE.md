@@ -64,7 +64,7 @@ All paths below are relative to [`crates/`](../crates/).
 | `youtfast` | `src/main.rs`: startup; `src/cli.rs`: production arguments; `src/demo.rs`: offline harness and extended Clap options behind `demo`; `build.rs`: Windows icon embedding and PNG extraction from the packaged ICO |
 | `youtfast-http` | Public downloads on blocking workers, using pooled reqwest clients and a shared single-worker I/O runtime. Bounded metadata reads and streaming archive verification. |
 | `youtfast-ui` | `frame`: shell with `topbar`, `sidebar`, `shortcuts` and `toast`; `palette`: command palette modal; `player`, `watch`, `downloads`, `library`, `widgets`, `settings`, `account`: presentation; `bench`: frame-cost harness |
-| `youtfast-app` | `App`: runtime handles; `state`, `snapshots`, `history_cache`, `listing_caches`: view state; `lifecycle`, `frame`, `events`, `apply`: startup, frame loop, backend events and actions; `loading`, `watch`, `downloads`, `selection`, `accounts`, `notifications`, `player`, `images`, `dearrow`, `device_sync`, `now_playing` |
+| `youtfast-app` | `App`: runtime handles; `state`, `snapshots`, `history_cache`, `listing_caches`: view state; `sidebar`: the buttons shown and the view to start on; `lifecycle`, `frame`, `events`, `apply`: startup, frame loop, backend events and actions; `loading`, `watch`, `downloads`, `selection`, `accounts`, `notifications`, `player`, `images`, `dearrow`, `device_sync`, `now_playing` |
 | `youtfast-backend` | `lib`: interface handle; `protocol`: `Command`, `Event`, `Slot`; `runtime` and `context`: worker startup and shared state; `dispatch`: task ordering; `commands/`: routing and domain handlers; `loading`: deadlines and cancellation; `recommendations`: For you candidates; `sessions`: account changes; `persistence`: background writers and final saves; `downloads`: signed-out download queue manager; `sync`: direct peer-to-peer device library listener and client |
 | `youtfast-cast` | `src/lib.rs`: worker & TV casting coordinator; `castv2`: native Google Cast v2 over TLS (`8009`); `dial`: mDNS/SSDP discovery & DIAL app lifecycle; `lounge`: YouTube on TV transport |
 | `youtfast-youtube` | `backoff`: shared request circuit; `innertube`: data/account API; `ytdlp`: extraction JSON; `download`: signed-out yt-dlp runner, line parser and progress tracker; `extras`: captions/storyboards; `thumbs`: bounded image cache; `sponsorblock`: segments; `dearrow`: community titles/thumbnails |
@@ -396,11 +396,14 @@ bypass fresh cache entries to fetch new candidates. If local filters reject a
 cached Month page, a ranking-only load can use a cached Any-time page, and an
 explicit load can fetch that fallback if it is missing.
 
-At startup, `App::new` dispatches session restoration (`Command::Switch`) or
-the initial Home load before initializing libmpv and secondary background
-services so network/cache work overlaps with player setup. While an account
-sign-in or startup restore is in flight (`AccountState::SigningIn`), Home
-defers signed-out loads until the session resolves. While the visible For you
+At startup, `App::new` dispatches session restoration (`Command::Switch`) and
+the first view's load before initializing libmpv and secondary background
+services so network/cache work overlaps with player setup. That view is
+`State::start_view`: Home, or the first button the sidebar shows when
+`start_on_first_button` is on (Liked videos counts while a session is being
+restored). A link or search on the command line replaces it. While an account
+sign-in or startup restore is in flight (`AccountState::SigningIn`), Home,
+Subscriptions and Liked videos defer their loads until the session resolves. While the visible For you
 tab is still loading (including during a partial batch), Home defers the
 background subscription feed so RSS and Shorts traffic do not compete with
 recommendations, starting it once For you settles or immediately if the user

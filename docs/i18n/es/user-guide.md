@@ -118,7 +118,10 @@ predeterminados lo deshace). Cuenta y Configuración no se pueden ocultar. Víde
 me gustan solo aparece con la sesión iniciada; Listas de reproducción está disponible
 tanto sin sesión (mostrando listas del dispositivo) como con sesión iniciada.
 Las teclas numéricas del 1 al 9 abren los botones en el orden en que los muestra la
-barra lateral.
+barra lateral. Iniciar en el primer botón, en el mismo grupo, hace que YouTFast abra
+al iniciarse el primer botón que se muestra allí, en lugar de Inicio. Está desactivado
+de forma predeterminada, y un enlace o una búsqueda indicados en la línea de comandos
+siguen abriéndose primero.
 
 Configuración → Reproducción → Minirreproductor al desplazarse mantiene un vídeo
 visible en el minirreproductor de la esquina cuando te desplazas más allá de él para

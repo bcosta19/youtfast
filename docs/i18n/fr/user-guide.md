@@ -120,7 +120,10 @@ les valeurs par défaut pour annuler). Compte et Paramètres ne peuvent pas êtr
 masqués. Vidéos « J'aime » n'apparaît toujours que lorsque vous êtes connecté ;
 Playlists est disponible aussi bien hors connexion (affichant les playlists de
 l'appareil) que connecté. Les touches numériques 1 à 9 ouvrent les boutons dans
-l'ordre où le volet latéral les affiche.
+l'ordre où le volet latéral les affiche. Démarrer sur le premier bouton, dans le
+même groupe, fait ouvrir à YouTFast, au lancement, le premier bouton qui y est
+affiché au lieu d'Accueil. L'option est désactivée par défaut, et un lien ou une
+recherche passés en ligne de commande s'ouvrent toujours en premier.
 
 Paramètres → Lecture → Mini-lecteur pendant le défilement garde une vidéo
 visible dans le mini-lecteur en coin lorsque vous la dépassez en faisant

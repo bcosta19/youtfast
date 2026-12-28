@@ -113,7 +113,10 @@ desfazer). Conta e Configurações não podem ser ocultados. Marcados com gostei
 continua aparecendo só com uma conta conectada; Playlists fica disponível tanto
 desconectado (mostrando playlists do dispositivo) quanto conectado.
 As teclas numéricas de 1 a 9 abrem os botões na ordem em que o menu lateral os
-mostra.
+mostra. Iniciar no primeiro botão, no mesmo grupo, faz o YouTFast abrir o
+primeiro botão mostrado ali ao iniciar, em vez do Início. Vem desligado por
+padrão, e um link ou uma busca passados na linha de comando continuam abrindo
+primeiro.
 
 Configurações → Reprodução → Miniplayer ao rolar mantém o vídeo visível no
 miniplayer do canto quando você rola a página para além dele para ler os

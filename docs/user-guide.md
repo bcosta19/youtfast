@@ -106,6 +106,9 @@ Settings → Sidebar chooses which sidebar buttons are shown and their order
 cannot be hidden. Liked videos still appears only when signed in; Playlists is
 available both signed out (showing device playlists) and signed in.
 The number keys 1 to 9 open the buttons as the sidebar shows them.
+Start on the first button, in the same group, makes YouTFast open the first
+button shown there at launch instead of Home. It is off by default, and a link
+or search given on the command line still opens first.
 
 Settings → Playback → Miniplayer while scrolling keeps a video visible in the
 corner miniplayer when you scroll past it to read comments. It is off by default.

@@ -119,7 +119,11 @@ Verschieben, Standard wiederherstellen zum Rückgängigmachen). Konto und
 Einstellungen können nicht ausgeblendet werden. Videos, die ich mag erscheint
 weiterhin nur, wenn Sie angemeldet sind; Playlists ist sowohl abgemeldet (mit
 Geräte-Playlists) als auch angemeldet verfügbar. Die Zifferntasten 1 bis 9 öffnen
-die Schaltflächen in der Reihenfolge, in der die Seitenleiste sie zeigt.
+die Schaltflächen in der Reihenfolge, in der die Seitenleiste sie zeigt. Mit der
+ersten Schaltfläche starten in derselben Gruppe lässt YouTFast beim Start die erste
+dort gezeigte Schaltfläche statt Startseite öffnen. Die Option ist standardmäßig
+ausgeschaltet, und ein Link oder eine Suche auf der Befehlszeile wird weiterhin
+zuerst geöffnet.
 
 Einstellungen → Wiedergabe → Miniplayer beim Scrollen hält ein Video im
 Eck-Miniplayer sichtbar, wenn Sie daran vorbeiscrollen, um Kommentare zu lesen.

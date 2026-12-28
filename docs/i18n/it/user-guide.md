@@ -116,6 +116,9 @@ predefiniti per annullare). Account e Impostazioni non si possono nascondere. Vi
 a cui hai messo Mi piace compare comunque solo dopo l'accesso; Playlist è disponibile
 sia da disconnesso (mostrando le playlist del dispositivo) sia dopo l'accesso.
 I tasti numerici da 1 a 9 aprono i pulsanti nell'ordine mostrato dalla barra laterale.
+Avvia dal primo pulsante, nello stesso gruppo, fa aprire a YouTFast all'avvio il primo
+pulsante mostrato lì invece di Home. È disattivato per impostazione predefinita, e un
+link o una ricerca passati dalla riga di comando si aprono comunque per primi.
 
 Impostazioni → Riproduzione → Miniplayer durante lo scorrimento mantiene un video
 visibile nel miniplayer d'angolo quando scorri oltre per leggere i commenti. È
