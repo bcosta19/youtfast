@@ -133,6 +133,33 @@ impl DirectFallback {
     }
 }
 
+/// Updates the remembered playback browser and clears any bot-check recovery
+/// state that belonged to an earlier account or browser session, including a
+/// pending `Loaded` confirmation on the in-flight playback request.
+pub(super) fn update_playback_cookies(
+    playback_browser: &mut Option<String>,
+    bot_check: &mut BotCheckRecovery,
+    playback_request: Option<&mut PlaybackRequest>,
+    browser: Option<String>,
+) {
+    if browser.is_none()
+        || playback_browser
+            .as_ref()
+            .is_some_and(|previous| Some(previous) != browser.as_ref())
+    {
+        bot_check.clear_all();
+        if let Some(request) = playback_request {
+            request.invalidate_bot_check_fallback();
+        }
+    } else {
+        // A newly resolved browser session must never inherit an older
+        // 30-minute window, while keeping videos recorded while startup
+        // cookie resolution was still in flight.
+        bot_check.clear_window();
+    }
+    *playback_browser = browser;
+}
+
 impl App {
     /// Which browser's session mpv's yt-dlp falls back on for a video
     /// YouTube refuses signed out; `None` forgets it.
@@ -140,21 +167,18 @@ impl App {
         if browser.is_some() {
             log::debug!("signed-in playback retry enabled");
         }
-        if browser.is_none()
-            || self
-                .playback_browser
-                .as_ref()
-                .is_some_and(|previous| Some(previous) != browser.as_ref())
-        {
-            self.bot_check.clear_all();
-        }
+        update_playback_cookies(
+            &mut self.playback_browser,
+            &mut self.bot_check,
+            self.playback_request.as_mut(),
+            browser.clone(),
+        );
         if let Some(player) = &mut self.player {
             player.set_cookies_from_browser(browser.clone());
         }
         for (_, slot) in self.warm_pool.slots_mut() {
             slot.player.set_cookies_from_browser(browser.clone());
         }
-        self.playback_browser = browser;
     }
 
     pub(super) fn retry_signed_in_playback(

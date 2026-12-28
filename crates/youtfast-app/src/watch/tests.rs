@@ -1,6 +1,7 @@
 use super::buffer::{BufferStep, stream_limits};
 use super::fallback::{
     BOT_CHECK_SESSION_WINDOW, BotCheckRecovery, PlaybackSession, retry_bot_check_signed_in,
+    update_playback_cookies,
 };
 use super::open::visible_videos;
 use super::preload::new_warm_player;
@@ -373,6 +374,78 @@ fn bot_check_signed_in_window_reuses_browser_session_until_expiry_or_clear() {
         recovery.select_session("other-video", &user, &player, now),
         PlaybackSession::Anonymous
     );
+}
+
+#[test]
+fn late_loaded_after_account_switch_never_leaks_bot_check_window_to_next_account() {
+    use youtfast_youtube::backoff::RequestGate;
+
+    for loaded_before_b_cookies in [true, false] {
+        let ctx = egui::Context::default();
+        let gate = RequestGate::default();
+        let now = Instant::now();
+        let mut playback_browser = Some("brave+gnomekeyring:Profile 1".to_owned());
+        let mut recovery = BotCheckRecovery::default();
+        let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+        player.set_cookies_from_browser(playback_browser.clone());
+
+        // Account A hits a bot check and starts an immediate signed-in fallback.
+        player.load("memory://synthetic-a", None).unwrap();
+        let permit = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
+        let mut request = PlaybackRequest::new(player.load_id(), permit, now, &ctx);
+        assert!(retry_bot_check_signed_in(&mut player, &mut request));
+        let fallback_load = player.load_id();
+
+        // Before `Loaded` arrives, the user switches to account B (`set_playback_cookies(None)`).
+        update_playback_cookies(
+            &mut playback_browser,
+            &mut recovery,
+            Some(&mut request),
+            None,
+        );
+        player.set_cookies_from_browser(None);
+
+        let resolve_b = |playback_browser: &mut Option<String>,
+                         recovery: &mut BotCheckRecovery,
+                         request: &mut PlaybackRequest,
+                         player: &mut Mpv| {
+            let b = Some("firefox:account-b".to_owned());
+            update_playback_cookies(playback_browser, recovery, Some(request), b.clone());
+            player.set_cookies_from_browser(b);
+        };
+
+        if loaded_before_b_cookies {
+            // Delayed `Loaded` from A arrives before `PlaybackCookies(B)`.
+            if request.loaded(fallback_load) {
+                recovery.mark_signed_in_required(now);
+            }
+            resolve_b(
+                &mut playback_browser,
+                &mut recovery,
+                &mut request,
+                &mut player,
+            );
+        } else {
+            // `PlaybackCookies(B)` arrives before delayed `Loaded` from A.
+            resolve_b(
+                &mut playback_browser,
+                &mut recovery,
+                &mut request,
+                &mut player,
+            );
+            if request.loaded(fallback_load) {
+                recovery.mark_signed_in_required(now);
+            }
+        }
+
+        // Opening another video on account B must start Anonymous, not inherit A's 30-min window.
+        let next = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
+        assert_eq!(
+            recovery.select_session("video-on-b", &next, &player, now),
+            PlaybackSession::Anonymous,
+            "loaded_before_b_cookies={loaded_before_b_cookies}"
+        );
+    }
 }
 
 #[test]

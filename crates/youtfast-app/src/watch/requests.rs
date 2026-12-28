@@ -52,6 +52,12 @@ impl PlaybackRequest {
         expired
     }
 
+    /// Drops any pending bot-check recovery confirmation without cancelling
+    /// the active load itself (used when the account or browser session changes).
+    pub(super) fn invalidate_bot_check_fallback(&mut self) {
+        self.bot_check_fallback = false;
+    }
+
     /// Marks the admitted request successful when `load` matches and returns
     /// whether this load recovered from a signed-out bot check.
     pub(super) fn loaded(&mut self, load: mpv::LoadId) -> bool {
