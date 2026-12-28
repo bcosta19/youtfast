@@ -1753,6 +1753,12 @@ msgstr "Collega TV"
 msgid "Choose which buttons the sidebar shows and in what order. The number keys 1 to 9 follow the buttons as shown. Account and Settings always stay."
 msgstr "Scegli quali pulsanti mostra la barra laterale e in che ordine. I tasti numerici da 1 a 9 seguono i pulsanti come mostrati. Account e Impostazioni restano sempre."
 
+msgid "Start on the first button"
+msgstr "Avvia dal primo pulsante"
+
+msgid "Open the first button the sidebar shows when YouTFast starts, instead of Home."
+msgstr "Apre il primo pulsante mostrato dalla barra laterale all'avvio di YouTFast, invece di Home."
+
 msgid "Move {name} up"
 msgstr "Sposta {name} su"
 

@@ -1752,6 +1752,12 @@ msgstr "Vincular TV"
 msgid "Choose which buttons the sidebar shows and in what order. The number keys 1 to 9 follow the buttons as shown. Account and Settings always stay."
 msgstr "Escolha quais botões o menu lateral mostra e em que ordem. As teclas numéricas de 1 a 9 seguem os botões como aparecem. Conta e Configurações sempre ficam."
 
+msgid "Start on the first button"
+msgstr "Iniciar no primeiro botão"
+
+msgid "Open the first button the sidebar shows when YouTFast starts, instead of Home."
+msgstr "Abre o primeiro botão que o menu lateral mostra quando o YouTFast inicia, em vez do Início."
+
 msgid "Move {name} up"
 msgstr "Mover {name} para cima"
 

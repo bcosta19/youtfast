@@ -3,7 +3,7 @@
 use egui::{Align, Layout, RichText, Ui, vec2};
 use youtfast_i18n::{Locale, format as trf, gettext as tr};
 
-use super::switch;
+use super::{switch, switch_row};
 use crate::widgets;
 use youtfast_app::{Action, State};
 use youtfast_appearance::icons::Icon;
@@ -11,7 +11,8 @@ use youtfast_appearance::theme;
 use youtfast_storage::settings::{SidebarButton, default_sidebar};
 
 /// The Sidebar group: each button with a switch to show it and arrows to
-/// move it. Account and Settings stay shown. Number keys follow this order.
+/// move it. Account and Settings stay shown. Number keys follow this order,
+/// and the application can start on the first one.
 pub(super) fn sidebar(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
     let locale = state.settings.language;
     let palette = &state.palette;
@@ -107,6 +108,21 @@ pub(super) fn sidebar(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     actions.push(Action::SetSidebar(default_sidebar()));
                 }
             });
+            ui.add_space(12.0);
+            let start_on_first = state.settings.start_on_first_button;
+            if switch_row(
+                ui,
+                palette,
+                &tr(locale, "Start on the first button"),
+                &tr(
+                    locale,
+                    "Open the first button the sidebar shows when YouTFast starts, instead of Home.",
+                ),
+                start_on_first,
+                &tr(locale, "Start on the first button"),
+            ) {
+                actions.push(Action::SetStartOnFirstButton(!start_on_first));
+            }
         });
     });
 }
@@ -234,6 +250,55 @@ mod tests {
             );
         }
         assert_eq!(actions, vec![Action::SetSidebar(default_sidebar())]);
+    }
+
+    #[test]
+    fn the_start_switch_asks_for_the_other_choice() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut state = State::default();
+        for on in [false, true] {
+            state.settings.start_on_first_button = on;
+            let mut actions = Vec::new();
+            let mut frame = |events| {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            vec2(900.0, 900.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| sidebar(ui, &state, &mut actions),
+                );
+                let label = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text)
+                        if text.galley.text() == "Start on the first button" =>
+                    {
+                        Some(text.pos + text.galley.size() / 2.0)
+                    }
+                    _ => None,
+                });
+                output.textures_delta.clear();
+                label.expect("the start switch's label")
+            };
+            // The row takes clicks where the frame before drew it.
+            frame(Vec::new());
+            let pos = frame(Vec::new());
+            for pressed in [true, false] {
+                frame(vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]);
+            }
+            assert_eq!(actions, vec![Action::SetStartOnFirstButton(!on)]);
+        }
     }
 
     #[test]

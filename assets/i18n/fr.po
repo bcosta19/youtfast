@@ -1753,6 +1753,12 @@ msgstr "Associer la TV"
 msgid "Choose which buttons the sidebar shows and in what order. The number keys 1 to 9 follow the buttons as shown. Account and Settings always stay."
 msgstr "Choisissez les boutons affichés dans le volet latéral et leur ordre. Les touches numériques 1 à 9 suivent les boutons tels qu'ils sont affichés. Compte et Paramètres restent toujours."
 
+msgid "Start on the first button"
+msgstr "Démarrer sur le premier bouton"
+
+msgid "Open the first button the sidebar shows when YouTFast starts, instead of Home."
+msgstr "Ouvre le premier bouton affiché dans le volet latéral au démarrage de YouTFast, au lieu d'Accueil."
+
 msgid "Move {name} up"
 msgstr "Monter {name}"
 
