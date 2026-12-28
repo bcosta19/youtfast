@@ -4,8 +4,8 @@ use egui::{RichText, Ui, vec2};
 use youtfast_i18n::{format as trf, gettext as tr};
 
 use super::{
-    CARD_WIDTH, controls, filtered_empty_state, library_video_toolbar, rows_listing,
-    toolbar_summary, video_card_grid,
+    CARD_WIDTH, awaiting_account, controls, filtered_empty_state, library_video_toolbar,
+    rows_listing, toolbar_summary, video_card_grid,
 };
 use crate::{results, widgets};
 use youtfast_app::{Action, Page, State};
@@ -57,6 +57,9 @@ pub fn watch_later(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     actions,
                 ),
             },
+            Source::Device if state.library.watch_later().is_empty() && awaiting_account(state) => {
+                results::loading(ui, state, "videos")
+            }
             Source::Device if state.library.watch_later().is_empty() => results::nothing(
                 ui,
                 state,
@@ -222,7 +225,9 @@ pub fn playlists(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             );
             return;
         }
-        if state.signed_in() {
+        if awaiting_account(state) {
+            results::loading(ui, state, "playlists");
+        } else if state.signed_in() {
             results::nothing(
                 ui,
                 state,

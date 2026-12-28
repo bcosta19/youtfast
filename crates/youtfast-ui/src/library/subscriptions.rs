@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use egui::{RichText, Ui, vec2};
 use youtfast_i18n::gettext as tr;
 
-use super::{controls, filtered_empty_state};
+use super::{awaiting_account, controls, filtered_empty_state};
 use crate::{results, widgets};
 use card::channel_card;
 use youtfast_app::{Action, ChannelActivity, State};
@@ -83,6 +83,11 @@ pub fn subscriptions(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     subscription_body(ui, state, &visible, &activity, false, true, actions);
                 }
             },
+            Source::Device
+                if state.library.subscriptions().is_empty() && awaiting_account(state) =>
+            {
+                results::loading(ui, state, "subscriptions")
+            }
             Source::Device if state.library.subscriptions().is_empty() => results::nothing(
                 ui,
                 state,

@@ -17,6 +17,8 @@ are the distribution record.
 
 - Subscriptions and Liked videos wait for an account that is still signing in
   instead of loading signed out first.
+- Subscriptions, History, Watch later and Playlists show as loading while an
+  account signs in, instead of suggesting that nothing was saved yet.
 - Retry signed-out playback bot checks once immediately through the active
   browser account's session without pausing the app, reuse that session for
   playback for 30 minutes before probing signed out again, keep manual

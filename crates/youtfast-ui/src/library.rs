@@ -22,10 +22,16 @@ use egui::{RichText, Ui, vec2};
 use youtfast_i18n::gettext as tr;
 
 use super::{results, widgets};
-use youtfast_app::{Action, State};
+use youtfast_app::{AccountState, Action, State};
 use youtfast_appearance::theme::{self, Palette};
 use youtfast_core::model::{Fetch, Listing, Source, Video, View};
 use youtfast_core::util;
+
+/// Whether an account is still signing in or being restored: an empty device
+/// list is not the answer yet, so its page shows as loading.
+fn awaiting_account(state: &State) -> bool {
+    state.account == AccountState::SigningIn
+}
 
 /// The smallest a home or library card gets before the grid drops a column.
 pub(super) const CARD_WIDTH: f32 = 280.0;
@@ -286,7 +292,6 @@ pub(super) fn rows_listing(
 mod tests {
     use super::*;
     use egui::Rect;
-    use youtfast_app::AccountState;
     use youtfast_core::model::{Channel, FeedFilter};
 
     #[test]
@@ -342,6 +347,88 @@ mod tests {
                 output.textures_delta.clear();
             }
         }
+    }
+
+    #[test]
+    fn empty_device_lists_wait_for_an_account_still_signing_in() {
+        fn texts(state: &State) -> Vec<String> {
+            let ctx = egui::Context::default();
+            youtfast_appearance::theme::install_fonts(&ctx);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960.0, 720.0))),
+                    ..Default::default()
+                },
+                |ui| match state.view {
+                    View::Subscriptions => subscriptions(ui, state, &mut Vec::new()),
+                    View::WatchLater => watch_later(ui, state, &mut Vec::new()),
+                    View::History => history(ui, state, &mut Vec::new()),
+                    View::Playlists => playlists(ui, state, &mut Vec::new()),
+                    _ => unreachable!(),
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect()
+        }
+        for (view, loading, hint) in [
+            (
+                View::Subscriptions,
+                "Loading subscriptions…",
+                "Subscribe from a video's page or import a Takeout",
+            ),
+            (
+                View::WatchLater,
+                "Loading videos…",
+                "Save videos from their page",
+            ),
+            (
+                View::History,
+                "Loading history…",
+                "Videos you watch appear here",
+            ),
+            (
+                View::Playlists,
+                "Loading playlists…",
+                "Create a playlist to save videos on this device",
+            ),
+        ] {
+            let mut state = State {
+                view,
+                account: AccountState::SigningIn,
+                ..State::default()
+            };
+            let shown = texts(&state);
+            assert!(shown.iter().any(|text| text == loading), "{view:?}");
+            assert!(!shown.iter().any(|text| text == hint), "{view:?}");
+
+            // The sign-in failed: the device's own hint is the answer.
+            state.account = AccountState::Failed("synthetic".into());
+            let shown = texts(&state);
+            assert!(!shown.iter().any(|text| text == loading), "{view:?}");
+            assert!(shown.iter().any(|text| text == hint), "{view:?}");
+        }
+
+        // What the device already has is not hidden meanwhile.
+        let mut state = State {
+            view: View::Subscriptions,
+            account: AccountState::SigningIn,
+            ..State::default()
+        };
+        state.library.set_subscriptions(vec![Channel {
+            id: "UC_local".into(),
+            name: "Local channel".into(),
+            avatar: None,
+        }]);
+        let shown = texts(&state);
+        assert!(shown.iter().any(|text| text == "Local channel"));
+        assert!(!shown.iter().any(|text| text == "Loading subscriptions…"));
     }
 
     #[test]

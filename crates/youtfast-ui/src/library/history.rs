@@ -3,7 +3,7 @@
 use egui::{CornerRadius, RichText, Sense, Stroke, Ui, vec2};
 use youtfast_i18n::{format as trf, gettext as tr};
 
-use super::{controls, filtered_empty_state, toolbar_summary};
+use super::{awaiting_account, controls, filtered_empty_state, toolbar_summary};
 use crate::{results, widgets};
 use youtfast_app::{Action, State};
 use youtfast_appearance::theme::{self, RADIUS};
@@ -109,6 +109,8 @@ pub fn history(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                     tr(locale, "Clear filter").as_ref(),
                     || actions.push(Action::SetHistoryQuery(String::new())),
                 );
+            } else if awaiting_account(state) {
+                results::loading(ui, state, "history");
             } else {
                 let text = if source == Some(Source::Account) {
                     "The account's watch history"
