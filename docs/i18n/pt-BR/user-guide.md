@@ -275,6 +275,8 @@ opções de conexão. Os endereços IP locais distinguem TVs com o mesmo nome.
    neste computador. **Parar na TV** fecha o app do YouTube em receptores
    Cast/DIAL (ou para o vídeo em TVs que não permitem fechá-lo ou vinculadas por
    código) e também restaura a posição da TV localmente.
+   No Google Cast, o YouTFast mantém aberta uma sessão já existente se a TV
+   não confirmou a reprodução do vídeo que você enviou.
 
 O ponto no botão de transmissão indica que há um alvo retido. Um tempo esgotado
 ou um erro pode ocorrer depois que a TV começou: confira a TV antes de enviar de

@@ -7,10 +7,8 @@ use super::{
     failure_message, mpv, ytdlp,
 };
 
-/// Whether the failure of a load no request waits for is shown: a saved
-/// file, or a warm player resumed. Not an older load's, and nothing while
-/// the video is on a TV and was never loaded here.
-pub(super) fn shows_unrequested_failure(
+/// A saved file or resumed warm player may have no outstanding request.
+pub(super) fn current_local_failure(
     cast_local_skipped: bool,
     current: Option<mpv::LoadId>,
     failed: mpv::LoadId,
@@ -34,6 +32,10 @@ impl App {
         {
             return;
         }
+        let on_tv = self
+            .state
+            .cast
+            .holds_local_playback(self.local_playback_generation);
         if let Some(local) = self.pending_local_playback.take() {
             self.state.player_error = player
                 .load_direct(&mpv::DirectLoad {
@@ -113,18 +115,31 @@ impl App {
                     }
                 }
                 mpv::Event::Failed(load, failure) => {
-                    let Some(mut request) = self
+                    if !current_local_failure(
+                        self.cast_local_skipped,
+                        self.player.as_ref().map(Mpv::load_id),
+                        load,
+                    ) {
+                        continue;
+                    }
+                    let request = self
                         .playback_request
-                        .take_if(|request| request.load == load)
-                    else {
-                        if shows_unrequested_failure(
-                            self.cast_local_skipped,
-                            self.player.as_ref().map(Mpv::load_id),
-                            load,
-                        ) {
-                            self.playback_report.cancel();
-                            self.state.player_error = Some(failure_message(failure).into());
+                        .take_if(|request| request.load == load);
+                    if on_tv {
+                        // No local fallback, prompt or automatic retry while
+                        // the TV plays. Reload paused on return instead.
+                        if let Some(request) = request {
+                            request.failed(failure);
                         }
+                        self.direct_fallback = None;
+                        self.active_streams = None;
+                        self.playback_report.cancel();
+                        self.cast_local_skipped = true;
+                        continue;
+                    }
+                    let Some(mut request) = request else {
+                        self.playback_report.cancel();
+                        self.state.player_error = Some(failure_message(failure).into());
                         continue;
                     };
                     if let Some(fallback) = self
@@ -205,6 +220,10 @@ impl App {
                     }
                 }
             }
+        }
+        // Immediate file-load errors and probe timeouts have no Failed event.
+        if on_tv && self.state.player_error.take().is_some() {
+            self.cast_local_skipped = true;
         }
         if let Some(player) = &self.player {
             let playing = player.is_playing() && self.state.player_error.is_none();

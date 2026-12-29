@@ -278,6 +278,8 @@ nome.
    sulla TV** chiude l'app YouTube sui ricevitori Cast/DIAL (o ferma il video
    sulle TV che non ne permettono la chiusura o collegate con un codice) e
    ripristina localmente la posizione della TV.
+   Su Google Cast, YouTFast lascia aperta una sessione già esistente se la TV
+   non ha confermato la riproduzione del video inviato.
 
 Il punto sul pulsante Cast indica che una destinazione è mantenuta. Un timeout o
 un errore può verificarsi dopo l'avvio sulla TV: controlla la TV prima di

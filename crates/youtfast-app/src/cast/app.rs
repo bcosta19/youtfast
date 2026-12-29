@@ -224,13 +224,27 @@ impl crate::App {
                 .accept_cast_handoff(&id, generation, self.local_playback_generation)
             && !self.cast_local_skipped
             && let Some(player) = &self.player
-            && player.set_paused(true).is_err()
         {
-            self.state.notice =
-                Some("The TV is playing, but local playback could not be paused.".into());
+            if player.set_paused(true).is_err() {
+                self.state.notice =
+                    Some("The TV is playing, but local playback could not be paused.".into());
+            }
+            // A failure can arrive in the same frame, before the TV confirms.
+            if self.state.player_error.take().is_some() {
+                self.cast_local_skipped = true;
+            }
         }
         if let Some(restore) = outcome.restore {
             self.restore_tv_position(restore);
+        } else if self.cast_local_skipped
+            && self.state.cast.local_handoff == Some(self.local_playback_generation)
+            && self.state.cast.session.is_none()
+            && !self.state.cast.is_tearing_down()
+            && let Some(video) = self.state.watching.as_ref().filter(|v| v.live).cloned()
+        {
+            // A live stream has no saved position or Restore message.
+            self.cast_local_skipped = false;
+            self.load_watching_local_paused(&video, None);
         }
     }
 

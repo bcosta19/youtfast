@@ -648,6 +648,40 @@ fn failed_control_rolls_back_optimistic_state_and_busy_forget_disconnects_when_i
 }
 
 #[test]
+fn local_failures_are_deferred_only_until_the_matching_tv_returns_control() {
+    for action in [Action::Disconnect, Action::Control(Control::Stop)] {
+        let mut state = super::super::State {
+            watching: Some(Video::from_id("abcdefghijk".into())),
+            cast: monitoring(),
+            ..Default::default()
+        };
+        assert!(!state.cast.holds_local_playback(1));
+        assert!(state.accept_cast_handoff("abcdefghijk", 1, 1));
+        assert!(state.cast.holds_local_playback(1));
+        assert!(!state.cast.holds_local_playback(2));
+        let reply = match state.cast.prepare(action, None, 0.0, 1) {
+            Some(Request::Disconnect { video }) => Reply::Disconnected {
+                video,
+                position: Some(42.0),
+            },
+            Some(Request::Control { control, .. }) => Reply::Controlled {
+                control,
+                result: Ok(()),
+                playback: Some(Playback {
+                    position: Some(42.0),
+                    ..Default::default()
+                }),
+            },
+            _ => panic!("missing teardown request"),
+        };
+        assert!(state.cast.holds_local_playback(1));
+        assert_eq!(state.cast.finish(reply).restore.unwrap().position, 42.0);
+        assert!(!state.cast.holds_local_playback(1));
+        assert!(!state.cast.allows_local_autoplay(1));
+    }
+}
+
+#[test]
 fn confirmed_handoff_cancels_countdown_and_blocks_same_frame_or_late_eof() {
     let video = Video::from_id("abcdefghijk".into());
     let mut state = super::super::State {

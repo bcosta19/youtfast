@@ -462,7 +462,7 @@ fn tab_snapshot_account_clear_keeps_local_playback_state() {
 
 #[test]
 fn a_failure_without_a_request_shows_only_for_the_load_playing_here() {
-    use super::events::shows_unrequested_failure;
+    use super::events::current_local_failure;
 
     let ctx = egui::Context::default();
     let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
@@ -470,11 +470,11 @@ fn a_failure_without_a_request_shows_only_for_the_load_playing_here() {
     player.stop().unwrap();
     let current = player.load_id();
 
-    assert!(shows_unrequested_failure(false, Some(current), current));
-    assert!(!shows_unrequested_failure(false, Some(current), older));
-    assert!(!shows_unrequested_failure(false, None, current));
+    assert!(current_local_failure(false, Some(current), current));
+    assert!(!current_local_failure(false, Some(current), older));
+    assert!(!current_local_failure(false, None, current));
     // Opened on a TV: the local player never loaded this video.
-    assert!(!shows_unrequested_failure(true, Some(current), current));
+    assert!(!current_local_failure(true, Some(current), current));
 }
 
 mod bot_check;

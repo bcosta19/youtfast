@@ -504,9 +504,9 @@ impl App {
         }
     }
 
-    /// Loads `video` into local mpv paused at `start` after disconnecting from
-    /// a TV where the video had been opened without starting local playback.
+    /// Loads `video` paused when returning from a TV without a usable local load.
     pub(crate) fn load_watching_local_paused(&mut self, video: &Video, start: Option<f64>) {
+        self.playback_deferred = false;
         let local_file = (!video.live)
             .then(|| self.state.local_download_file(&video.id))
             .flatten();

@@ -111,7 +111,7 @@ fn receiver_status_distinguishes_idle_initializing_and_malformed() {
         }
     }))
     .unwrap();
-    assert_eq!(init.youtube, YouTubeState::Initializing);
+    assert_eq!(init.youtube, YouTubeState::Initializing(Some("s".into())));
 
     for malformed in [
         json!({}),
@@ -394,7 +394,7 @@ async fn a_relaunch_leaves_a_session_opened_meanwhile_alone() {
 /// `requestId`s (`None` answers the launch) before closing the connection.
 async fn launch_with_statuses(
     existing: Existing<'_>,
-    statuses: &[(Option<u64>, &str)],
+    statuses: &[(Option<u64>, &str, &str)],
 ) -> (Result<YouTubeScreen, Error>, Vec<String>) {
     let (client, mut server) = tokio::io::duplex(4096);
     let mut channel = Channel::new(client);
@@ -408,7 +408,7 @@ async fn launch_with_statuses(
         write_server_msg(&mut server, RECEIVER_ID, SENDER_ID, NS_RECEIVER, &empty).await;
         let (_, launch) = read_client_msg(&mut server).await;
         assert_eq!(launch["type"], "LAUNCH");
-        for (id, session) in statuses {
+        for (id, session, transport) in statuses {
             let status = json!({
                 "type": "RECEIVER_STATUS",
                 "requestId": id.map_or(launch["requestId"].clone(), |id| json!(id)),
@@ -416,7 +416,7 @@ async fn launch_with_statuses(
                     "applications": [{
                         "appId": YOUTUBE_APP_ID,
                         "sessionId": session,
-                        "transportId": "yt-t",
+                        "transportId": transport,
                     }]
                 }
             });
@@ -436,14 +436,40 @@ async fn only_the_answer_to_our_launch_is_our_session() {
     for unrelated in [0, 9999] {
         // Another sender's session shows up first: it is never claimed.
         let (_, launched) =
-            launch_with_statuses(Existing::Join, &[(Some(unrelated), "theirs")]).await;
+            launch_with_statuses(Existing::Join, &[(Some(unrelated), "theirs", "yt-t")]).await;
         assert!(launched.is_empty(), "{unrelated}");
         // Reconnecting waits past it for the answer.
         for existing in [Existing::Refuse, Existing::Only("before")] {
-            let (_, launched) =
-                launch_with_statuses(existing, &[(Some(unrelated), "theirs"), (None, "ours")])
-                    .await;
+            let (_, launched) = launch_with_statuses(
+                existing,
+                &[(Some(unrelated), "theirs", "yt-t"), (None, "ours", "yt-t")],
+            )
+            .await;
             assert_eq!(launched, ["ours"], "{unrelated}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_broadcast_can_complete_only_the_session_named_by_our_launch() {
+    for existing in [Existing::Join, Existing::Only("old"), Existing::Refuse] {
+        let (_, launched) = launch_with_statuses(
+            existing,
+            &[
+                (None, "ours", ""),
+                (Some(0), "theirs", "other"),
+                (Some(0), "ours", "ready"),
+            ],
+        )
+        .await;
+        assert_eq!(launched, ["ours"]);
+        for statuses in [
+            [(None, "ours", ""), (Some(0), "theirs", "ready")],
+            [(None, "", ""), (Some(0), "unknown", "ready")],
+            [(None, "ours", ""), (Some(42), "ours", "ready")],
+        ] {
+            let (_, launched) = launch_with_statuses(existing, &statuses).await;
+            assert!(launched.is_empty(), "{statuses:?}");
         }
     }
 }

@@ -399,6 +399,38 @@ async fn play_is_confirmed_only_once_the_tv_reports_the_video_playing() {
 }
 
 #[tokio::test]
+async fn a_player_error_in_a_successful_post_does_not_claim_a_joined_tv() {
+    let server = Server::start(vec![
+        reply(200, r#"[[1,["onError",{"videoId":"abcdefghijk"}]]]"#),
+        reply(500, ""),
+    ])
+    .await;
+    let mut session = session_at(&server);
+    assert_eq!(session.play("abcdefghijk", 30).await, Err(Error::Failed));
+    assert!(!session.played());
+}
+
+#[tokio::test]
+async fn an_ad_or_another_video_does_not_confirm_our_playback() {
+    let server = Server::start(vec![
+        reply(200, ""),
+        reply(
+            200,
+            r#"[[1,["nowPlaying",{"videoId":"another_one","state":"1"}]]]"#,
+        ),
+        reply(
+            200,
+            r#"[[2,["adPlaying",{"adState":"1"}]],[3,["nowPlaying",{"videoId":"abcdefghijk","state":"1"}]]]"#,
+        ),
+        reply(500, ""),
+    ])
+    .await;
+    let mut session = session_at(&server);
+    assert_eq!(session.play("abcdefghijk", 0).await, Err(Error::Failed));
+    assert!(!session.played());
+}
+
+#[tokio::test]
 async fn a_video_youtube_did_not_take_does_not_make_the_tv_ours() {
     let server = Server::start(vec![reply(500, "")]).await;
     let mut session = session_at(&server);

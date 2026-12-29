@@ -298,6 +298,8 @@ TV portant le même nom.
    récepteurs Cast/DIAL (ou arrête la vidéo sur les TV qui ne permettent pas de
    la fermer ou associées par code) et restaure aussi localement la position de
    la TV.
+   Sur Google Cast, YouTFast laisse ouverte une session existante si la TV
+   n’a pas confirmé la lecture de la vidéo envoyée.
 
 Le point sur le bouton Cast signifie qu'un appareil est retenu. Un délai dépassé
 ou une erreur peut survenir après le démarrage sur la TV : vérifiez la TV avant

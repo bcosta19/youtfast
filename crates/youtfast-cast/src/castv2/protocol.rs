@@ -19,7 +19,7 @@ pub(super) struct YouTubeApp {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum YouTubeState {
     Absent,
-    Initializing,
+    Initializing(Option<String>),
     Ready(YouTubeApp),
 }
 
@@ -150,7 +150,7 @@ pub(super) fn parse_receiver_status(json: &Value) -> Result<ReceiverStatus, Erro
                         session_id: session_id.to_owned(),
                         transport_id: transport_id.to_owned(),
                     }),
-                    _ => YouTubeState::Initializing,
+                    _ => YouTubeState::Initializing(session_id.map(str::to_owned)),
                 };
                 break;
             }

@@ -45,13 +45,16 @@ are the distribution record.
 - Cancelling the cookies.txt dialog no longer signs you out, and only the file
   of the latest dialog signs in. An account whose session was stored is listed
   even when another sign-in started meanwhile.
+  A new sign-in also discards pending ratings and playlist choices from the
+  previous account.
 - **Retry** resumes where the video was left after it failed to open, and
   returns to the live edge of a live stream.
 - Show the error when a video resumed from another tab fails, instead of
-  leaving the player blank.
+  leaving the player blank. If the TV is playing, a local failure instead
+  reloads the video paused when you return to the computer.
 - Restoring a backup no longer marks videos that were never started as finished.
 - **Stop** on Google Cast closes only a YouTube session opened for YouTFast or
-  one where YouTube accepted its video, and sending another video no longer
+  one where the TV confirmed playback of its video. Sending another video no longer
   moves into a session that another device opened in its place.
 - Coming back from a TV uses the browser session while YouTube's bot check
   still requires it, and the check is also recognised when YouTube writes it

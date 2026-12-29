@@ -508,6 +508,8 @@ Cookies stay **only in the credential store and client memory**. They never
 enter library/settings files, caches, logs or error messages. Authentication
 failure invalidates private events from the **entire pending batch**, including
 ones preceding the failure; device imports and thumbnails remain independent.
+`PendingEvents` also checks the epoch before delivering each event: a file
+picker result can start a new sign-in partway through the batch.
 
 ## Downloads
 
@@ -585,7 +587,8 @@ Cast v2 (`castv2.rs`) probes port 8009, launches/joins YouTube (`233637DE`) to
 obtain its Lounge `screenId` via `urn:x-cast:com.google.youtube.mdx`, closes
 YouTube, and adjusts receiver volume; playback, seeking and SponsorBlock skips
 run over `lounge.rs` for all three routes. Stop closes only a session that is
-ours: the TV answered our `LAUNCH` with it, or YouTube accepted our video in it.
+ours: the TV answered our `LAUNCH` with it, or confirmed our video playing.
+A broadcast can complete a partial launch reply only for the same session ID.
 Otherwise it ends the local cast without sending STOP, and the TV may keep the
 YouTube app open. A new cast joins whatever YouTube session the TV shows, and
 replaces one whose screen expired; sending another video goes back only to the
@@ -597,7 +600,9 @@ Discovery alone never starts playback, and an AirPlay advert never authorizes
 AirPlay transport. While connected to a TV, opening videos routes directly to
 the TV, player/miniplayer/PiP/MPRIS (`now_playing`) controls forward to it, and
 disconnecting or stopping restores the TV's position locally without
-auto-playing. Lounge tokens live only in worker memory; only explicitly
+auto-playing. If the paused local load fails during the handoff, it is
+reloaded on return instead of interrupting the TV controls with a retry.
+Lounge tokens live only in worker memory; only explicitly
 code-paired TV screen IDs and names are stored locally in `Settings::linked_tvs`
 (with a **Forget** action). Account cookies, TV LAN addresses and raw transport
 errors are never persisted or logged.

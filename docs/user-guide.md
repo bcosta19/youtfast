@@ -252,6 +252,8 @@ name.
    computer. **Stop on TV** closes the YouTube app on Cast/DIAL receivers (or
    stops the video on TVs that do not support closing the app or are linked by
    code) and also restores the TV's position locally.
+   On Google Cast, YouTFast leaves an existing session open unless the TV
+   confirmed playback of the video you sent.
 
 The Cast button's dot means a target is retained. A timeout or error may occur
 after the TV starts: check the TV before sending again. The panel retains an

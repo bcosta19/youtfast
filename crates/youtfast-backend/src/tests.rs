@@ -5,6 +5,52 @@ use youtfast_core::model::{AccountSource, Channel, PageItems, Rating, Video};
 use youtfast_storage::library::Account;
 use youtfast_youtube::innertube::{self, Client};
 
+fn drain(backend: &Backend) -> Vec<Event> {
+    let mut pending = backend.poll();
+    std::iter::from_fn(|| pending.next_for(backend)).collect()
+}
+
+#[test]
+fn signing_in_from_the_picker_invalidates_the_rest_of_the_private_batch() {
+    let (backend, outgoing, _incoming) = scoped_backend(1);
+    let path = PathBuf::from("synthetic.txt");
+    for event in [
+        Event::CookiesPicked {
+            pick: 1,
+            path: path.clone(),
+        },
+        Event::Rating {
+            id: "same-video".into(),
+            result: Ok(Rating::Like),
+        },
+        Event::SaveTargets {
+            id: "same-video".into(),
+            result: Ok(Vec::new()),
+        },
+        Event::AccountRemoved(3),
+        Event::SignedIn(1),
+    ] {
+        outgoing.send((1, event)).unwrap();
+    }
+    let mut pending = backend.poll();
+    let Some(Event::CookiesPicked { path, .. }) = pending.next_for(&backend) else {
+        panic!("missing file selection");
+    };
+    backend.send(Command::AddAccount {
+        account: Account {
+            id: 2,
+            name: "Second".into(),
+            source: AccountSource::File,
+        },
+        method: SignInMethod::File(path),
+    });
+    assert!(matches!(
+        pending.next_for(&backend),
+        Some(Event::AccountRemoved(3))
+    ));
+    assert!(pending.next_for(&backend).is_none());
+}
+
 #[test]
 fn search_requests_keep_filters_kind_generation_and_session_epoch() {
     let (backend, _outgoing, mut incoming) = scoped_backend(7);
@@ -85,7 +131,7 @@ fn account_changes_drop_search_results_and_playing_playlist_pages_from_old_sessi
             ))
             .unwrap();
     }
-    let events = backend.poll();
+    let events = drain(&backend);
     assert_eq!(events.len(), 4);
     assert!(
         events
@@ -135,7 +181,7 @@ fn authentication_failure_invalidates_the_entire_search_and_playlist_batch() {
             },
         ))
         .unwrap();
-    let events = backend.poll();
+    let events = drain(&backend);
     assert_eq!(events.len(), 1);
     assert!(matches!(events[0], Event::SessionExpired(_)));
     assert!(matches!(incoming.try_recv(), Ok((4, Command::SignOut))));
@@ -207,7 +253,7 @@ fn a_playback_limit_pauses_inner_tube_even_across_session_epochs() {
     let status = backend.youtube_gate.status();
     outgoing.send((6, Event::YouTubeRequests(status))).unwrap();
     assert!(matches!(
-        backend.poll().as_slice(),
+        drain(&backend).as_slice(),
         [Event::YouTubeRequests(YouTubeRequestStatus::PausedUntil(_))]
     ));
     assert!(backend.begin_playback(true).is_err());
@@ -250,7 +296,7 @@ fn failed_authentication_invalidates_private_responses_before_and_after_it_in_th
             ))
             .unwrap();
         outgoing.send((0, Event::CheckAlerts)).unwrap();
-        assert_eq!(backend.poll().len(), 2);
+        assert_eq!(drain(&backend).len(), 2);
         assert!(matches!(incoming.try_recv(), Ok((2, Command::SignOut))));
     }
 }
@@ -285,7 +331,7 @@ fn temporary_restore_failure_invalidates_batch_without_forgetting_selection() {
             },
         ))
         .unwrap();
-    let events = backend.poll();
+    let events = drain(&backend);
     assert!(matches!(
         events.as_slice(),
         [Event::SessionUnavailable { id: 7, .. }]
@@ -369,7 +415,7 @@ fn changing_accounts_drops_old_private_responses_even_for_the_same_video() {
             .unwrap();
     }
     outgoing.send((0, Event::CheckAlerts)).unwrap();
-    assert_eq!(backend.poll().len(), 5);
+    assert_eq!(drain(&backend).len(), 5);
 }
 
 #[tokio::test]

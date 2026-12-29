@@ -439,7 +439,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
         let status = self.receiver_status(Instant::now() + IO_TIMEOUT).await?;
         let (app, origin) = match status.youtube {
             YouTubeState::Ready(app) => (app, ScreenOrigin::Joined),
-            YouTubeState::Initializing => {
+            YouTubeState::Initializing(_) => {
                 let (app, _) = self
                     .wait_for_youtube_ready(None, false, Instant::now() + LAUNCH_TIMEOUT)
                     .await?;
@@ -497,6 +497,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
         answer_only: bool,
         deadline: Instant,
     ) -> Result<(YouTubeApp, bool), Error> {
+        // Some receivers answer LAUNCH before the transport is ready, then
+        // supply it in a broadcast. Only the answered session can complete it.
+        let mut initializing = None;
         self.recv_until(deadline, |msg, json| {
             if msg.source == RECEIVER_ID && msg.namespace == NS_RECEIVER {
                 match json["type"].as_str() {
@@ -515,12 +518,22 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
                         let answered = match launch_rid.map(|rid| check_request_id(json, rid)) {
                             Some(RequestId::Invalid) => return Err(Error::InvalidResponse),
                             Some(RequestId::Matches) => true,
+                            Some(RequestId::Broadcast) if initializing.is_some() => {
+                                if let YouTubeState::Ready(app) =
+                                    parse_receiver_status(json)?.youtube
+                                    && initializing.as_ref() == Some(&app.session_id)
+                                {
+                                    return Ok(Some((app, true)));
+                                }
+                                return Ok(None);
+                            }
+                            _ if answer_only || initializing.is_some() => return Ok(None),
                             _ => false,
                         };
-                        if (answered || !answer_only)
-                            && let YouTubeState::Ready(app) = parse_receiver_status(json)?.youtube
-                        {
-                            return Ok(Some((app, answered)));
+                        match parse_receiver_status(json)?.youtube {
+                            YouTubeState::Initializing(id) if answered => initializing = id,
+                            YouTubeState::Ready(app) => return Ok(Some((app, answered))),
+                            _ => {}
                         }
                     }
                     _ => {}
@@ -588,7 +601,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
         let status = self.receiver_status(Instant::now() + IO_TIMEOUT).await?;
         let app = match status.youtube {
             YouTubeState::Absent => return Ok(Closed::Ended),
-            YouTubeState::Initializing => return Err(Error::Failed),
+            YouTubeState::Initializing(_) => return Err(Error::Failed),
             YouTubeState::Ready(app) => app,
         };
         if app.session_id != expected {

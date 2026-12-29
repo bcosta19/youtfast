@@ -248,6 +248,20 @@ impl State {
         })
     }
 
+    /// Disconnect takes the session before the TV returns its position.
+    /// Unlike autoplay suppression, this ends when local playback is restored.
+    pub(super) fn holds_local_playback(&self, generation: u64) -> bool {
+        self.local_handoff == Some(generation)
+            && (self
+                .session
+                .as_ref()
+                .is_some_and(|s| s.confirmed && s.generation == generation)
+                || matches!(
+                    self.pending,
+                    Some(Pending::Disconnect { generation: Some(g), .. }) if g == generation
+                ))
+    }
+
     pub fn allows_local_autoplay(&self, generation: u64) -> bool {
         self.local_handoff != Some(generation)
     }

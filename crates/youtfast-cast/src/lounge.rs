@@ -26,7 +26,7 @@ struct Status {
 
 impl Status {
     fn playing(&self, video: &str) -> bool {
-        self.video.as_deref() == Some(video) && self.state == Some(1)
+        self.video.as_deref() == Some(video) && self.state == Some(1) && !self.ad
     }
 
     fn sponsor_target(
@@ -35,7 +35,7 @@ impl Status {
         segments: &[youtfast_core::model::Segment],
         categories: &youtfast_core::model::SponsorCategories,
     ) -> Option<f64> {
-        if self.video.as_deref() != Some(video) || self.state != Some(1) || self.ad {
+        if !self.playing(video) {
             return None;
         }
         super::sponsor_target(self.seconds?, segments, categories)
@@ -239,12 +239,12 @@ impl Session {
             ],
         )
         .await?;
-        self.played = true;
         tokio::time::sleep(Duration::from_secs(1)).await;
         self.command("getNowPlaying", &[]).await?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         while tokio::time::Instant::now() < deadline {
             if self.status.playing(video) {
+                self.played = true;
                 return Ok(());
             }
             tokio::time::sleep(Duration::from_millis(750)).await;
@@ -253,8 +253,8 @@ impl Session {
         Err(Error::Unconfirmed)
     }
 
-    /// Whether YouTube accepted a video for this screen, which makes what the
-    /// TV shows ours.
+    /// Whether the TV has confirmed playback of any video we requested
+    /// during this session. A successful setPlaylist alone is not enough.
     pub fn played(&self) -> bool {
         self.played
     }

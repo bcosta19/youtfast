@@ -58,6 +58,20 @@ pub struct Backend {
     downloads_gate: Arc<SaveGate>,
 }
 
+/// An owned frame batch. Handling one event can change the session before
+/// the interface asks for the next one.
+pub struct PendingEvents(std::vec::IntoIter<(u64, Event)>);
+
+impl PendingEvents {
+    pub fn next_for(&mut self, backend: &Backend) -> Option<Event> {
+        self.0.find_map(|(epoch, event)| {
+            event
+                .current(epoch, backend.session_epoch())
+                .then_some(event)
+        })
+    }
+}
+
 impl Backend {
     /// The latest memory-pressure sample.
     pub fn memory_pressure(&self) -> bool {
@@ -128,8 +142,9 @@ impl Backend {
         }
     }
 
-    /// Every event that arrived since the last call.
-    pub fn poll(&self) -> Vec<Event> {
+    /// Process authentication failures across the whole batch before
+    /// delivering anything, including events that preceded a failure.
+    pub fn poll(&self) -> PendingEvents {
         let events: Vec<_> = self
             .events
             .try_iter()
@@ -152,10 +167,7 @@ impl Backend {
                 Some((epoch, event))
             })
             .collect();
-        events
-            .into_iter()
-            .filter_map(|(epoch, event)| event.current(epoch, self.epoch.get()).then_some(event))
-            .collect()
+        PendingEvents(events.into_iter())
     }
 }
 

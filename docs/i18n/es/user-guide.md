@@ -285,6 +285,8 @@ distinguen televisores con el mismo nombre.
    de YouTube en receptores Cast/DIAL (o detiene el vídeo en TV que no permiten
    cerrarla o vinculadas por código) y también restaura la posición de la TV
    localmente.
+   En Google Cast, YouTFast deja abierta una sesión existente si la TV no
+   confirmó la reproducción del vídeo que enviaste.
 
 El punto del botón de transmisión indica que se conserva un destino. Puede
 producirse un tiempo de espera agotado o un error después de que la TV empiece:

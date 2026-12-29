@@ -291,6 +291,8 @@ Verbindungsoptionen. Lokale IP-Adressen unterscheiden TVs mit demselben Namen.
    Cast-/DIAL-Empfängern (oder stoppt das Video auf TVs, die das Schließen nicht
    erlauben oder per Code verknüpft sind) und stellt ebenfalls die TV-Position
    lokal wieder her.
+   Bei Google Cast lässt YouTFast eine bestehende Sitzung geöffnet, wenn der TV
+   die Wiedergabe des gesendeten Videos nicht bestätigt hat.
 
 Der Punkt an der Cast-Schaltfläche bedeutet, dass ein Ziel gemerkt ist. Eine
 Zeitüberschreitung oder ein Fehler kann auftreten, nachdem der TV bereits
