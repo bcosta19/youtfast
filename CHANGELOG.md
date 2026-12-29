@@ -62,13 +62,19 @@ are the distribution record.
 - Pausing downloads right after cancelling one no longer leaves its files behind.
 - Home and playlist cards in YouTube's older layout keep their publish date, and
   the ones YouTube marks as Shorts are recognised.
+- Player, cookies.txt, export and download-save errors show in the interface
+  language, and an invalid cookies.txt or missing Python is reported as such.
 - The local log names the YouTube item types the app does not recognise.
+- **Loop video** is no longer ticked for a Short played from a playlist,
+  SponsorBlock colours in Settings match the seek bar, and the shortcuts list
+  shows `h` / `l` for grid columns.
 
 ### Changed
 
 - In local For you recommendations, a finished video counts more than a partly
   watched one.
-- Device sync refuses IPv6 addresses, which never connected.
+- Device sync refuses IPv6 addresses, which never connected, and no longer
+  blames the pairing key whenever the other device closes the connection.
 
 ## [0.15.0] - 2026-12-25
 

@@ -151,7 +151,7 @@ pub(crate) fn show(
                                 ui.label(
                                     egui::RichText::new(item.category.to_uppercase())
                                         .font(theme::semibold(11.0))
-                                        .color(palette.dim),
+                                        .color(palette.secondary),
                                 );
                             });
                             last_category = Some(item.category.as_str());

@@ -148,6 +148,34 @@ fn the_shortcuts_modal_follows_a_resized_window() {
 }
 
 #[test]
+fn the_shortcuts_modal_lists_both_grid_column_bindings() {
+    let ctx = egui::Context::default();
+    youtfast_appearance::theme::install_fonts(&ctx);
+    let mut state = State {
+        keys_open: true,
+        ..State::default()
+    };
+    let mut listed = false;
+    for _ in 0..3 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(1280.0, 800.0),
+                )),
+                ..Default::default()
+            },
+            |_| keys_overlay(&ctx, &mut state),
+        );
+        listed = output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "← / → · h / l")
+        });
+        output.textures_delta.clear();
+    }
+    assert!(listed);
+}
+
+#[test]
 fn wheel_notches_scroll_at_the_platform_step() {
     let ctx = egui::Context::default();
     youtfast_appearance::theme::install_fonts(&ctx);

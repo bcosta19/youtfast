@@ -8,6 +8,7 @@ use youtfast_i18n::{Locale, format as trf, gettext as tr};
 use youtfast_app::player::PictureStatus;
 use youtfast_app::{Action, State};
 use youtfast_appearance::theme;
+use youtfast_core::model::Video;
 use youtfast_core::util;
 use youtfast_mpv::{Status, VideoSurface};
 
@@ -16,6 +17,13 @@ const SPINNER_FRAME: Duration = Duration::from_millis(33);
 
 /// The gradient behind them, taller than the strip.
 const SHADE: f32 = 140.0;
+
+/// The context menu's "Loop video": whether it is ticked, and whether it can
+/// be changed. A Short that loops by itself stays ticked.
+fn loop_menu(state: &State, video: &Video) -> (bool, bool) {
+    let short_loops = state.loops_short(video);
+    (state.playback_loop || short_loops, !short_loops)
+}
 
 pub(super) fn video_context_menu(
     response: &egui::Response,
@@ -42,10 +50,10 @@ pub(super) fn video_context_menu(
             )));
             ui.close();
         }
-        let mut looping = state.playback_loop || video.short;
+        let (mut looping, enabled) = loop_menu(state, video);
         if ui
             .add_enabled(
-                !video.short,
+                enabled,
                 egui::Checkbox::new(&mut looping, tr(locale, "Loop video")),
             )
             .changed()
@@ -351,6 +359,18 @@ pub(super) fn shade(ui: &Ui, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_loops_by_itself_only_outside_a_playlist() {
+        let mut short = Video::from_id("aaaaaaaaaaa".into());
+        short.short = true;
+        let mut state = State::default();
+        assert_eq!(loop_menu(&state, &short), (true, false));
+        state.playing_playlist = Some("local-1".into());
+        assert_eq!(loop_menu(&state, &short), (false, true));
+        state.playback_loop = true;
+        assert_eq!(loop_menu(&state, &short), (true, true));
+    }
 
     #[test]
     fn the_spinner_covers_the_gap_before_the_first_frame() {

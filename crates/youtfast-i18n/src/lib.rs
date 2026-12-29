@@ -129,6 +129,11 @@ pub fn message(locale: Locale, text: &str) -> Cow<'_, str> {
             "Could not save the settings: {error}",
         ),
         (
+            "Could not save the downloads: ",
+            "Could not save the downloads: {error}",
+        ),
+        ("Could not start mpv: ", "Could not start mpv: {error}"),
+        (
             "The account was removed, but its session could not be deleted from the keyring: ",
             "The account was removed, but its session could not be deleted from the keyring: {error}",
         ),
@@ -254,6 +259,36 @@ mod tests {
             ),
             "A transcrição recebida é inválida."
         );
+    }
+
+    #[test]
+    fn messages_from_below_the_interface_are_translated_in_every_language() {
+        for &locale in Locale::ALL.iter().skip(1) {
+            for text in [
+                "This window has no OpenGL context for video",
+                "This window has no Metal context for video",
+                "This is not a cookies.txt file (Netscape format).",
+                "These cookies have no signed-in YouTube session. Sign in to youtube.com before exporting them.",
+                "Could not run Python for yt-dlp.",
+                "The library exceeds the backup limit of 20,000 subscriptions.",
+                "The library exceeds the backup limit of 1,000 history entries.",
+                "The library exceeds the backup limit of 5,000 Watch later videos.",
+                "The library backup exceeds the 64 MiB size limit.",
+                "Could not serialize the library backup.",
+                "Could not resolve the export destination.",
+                "Choose an export destination other than YouTFast’s library or settings file.",
+                "This is Takeout's HTML history. Export it again with JSON chosen as the history format.",
+                "The other device closed the connection. Check that both use the same key, then try again.",
+            ] {
+                assert_ne!(message(locale, text), text, "{locale:?}: {text}");
+            }
+            for prefix in ["Could not start mpv: ", "Could not save the downloads: "] {
+                let text = format!("{prefix}synthetic detail");
+                let translated = message(locale, &text);
+                assert!(!translated.starts_with(prefix), "{locale:?}: {translated}");
+                assert!(translated.ends_with("synthetic detail"), "{translated}");
+            }
+        }
     }
 
     #[test]

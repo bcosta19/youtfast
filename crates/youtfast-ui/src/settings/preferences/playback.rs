@@ -138,7 +138,7 @@ pub(crate) fn playback(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
                                             ui.painter().circle_filled(
                                                 dot_rect.center(),
                                                 4.5,
-                                                sponsor_category_color(category),
+                                                widgets::sponsor_color(category),
                                             );
                                         }
                                         ui.label(
@@ -254,17 +254,4 @@ pub(crate) fn playback(ui: &mut Ui, state: &State, actions: &mut Vec<Action>) {
             );
         });
     });
-}
-
-fn sponsor_category_color(category: SponsorCategory) -> egui::Color32 {
-    match category {
-        SponsorCategory::Sponsor => egui::Color32::from_rgb(0x30, 0xd1, 0x58),
-        SponsorCategory::Selfpromo => egui::Color32::from_rgb(0xff, 0xd6, 0x0a),
-        SponsorCategory::Interaction => egui::Color32::from_rgb(0xbf, 0x5a, 0xf2),
-        SponsorCategory::Intro => egui::Color32::from_rgb(0x5a, 0xc8, 0xfa),
-        SponsorCategory::Outro => egui::Color32::from_rgb(0x0a, 0x84, 0xff),
-        SponsorCategory::Preview => egui::Color32::from_rgb(0x64, 0xd2, 0xff),
-        SponsorCategory::MusicOfftopic => egui::Color32::from_rgb(0xff, 0x9f, 0x0a),
-        SponsorCategory::Filler => egui::Color32::from_rgb(0xac, 0x8e, 0x68),
-    }
 }

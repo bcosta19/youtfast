@@ -472,3 +472,16 @@ fn signed_out_cookies_are_refused() {
     );
     assert!(cookie_header("<html>not cookies</html>").is_err());
 }
+
+#[test]
+fn account_errors_written_here_reach_the_interface_unchanged() {
+    use youtfast_core::privacy::safe_error;
+
+    for message in [
+        cookie_header("<html>not cookies</html>").unwrap_err(),
+        cookie_header("").unwrap_err(),
+        "Could not run Python for yt-dlp.".to_owned(),
+    ] {
+        assert_eq!(safe_error(&message), message);
+    }
+}

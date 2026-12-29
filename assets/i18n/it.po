@@ -2242,8 +2242,8 @@ msgstr "La sincronizzazione dispositivi si connette solo a indirizzi di rete pri
 msgid "Could not reach the other device. Check that YouTFast is open with Device sync enabled and that both devices are on the same Tailscale, NetBird, or local network."
 msgstr "Impossibile raggiungere l'altro dispositivo. Verifica che YouTFast sia aperto con la sincronizzazione dispositivi attiva e che entrambi i dispositivi siano sulla stessa rete Tailscale, NetBird o locale."
 
-msgid "The other device rejected the pairing key. Check that both devices use the same key."
-msgstr "L'altro dispositivo ha rifiutato la chiave di abbinamento. Verifica che entrambi i dispositivi utilizzino la stessa chiave."
+msgid "The other device closed the connection. Check that both use the same key, then try again."
+msgstr "L'altro dispositivo ha chiuso la connessione. Verifica che entrambi usino la stessa chiave, poi riprova."
 
 msgid "The other device uses an incompatible sync version. Update YouTFast on both devices."
 msgstr "L'altro dispositivo utilizza una versione di sincronizzazione incompatibile. Aggiorna YouTFast su entrambi i dispositivi."
@@ -2807,3 +2807,48 @@ msgstr "Ricarica pagina (Ctrl+R)"
 
 msgid "Refresh page (Cmd+R)"
 msgstr "Ricarica pagina (Cmd+R)"
+
+msgid "This window has no OpenGL context for video"
+msgstr "Questa finestra non ha un contesto OpenGL per il video"
+
+msgid "This window has no Metal context for video"
+msgstr "Questa finestra non ha un contesto Metal per il video"
+
+msgid "Could not start mpv: {error}"
+msgstr "Impossibile avviare mpv: {error}"
+
+msgid "Could not save the downloads: {error}"
+msgstr "Impossibile salvare i download: {error}"
+
+msgid "This is not a cookies.txt file (Netscape format)."
+msgstr "Questo non è un file cookies.txt (formato Netscape)."
+
+msgid "These cookies have no signed-in YouTube session. Sign in to youtube.com before exporting them."
+msgstr "Questi cookie non contengono una sessione YouTube con accesso effettuato. Accedi a youtube.com prima di esportarli."
+
+msgid "Could not run Python for yt-dlp."
+msgstr "Impossibile eseguire Python per yt-dlp."
+
+msgid "The library exceeds the backup limit of 20,000 subscriptions."
+msgstr "La raccolta supera il limite di backup di 20.000 iscrizioni."
+
+msgid "The library exceeds the backup limit of 1,000 history entries."
+msgstr "La raccolta supera il limite di backup di 1.000 voci della cronologia."
+
+msgid "The library exceeds the backup limit of 5,000 Watch later videos."
+msgstr "La raccolta supera il limite di backup di 5.000 video in Guarda più tardi."
+
+msgid "The library backup exceeds the 64 MiB size limit."
+msgstr "Il backup della raccolta supera il limite di dimensione di 64 MiB."
+
+msgid "Could not serialize the library backup."
+msgstr "Impossibile serializzare il backup della raccolta."
+
+msgid "Could not resolve the export destination."
+msgstr "Impossibile determinare la destinazione dell'esportazione."
+
+msgid "Choose an export destination other than YouTFast’s library or settings file."
+msgstr "Scegli una destinazione di esportazione diversa dal file della raccolta o delle impostazioni di YouTFast."
+
+msgid "This is Takeout's HTML history. Export it again with JSON chosen as the history format."
+msgstr "Questa è la cronologia di Takeout in HTML. Esportala di nuovo scegliendo JSON come formato della cronologia."

@@ -8,11 +8,12 @@ use youtfast_i18n::{Locale, format as trf, gettext as tr};
 
 use super::overlays::bubble;
 use super::{Mode, control_button, remember_control_focus};
+use crate::widgets::sponsor_color;
 use youtfast_app::player::{LIVE_BEHIND, at_live_edge, captions_offered, speed_label};
 use youtfast_app::{Action, PlayerMenu, State};
 use youtfast_appearance::icons::Icon;
 use youtfast_appearance::theme;
-use youtfast_core::model::{Fetch, Segment, SponsorBehavior, Video};
+use youtfast_core::model::{Fetch, Segment, SponsorBehavior, SponsorCategory, Video};
 use youtfast_core::util;
 use youtfast_mpv::Status;
 
@@ -679,18 +680,9 @@ pub(super) fn seek_bar(
     }
 }
 
-/// SponsorBlock's colours, by category.
+/// A segment's colour; a category this version does not know takes filler's.
 fn segment_color(segment: &Segment) -> Color32 {
-    match segment.category.as_str() {
-        "sponsor" => Color32::from_rgb(0x00, 0xd4, 0x00),
-        "selfpromo" => Color32::from_rgb(0xff, 0xff, 0x00),
-        "interaction" => Color32::from_rgb(0xcc, 0x00, 0xff),
-        "intro" => Color32::from_rgb(0x00, 0xff, 0xff),
-        "outro" => Color32::from_rgb(0x02, 0x02, 0xed),
-        "preview" => Color32::from_rgb(0x00, 0x8f, 0xd6),
-        "music_offtopic" => Color32::from_rgb(0xff, 0x99, 0x00),
-        _ => Color32::from_rgb(0x73, 0x00, 0xff),
-    }
+    sponsor_color(SponsorCategory::parse(&segment.category).unwrap_or(SponsorCategory::Filler))
 }
 
 #[cfg(test)]
@@ -698,6 +690,19 @@ mod tests {
     use super::*;
     use youtfast_core::model::{Chapter, Details};
     use youtfast_mpv::Subtitle;
+
+    #[test]
+    fn seek_bar_segments_use_the_settings_legend_colours() {
+        for category in SponsorCategory::ALL {
+            let segment = Segment {
+                category: category.as_str().into(),
+                start: 0.0,
+                end: 1.0,
+                action: Default::default(),
+            };
+            assert_eq!(segment_color(&segment), sponsor_color(category));
+        }
+    }
 
     #[test]
     fn next_hint_translates_interface_text_and_preserves_the_video_title() {

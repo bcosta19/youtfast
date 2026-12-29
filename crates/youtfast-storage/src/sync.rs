@@ -46,7 +46,7 @@ pub const ERR_PRIVATE_ONLY: &str =
     "Device sync only connects to private network, Tailscale, or NetBird addresses.";
 pub const ERR_UNREACHABLE: &str = "Could not reach the other device. Check that YouTFast is open with Device sync enabled and that both devices are on the same Tailscale, NetBird, or local network.";
 pub const ERR_KEY_REJECTED: &str =
-    "The other device rejected the pairing key. Check that both devices use the same key.";
+    "The other device closed the connection. Check that both use the same key, then try again.";
 pub const ERR_INCOMPATIBLE_VERSION: &str =
     "The other device uses an incompatible sync version. Update YouTFast on both devices.";
 pub const ERR_SIZE_LIMIT: &str = "The library exceeds the 64 MiB sync limit.";

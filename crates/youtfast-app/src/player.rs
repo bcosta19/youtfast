@@ -330,7 +330,7 @@ pub fn at_live_edge(watching_live: bool, status: &mpv::Status) -> bool {
 
 impl State {
     /// Shorts loop by default only outside playlist playback.
-    pub(super) fn loops_short(&self, video: &Video) -> bool {
+    pub fn loops_short(&self, video: &Video) -> bool {
         video.short && self.playing_playlist.is_none()
     }
 

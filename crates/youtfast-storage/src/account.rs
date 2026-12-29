@@ -177,7 +177,7 @@ async fn extract(spec: &str, what: &str) -> Result<String, String> {
         .kill_on_drop(true)
         .output()
         .await
-        .map_err(|error| format!("could not run Python for yt-dlp: {error}"))?;
+        .map_err(|_| "Could not run Python for yt-dlp.".to_owned())?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {
         // stderr is yt-dlp's and Python's text, not ours: it is matched

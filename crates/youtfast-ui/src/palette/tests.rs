@@ -322,6 +322,32 @@ fn matching_items_finds_history_by_channel_and_settings_by_group() {
 }
 
 #[test]
+fn category_headings_use_the_readable_secondary_colour() {
+    let ctx = egui::Context::default();
+    theme::install_fonts(&ctx);
+    let mut state = sample_state();
+    open(&ctx, &mut state);
+    let mut heading = None;
+    for _ in 0..3 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0))),
+                ..Default::default()
+            },
+            |ui| super::super::frame(ui, &mut state, None, None, &mut Vec::new()),
+        );
+        heading = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "VIEW" => {
+                Some(text.galley.job.sections[0].format.color)
+            }
+            _ => None,
+        });
+        output.textures_delta.clear();
+    }
+    assert_eq!(heading, Some(state.palette.secondary));
+}
+
+#[test]
 fn keyboard_arrows_enter_and_escape_navigate_and_execute_in_modal() {
     let ctx = egui::Context::default();
     theme::install_fonts(&ctx);

@@ -254,7 +254,7 @@ impl App {
             }
             Err(error) => {
                 log::error!("could not start mpv: {error}");
-                self.state.player_error = Some(format!("Could not start mpv ({error})"));
+                self.state.player_error = Some(format!("Could not start mpv: {error}"));
             }
         }
     }

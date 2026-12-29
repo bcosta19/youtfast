@@ -32,12 +32,27 @@ use egui::{Color32, CornerRadius, CursorIcon, Rect, Response, Sense, Stroke, Ui,
 
 use youtfast_app::{Action, State};
 use youtfast_appearance::theme::{self, Palette, RADIUS};
-use youtfast_core::model::{Channel, Fetch};
+use youtfast_core::model::{Channel, Fetch, SponsorCategory};
 use youtfast_core::util;
 
 /// YouTube's membership gold, fixed so it stays gold on the dark overlay in
 /// light themes too.
 pub(crate) const MEMBERS_GOLD: Color32 = Color32::from_rgb(0xff, 0xd6, 0x0a);
+
+/// SponsorBlock's colours, by category: the seek bar's segments and their
+/// legend in Settings.
+pub(crate) fn sponsor_color(category: SponsorCategory) -> Color32 {
+    match category {
+        SponsorCategory::Sponsor => Color32::from_rgb(0x00, 0xd4, 0x00),
+        SponsorCategory::Selfpromo => Color32::from_rgb(0xff, 0xff, 0x00),
+        SponsorCategory::Interaction => Color32::from_rgb(0xcc, 0x00, 0xff),
+        SponsorCategory::Intro => Color32::from_rgb(0x00, 0xff, 0xff),
+        SponsorCategory::Outro => Color32::from_rgb(0x02, 0x02, 0xed),
+        SponsorCategory::Preview => Color32::from_rgb(0x00, 0x8f, 0xd6),
+        SponsorCategory::MusicOfftopic => Color32::from_rgb(0xff, 0x99, 0x00),
+        SponsorCategory::Filler => Color32::from_rgb(0x73, 0x00, 0xff),
+    }
+}
 
 /// The height of one line of body text.
 pub fn line(ui: &Ui) -> f32 {

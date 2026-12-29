@@ -54,7 +54,7 @@ fn body(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) {
     );
     ui.add_space(10.0);
     if let Some(error) = cast.error {
-        ui.colored_label(palette.accent, message(locale, error.message()));
+        ui.colored_label(palette.red, message(locale, error.message()));
         ui.add_space(8.0);
     }
     if cast.busy() {
@@ -477,6 +477,37 @@ mod tests {
             );
             assert_eq!(actions, vec![Action::Cast(expected)]);
         }
+    }
+
+    #[test]
+    fn errors_use_the_error_colour() {
+        let ctx = egui::Context::default();
+        youtfast_appearance::theme::install_fonts(&ctx);
+        let mut state = State::default();
+        state.cast.open = true;
+        state.cast.error = Some(youtfast_cast::Error::Unavailable);
+        let expected = youtfast_cast::Error::Unavailable.message();
+        let mut color = None;
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 800.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| show(ui.ctx(), &mut state, &mut Vec::new()),
+            );
+            color = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == expected => {
+                    Some(text.galley.job.sections[0].format.color)
+                }
+                _ => None,
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(color, Some(state.palette.red));
     }
 
     #[test]

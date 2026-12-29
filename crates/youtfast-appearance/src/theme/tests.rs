@@ -36,6 +36,7 @@ fn built_in_text_and_letter_avatars_meet_wcag_aa() {
                     palette.surface,
                     palette.surface_hover,
                     palette.surface_active,
+                    palette.overlay,
                 ] {
                     check_contrast(foreground, background);
                 }

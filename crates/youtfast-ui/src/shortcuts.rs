@@ -167,7 +167,7 @@ pub(super) fn keys_overlay(ctx: &egui::Context, state: &mut State) {
                 ("q", "Add to queue"),
                 ("w", "Watch later"),
                 ("x", "Select"),
-                ("← / →", "Grid columns"),
+                ("← / → · h / l", "Grid columns"),
                 ("Ctrl/Cmd+A", "Select all"),
                 ("Shift+click", "Select range"),
                 ("Ctrl/Cmd+click", "Open in new tab"),

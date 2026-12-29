@@ -245,6 +245,12 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_sync_connection_keeps_its_message() {
+        let message = youtfast_storage::sync::ERR_KEY_REJECTED;
+        assert_eq!(safe_error(message), message);
+    }
+
+    #[test]
     fn logs_and_user_errors_never_echo_external_activity_or_credentials() {
         let sensitive = "video123456 private-account browser:private-profile https://youtube.com/watch?v=video123456 Cookie: SAPISID=synthetic-secret imported-title";
         for target in [
