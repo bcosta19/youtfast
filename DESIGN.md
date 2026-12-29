@@ -56,30 +56,38 @@ The video rectangle is always black.
 
 ## Shape
 
+Geometry comes from the active style's `StyleSpec` (`appearance::theme::style`).
+The measures in this document are Classic's; the default, Cupertino, has a 50 px
+top bar, a 232 px sidebar with a 66 px rail, 14 px cards, 8 px controls and
+hairline dividers.
+
 - Corners: `theme::RADIUS` (8) on cards, rows, thumbnails, menus; widgets
   6; badges `RADIUS_SMALL` (4); buttons, chips and the search field are
   pills (radius half their height); avatars are round.
 - No borders on containers: sections sit on the page under a heading,
-  cards are fills. 1 px `outline` only around menus, toasts and modals.
+  cards are fills. 1 px `outline` around menus, toasts and modals; other
+  styles may add hairlines or sharp borders (`hairline_dividers`,
+  `sharp_borders`).
 - Spacing: 8 px between items, 12 px inside cards, 24 px page padding,
   16–24 px between sections.
 
 ## The shell
 
 - **Top bar** (56 px, `panel`): the sidebar toggle, wordmark when space
-  allows, back/forward arrows, centred search field, explicit search button,
-  shortcut help, notifications and account. Enter searches or opens a link;
-  `/` focuses the field. English is the default interface language. Settings
+  allows, back, forward and refresh; the centred search field (with a separate
+  search button in Classic, a submit icon inside the field in other styles);
+  and at the right shortcut help, notifications, downloads (when enabled or
+  not empty), Cast to TV and account. Enter searches or opens a link; `/`
+  focuses the field. English is the default interface language. Settings
   offers English, Português (Brasil), Español, Français, Deutsch and Italiano,
   applied immediately and saved. Bundled
   gettext catalogs localize app controls and messages without translating
   video content or changing caption preferences.
-- **Sidebar** (`panel`, 240 px): the `YouTFast` wordmark and the collapse
-  toggle, then nav items (icon + label, 40 px, rounded `surface` fill when
-  current, `surface_hover` on hover): Home, Subscriptions, History, Watch
-  later, Liked and Playlists (signed in), Notifications (with its count as
-  an `accent` pill), then the account and Settings (with an `accent` `!` badge
-  when a release update is available). Under them, a
+- **Sidebar** (`panel`, 240 px): nav items (icon + label, 40 px, rounded
+  `surface` fill when current, `surface_hover` on hover): Home, Subscriptions,
+  History, Watch later, Liked and Playlists (signed in), Notifications (with
+  its count as an `accent` pill), then the account and Settings (with an
+  `accent` `1` badge when a release update is available). Under them, a
   `Subscriptions` section lists the channels followed (round avatar, name).
   Settings → Sidebar hides or reorders these buttons (Account and Settings
   always stay); number keys 1–9 jump to the buttons as drawn, in that order.
@@ -107,7 +115,7 @@ The video rectangle is always black.
   results larger, up to 360 wide and never more than half the row), then
   the title, the channel and `views · age`. The duration sits in the
   thumbnail's corner on a dark badge (LIVE on `red`); a watched video shows
-  a red bar along the thumbnail's bottom edge.
+  an `accent` bar along the thumbnail's bottom edge.
 - Keyboard: `j`/`k` move the selected row or card (a
   `surface_active` fill; it scrolls into view), `↓`/`↑` scroll the active page
   vertically, Enter opens the selected item, and `g`/`G` go to the top or
@@ -116,8 +124,9 @@ The video rectangle is always black.
   `surface_hover`; a click opens.
 - Lists of channels are rows with a round avatar, the name, and the
   controls at the end.
-- Loading: egui's spinner and `Loading <what>…` in `secondary`. Empty: a
-  centred title in `text` and what would fill it in `secondary`. Failed:
+- Loading: listings show `Loading <what>…` in `secondary` over placeholder
+  cards or rows; the player, dialogs and other short waits use a spinner.
+  Empty: a centred title in `text` and what would fill it in `secondary`. Failed:
   the error in `red` and a `Retry` button.
 
 ## Controls
@@ -173,9 +182,9 @@ The video rectangle is always black.
   the large thumbnail layout (thumbnail spanning half the column, up to
   360 px). Queue entries keep the compact rows and offer drag reordering and
   explicit move/remove controls. The mini player is a compact frameless
-  16:9 rounded video box (`280×157.5`) anchored to the bottom-right corner,
-  showing Play/Pause and Close controls on hover and returning to the watch
-  page when clicked.
+  16:9 rounded video box, 40% of the window's width within 220–360 px and
+  resizable, anchored to the bottom-right corner, showing its playback and
+  close controls on hover and returning to the watch page when clicked.
 - **Shorts**: a portrait stage, an action rail and next/previous navigation;
   wheel events are throttled to avoid skipping multiple videos at once.
 
@@ -216,8 +225,12 @@ The video rectangle is always black.
 
 - Hover, focus, selected, disabled (`dim`), loading (spinner), empty,
   error, on every list and control.
-- Motion: the theme change's reveal, egui's short hover fades
-  (`animation_time` 0.12), the spinner, toasts appearing. Nothing else.
+- Motion, short and at the style's `animation_time` (0.12 in Classic, 0.22 in
+  Cupertino): the theme change's reveal; hover and press fades, with the
+  style's card lift and press inset (`hover_lift`, `press_inset`); switches,
+  segmented controls' sliding thumb, field focus and tab hover and selection;
+  the sidebar folding (where the style animates it) and the settings index
+  marker; player overlays; the spinner; toasts appearing.
 
 ## History setting
 

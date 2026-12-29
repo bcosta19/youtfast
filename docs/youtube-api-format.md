@@ -25,10 +25,13 @@ token builders live in `crates/youtfast-youtube/src/innertube/`.
 - **Silently empty or wrong page.** YouTube accepts the request, but an item no
   longer fits the readers in `crates/youtfast-youtube/src/innertube/`, which
   skip it, so a tab can come back empty ("No playlists"), or a field can take
-  another field's value, with no error. Renderers in an item list that no
-  reader recognises are logged (`items::UnrecognisedItems`), with a warning
-  when the page yielded nothing. A wrong `params` can also make YouTube answer
-  with another tab than the one asked for.
+  another field's value, with no error. In video, channel, playlist and history
+  listings (search, channel tabs, subscriptions, related), renderers in an item
+  list that no reader recognises are logged (`items::UnrecognisedItems`), with
+  a warning when the page yielded nothing; Home, playlist contents and comments
+  report nothing, and a known renderer that fails to parse is dropped without a
+  word. A wrong `params` can also make YouTube answer with another tab than the
+  one asked for.
 
 Recorded responses keep passing after YouTube changes. Only a live request
 shows a new format: `cargo test -p youtfast-youtube -- --ignored` covers the
@@ -140,7 +143,7 @@ public endpoints.
   Our own reader of the first Home page never read an avatar, and rustypipe's
   lockup type had no `image` field, so serde dropped it on every later page.
 - **Fix:** `from_lockup` and `from_renderer` in
-  `crates/youtfast-youtube/src/innertube/home.rs`; `LockupViewModelMetadataInner` and
+  `crates/youtfast-youtube/src/innertube/items.rs`; `LockupViewModelMetadataInner` and
   `map_lockup` in the fork's `src/client/response/video_item.rs`.
 - **Tests:** `yt6_a_video_lockup_keeps_its_channels_avatar`,
   `yt6_a_video_lockup_with_another_image_is_still_read`.
@@ -246,9 +249,8 @@ public endpoints.
   labeled view count. `lockup_stats` scans up to 32 non-channel metadata parts
   in a single pass without collecting, classifying exact age/schedule strings,
   labeled or bare counts, or another date wording, and `parse_relative_age`
-  uses checked multiplication and requires `"ago"`. `home::from_lockup`
-  delegates to the canonical `items::from_lockup` instead of repeating the
-  positional read.
+  uses checked multiplication and requires `"ago"`. The Home feed reads its
+  cards with the same `items::from_lockup`.
 - **Tests:** `yt10_a_members_only_channel_lockup_keeps_its_age`,
   `yt10_a_scheduled_card_keeps_its_date_and_views`,
   `yt10_an_unlinked_channel_name_is_not_read_as_a_view_count`,
@@ -273,6 +275,8 @@ public endpoints.
   `crates/youtfast-youtube/src/innertube/client.rs` checks the wording in
   both fields. The HTTP reader maps a bot check to a controlled rate-limit
   error and opens the shared circuit, without reporting an expired session.
+  It matches `not a bot`, so the wording with a typographic apostrophe
+  (`you’re`) is recognised too (not checked live).
 - **Tests:** `yt11_a_bot_check_in_http_200_playability_reason_is_a_request_limit`,
   `yt11_a_bot_check_in_http_403_error_message_is_not_an_account_rejection`,
   and `yt11_a_sign_in_reason_without_bot_check_wording_is_not_a_request_limit`

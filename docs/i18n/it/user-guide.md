@@ -288,7 +288,7 @@ disattivati finché la riproduzione non è confermata).
 Le destinazioni Google Cast sono Chromecast, Google TV Streamer e le TV Google
 TV, Android TV, LG, Samsung compatibili e altre TV con Cast attivo. Il supporto
 dipende dal modello e dal firmware esatti, non dalla marca. Gli altoparlanti
-solo audio e i gruppi di altoparlanti sono esclusi tramite i flag di capacità
+solo audio e i gruppi di altoparlanti sono esclusi dai risultati di ricerca tramite i flag di capacità
 Cast e il nome del modello. Una TV che non comunica il volume (per esempio,
 uscita HDMI-ARC a volume fisso) mantiene il volume sul proprio telecomando. Le
 destinazioni DIAL richiedono un'app YouTube funzionante che esponga un
@@ -387,13 +387,14 @@ client a riga di comando `tailscale` e `netbird`, e i dispositivi che si sono
 sincronizzati si comunicano gli altri computer che conoscono. Ne basta uno:
 quando un computer ne incontra un altro, conosce tutti i computer che
 quest'ultimo conosce, così un computer nuovo riceve la raccolta di tutti gli
-altri pochi secondi dopo aver incollato la chiave. La ricerca si ripete ogni
-10 minuti e ogni volta che i dispositivi noti smettono di rispondere. Sulla
+altri pochi secondi dopo aver incollato la chiave. Le sincronizzazioni
+automatiche riusano l'ultima ricerca per 10 minuti e cercano di nuovo quando i dispositivi noti smettono di rispondere. Sulla
 rete locale la domanda contiene solo la porta di ascolto e un codice che prova
 la chiave, mai la chiave stessa; consenti nel firewall l'ingresso TCP e UDP
 sulla **Porta di ascolto**. Per usare un solo computer, o quando nessuna
 ricerca lo raggiunge (il Flatpak non può eseguire i client), inserisci il suo
-indirizzo (ad esempio `100.64.0.2:38452`). In **Questo dispositivo**, ogni
+indirizzo IPv4 o il nome host (ad esempio `100.64.0.2:38452`; gli indirizzi IPv6
+non sono accettati). In **Questo dispositivo**, ogni
 indirizzo visualizzato ha un'icona per la VPN rilevata o per la rete locale.
 Fai clic sull'indirizzo o sul pulsante di copia accanto, poi incollalo in
 **Indirizzo dell'altro dispositivo** sull'altro computer. L'elenco nasconde i
@@ -548,7 +549,7 @@ seguito non oscuri gli argomenti scelti. Solo i primi quattro argomenti predefin
 selezionati avviano ricerche; gli altri favoriscono solo i titoli o i nomi dei
 canali corrispondenti nella classifica locale. Apri **Interessi personalizzati e
 termini silenziati** per inserire interessi o termini silenziati separati da
-virgole (fino a 300 caratteri per campo) e premi Invio o seleziona **Applica**.
+virgole (fino a 300 caratteri e 12 termini per campo) e premi Invio o seleziona **Applica**.
 Maiuscole e minuscole sono equivalenti: argomenti selezionati e interessi
 personalizzati favoriscono i titoli o i nomi dei canali corrispondenti, e i
 termini silenziati nascondono i titoli corrispondenti. Il filtro per durata
@@ -570,7 +571,8 @@ Le notifiche di YouTube non hanno un'API, quindi YouTFast controlla invece le tu
 iscrizioni a intervalli regolari (ogni 15 minuti per impostazione predefinita; 5, 15,
 30 o 60 in Impostazioni). La campanella nella barra superiore apre un elenco
 scorrevole senza lasciare la pagina corrente; lì puoi controllare di nuovo o
-svuotarlo. Aprire la campanella segna gli avvisi correnti come visti, ma li mantiene
+svuotarlo. Un nuovo controllo interroga di nuovo l'account; i canali seguiti su
+questo dispositivo possono rispondere dalla cache RSS di 10 minuti. Aprire la campanella segna gli avvisi correnti come visti, ma li mantiene
 visibili durante quella visita.
 I video trovati da un controllo mentre l'elenco è aperto vi compaiono e vengono
 anch'essi segnati come visti.

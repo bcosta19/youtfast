@@ -16,9 +16,8 @@ Chaque fichier provient de la
 [dernière version sur GitHub](https://github.com/bcosta19/youtfast/releases/latest).
 Flathub et l'AUR ne sont pas utilisés pour le moment (utilisez plutôt
 directement le bundle Flatpak ou le paquet Arch). Sur macOS, un tap Homebrew
-personnel est disponible sous `bcosta19/homebrew-tap` ; Winget
-(`microsoft/winget-pkgs`) dispose de manifestes prêts, en attente d'acceptation
-de la PR.
+personnel est disponible sous `bcosta19/homebrew-tap`. Aucune soumission au
+catalogue Winget n'est prévue.
 
 ## 1. Trouver votre méthode
 
@@ -362,9 +361,21 @@ aussi ces dossiers pour une désinstallation complète :
 | Windows | `%APPDATA%\youtfast\data` | `%APPDATA%\youtfast\config` |
 | macOS | `~/Library/Application Support/youtfast` | (même dossier) |
 
-Une session connectée est conservée dans le gestionnaire d'identifiants du
-système, pas dans ces dossiers : déconnectez-vous dans l'application avant de
-la désinstaller.
+Les caches, les journaux et les vidéos téléchargées sont à part ; supprimez-les
+aussi si vous ne voulez rien laisser :
+
+- Caches : `~/.cache/youtfast` (Linux), `%LOCALAPPDATA%\youtfast\cache`
+  (Windows), `~/Library/Caches/youtfast` (macOS).
+- Journaux : `~/.local/state/youtfast` (Linux), `%LOCALAPPDATA%\youtfast\data\logs`
+  (Windows) ; sur macOS, ils sont dans le dossier de la bibliothèque, ci-dessus.
+- Vidéos téléchargées : le dossier `YouTFast` de votre dossier de vidéos
+  (`~/Videos`, `%USERPROFILE%\Videos` ou `~/Movies`), sauf si vous en avez choisi
+  un autre.
+
+Le Flatpak garde ses caches et journaux dans son dossier, ci-dessus. Une session
+connectée est conservée dans le gestionnaire d'identifiants du système, dans
+aucun de ces dossiers : supprimez chaque compte (page Compte → **Supprimer**)
+avant de désinstaller l'application.
 
 ## En cas de problème
 

@@ -302,7 +302,7 @@ Google-Cast-Ziele sind Chromecast, Google TV Streamer sowie kompatible
 Google-TV-, Android-TV-, LG-, Samsung- und andere TVs mit aktiviertem Cast. Die
 Unterstützung hängt vom genauen Modell und der Firmware ab, nicht von der Marke.
 Reine Audio-Lautsprecher und Lautsprechergruppen werden anhand ihrer
-Cast-Fähigkeitsflags und Modellnamen ausgeschlossen. Ein TV, der seine
+Cast-Fähigkeitsflags und Modellnamen aus den Suchergebnissen ausgeschlossen. Ein TV, der seine
 Lautstärke nicht meldet (zum Beispiel feste HDMI-ARC-Ausgabe), regelt die
 Lautstärke über seine eigene Fernbedienung. DIAL-Ziele benötigen eine
 funktionierende YouTube-App, die eine Bildschirmkennung bereitstellt, und Zugang
@@ -400,13 +400,14 @@ nach ihren Peers, und Geräte, die sich synchronisiert haben, teilen einander
 mit, welche anderen Computer sie kennen. Ein Weg genügt: Sobald ein Computer
 einen anderen trifft, lernt er alle Computer kennen, die dieser kennt. Ein
 neuer Computer erhält so wenige Sekunden nach dem Einfügen des Schlüssels die
-Bibliothek aller anderen. Die Suche wiederholt sich alle 10 Minuten und immer
-dann, wenn die bekannten Geräte nicht mehr antworten. Im lokalen Netzwerk
+Bibliothek aller anderen. Automatische Synchronisierungen verwenden die letzte
+Suche 10 Minuten lang weiter und suchen erneut, wenn die bekannten Geräte nicht mehr antworten. Im lokalen Netzwerk
 enthält die Anfrage nur den Empfangsport und einen Code, der den Schlüssel
 belegt, nie den Schlüssel selbst; erlauben Sie in der Firewall eingehendes TCP
 und UDP auf dem **Empfangsport**. Um nur einen Computer zu verwenden oder wenn
 keine Suche ihn erreicht (das Flatpak kann die Clients nicht ausführen),
-tragen Sie dessen Adresse ein (zum Beispiel `100.64.0.2:38452`). Unter
+tragen Sie dessen IPv4-Adresse oder Hostnamen ein (zum Beispiel `100.64.0.2:38452`;
+IPv6-Adressen werden nicht angenommen). Unter
 **Dieses Gerät** hat jede angezeigte Adresse ein Symbol für das erkannte VPN
 oder das lokale Netzwerk. Klicken Sie auf die Adresse oder die Kopierschaltfläche
 daneben und fügen Sie sie auf dem anderen Computer unter **Adresse des anderen
@@ -565,7 +566,7 @@ einzelner verfolgter Kanal Ihre gewählten Themen nicht verdrängt. Nur die erst
 ausgewählten vordefinierten Themen lösen Suchen aus. Weitere Themen werten nur
 passende Titel oder Kanalnamen in der lokalen Rangfolge auf. Öffnen Sie
 **Eigene Interessen und stumme Begriffe**, um eigene Interessen oder stumme
-Titelbegriffe durch Kommas getrennt einzugeben (bis zu 300 Zeichen pro Feld),
+Titelbegriffe durch Kommas getrennt einzugeben (bis zu 300 Zeichen und 12 Begriffe pro Feld),
 und drücken Sie die Eingabetaste oder wählen Sie **Anwenden**. Groß- und
 Kleinschreibung spielt keine Rolle: gewählte Themen und eigene Interessen
 werten passende Titel oder Kanalnamen auf, stumme Begriffe blenden passende
@@ -588,7 +589,8 @@ Die eigenen Benachrichtigungen von YouTube haben keine API, daher prüft YouTFas
 Ihre Abos stattdessen per Zeitgeber (standardmäßig alle 15 Minuten; 5, 15, 30
 oder 60 in den Einstellungen). Die Glocke in der oberen Leiste öffnet eine
 scrollbare Liste, ohne die aktuelle Seite zu verlassen; dort können Sie erneut
-prüfen oder sie leeren. Das Öffnen der Glocke markiert die aktuellen
+prüfen oder sie leeren. Erneutes Prüfen fragt das Konto neu ab; auf diesem
+Gerät abonnierte Kanäle können aus dem 10-minütigen RSS-Cache antworten. Das Öffnen der Glocke markiert die aktuellen
 Benachrichtigungen als gesehen, lässt sie während dieses Besuchs aber sichtbar.
 Videos, die eine Prüfung findet, während die Liste geöffnet ist, erscheinen dort
 und werden ebenfalls als gesehen markiert.

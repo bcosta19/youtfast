@@ -17,8 +17,7 @@ Todos los archivos vienen de la
 [última versión en GitHub](https://github.com/bcosta19/youtfast/releases/latest).
 Por ahora no se usan Flathub ni AUR (usa directamente el paquete Flatpak o el
 paquete de Arch). En macOS hay un tap personal de Homebrew disponible en
-`bcosta19/homebrew-tap`; Winget (`microsoft/winget-pkgs`) tiene manifiestos
-preparados a la espera de que se acepte el PR.
+`bcosta19/homebrew-tap`. No se envía al catálogo de Winget.
 
 ## 1. Encuentra tu ruta
 
@@ -349,8 +348,20 @@ carpetas para una desinstalación limpia:
 | Windows | `%APPDATA%\youtfast\data` | `%APPDATA%\youtfast\config` |
 | macOS | `~/Library/Application Support/youtfast` | (la misma carpeta) |
 
-Una sesión iniciada se guarda en el almacén de credenciales del sistema, no en estas
-carpetas: cierra la sesión en la app antes de desinstalarla.
+Las cachés, los registros y los vídeos descargados van aparte; elimínalos también
+si no quieres dejar nada:
+
+- Cachés: `~/.cache/youtfast` (Linux), `%LOCALAPPDATA%\youtfast\cache`
+  (Windows), `~/Library/Caches/youtfast` (macOS).
+- Registros: `~/.local/state/youtfast` (Linux), `%LOCALAPPDATA%\youtfast\data\logs`
+  (Windows); en macOS están en la carpeta de la biblioteca, arriba.
+- Vídeos descargados: la carpeta `YouTFast` dentro de tu carpeta de vídeos
+  (`~/Videos`, `%USERPROFILE%\Videos` o `~/Movies`), salvo que hayas elegido
+  otra.
+
+El Flatpak guarda sus cachés y registros dentro de su carpeta, arriba. Una sesión
+iniciada se guarda en el almacén de credenciales del sistema, en ninguna de estas
+carpetas: quita cada cuenta (página Cuenta → **Quitar**) antes de desinstalar la app.
 
 ## Si algo sale mal
 

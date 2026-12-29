@@ -16,8 +16,7 @@ Ogni file proviene dalla
 [release più recente su GitHub](https://github.com/bcosta19/youtfast/releases/latest).
 Flathub e AUR non sono usati al momento (usa invece direttamente il bundle Flatpak o
 il pacchetto Arch). Su macOS è disponibile un tap Homebrew personale in
-`bcosta19/homebrew-tap`; per Winget (`microsoft/winget-pkgs`) ci sono manifest
-pronti in attesa dell'accettazione della PR.
+`bcosta19/homebrew-tap`. L'invio al catalogo Winget non è previsto.
 
 ## 1. Trova il tuo percorso
 
@@ -348,8 +347,21 @@ cartelle per una rimozione completa:
 | Windows | `%APPDATA%\youtfast\data` | `%APPDATA%\youtfast\config` |
 | macOS | `~/Library/Application Support/youtfast` | (stessa cartella) |
 
-Una sessione con accesso effettuato è conservata nell'archivio delle credenziali del
-sistema, non in queste cartelle: esci dall'account nell'app prima di rimuoverla.
+Cache, log e video scaricati sono a parte; elimina anche questi se non vuoi
+lasciare nulla:
+
+- Cache: `~/.cache/youtfast` (Linux), `%LOCALAPPDATA%\youtfast\cache`
+  (Windows), `~/Library/Caches/youtfast` (macOS).
+- Log: `~/.local/state/youtfast` (Linux), `%LOCALAPPDATA%\youtfast\data\logs`
+  (Windows); su macOS si trovano nella cartella della raccolta, sopra.
+- Video scaricati: la cartella `YouTFast` nella tua cartella dei video
+  (`~/Videos`, `%USERPROFILE%\Videos` o `~/Movies`), a meno che tu non ne abbia
+  scelta un'altra.
+
+Il Flatpak conserva cache e log nella sua cartella, sopra. Una sessione con
+accesso effettuato è conservata nell'archivio delle credenziali del sistema, in
+nessuna di queste cartelle: rimuovi ogni account (pagina Account → **Rimuovi**)
+prima di rimuovere l'app.
 
 ## Se qualcosa va storto
 

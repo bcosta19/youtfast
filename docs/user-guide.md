@@ -261,7 +261,8 @@ disabled until playback is confirmed).
 Google Cast targets are Chromecast, Google TV Streamer, and compatible Google
 TV, Android TV, LG, Samsung and other TVs with Cast enabled. Support depends on
 the exact model and firmware, not the brand. Audio-only speakers and speaker
-groups are excluded by their Cast capability flags and model name. A TV that
+groups are left out of search results by their Cast capability flags and model
+name. A TV that
 does not report its volume (for example, fixed-volume HDMI-ARC output) keeps
 volume on its own remote. DIAL targets need a working YouTube app exposing a
 screen identifier and access to YouTube Lounge. AirPlay is only a discovery
@@ -348,12 +349,13 @@ command-line clients for their peers, and devices that synced tell each other
 about the other computers they know. Any one of these is enough: once a
 computer meets another one, it meets every computer that one knows, so a new
 computer pulls the library of all the others a few seconds after you paste
-the key. Devices are searched again every 10 minutes and whenever the known
-ones stop answering. On the local network, the question carries only the
-listen port and a code proving the key, never the key itself; allow incoming
-TCP and UDP on **Listen port** in the firewall. To use one computer only, or
-when no search can reach it (the Flatpak can't run the clients), enter its
-address (such as `100.64.0.2:38452`). Under **This device**, each displayed
+the key. Automatic syncs reuse the last search for 10 minutes, and search
+again when the known devices stop answering. On the local network, the
+question carries only the listen port and a code proving the key, never the
+key itself; allow incoming TCP and UDP on **Listen port** in the firewall. To
+use one computer only, or when no search can reach it (the Flatpak can't run
+the clients), enter its IPv4 address or host name (such as `100.64.0.2:38452`;
+IPv6 addresses are not accepted). Under **This device**, each displayed
 address has an icon for the detected VPN or local network. Click the address
 or its copy button, then paste it into **Other device address** on the other
 computer. Known container and VM bridges are hidden from this list.
@@ -486,7 +488,7 @@ history so one watched channel does not crowd out your chosen topics. Only the f
 preset topics you select trigger searches; additional preset topics only boost
 matching titles or channel names in local ranking. Open
 **Custom interests & muted terms** to enter comma-separated interests or muted
-title terms (up to 300 characters per field) and press Enter or select
+title terms (up to 300 characters and 12 terms per field) and press Enter or select
 **Apply**. Matching ignores case: preset topics and custom interests boost
 matching titles or channel names, and muted terms hide matching titles. A
 duration filter excludes videos with unknown length. Duration only filters
@@ -506,7 +508,9 @@ device.
 YouTube's own notifications have no API, so YouTFast checks your
 subscriptions on a timer instead (every 15 minutes by default; 5, 15, 30
 or 60 in Settings). The top-bar bell opens a scrollable list without leaving
-the current page; you can check again or clear it there. Opening the bell
+the current page; you can check again or clear it there. Checking again asks
+the account anew; channels followed on this device may answer from the
+10-minute RSS cache. Opening the bell
 marks the current alerts as seen, but keeps them visible during that visit.
 Videos found by a check while the list is open appear there and are also
 marked as seen.

@@ -86,7 +86,7 @@ def windows(binary, prefix, dist):
         "libmpv 0.42+ and its imported DLLs are included; keep them beside the executable.\n"
         "Install current yt-dlp and Deno separately and make them available on PATH.\n"
         "Browser-session import additionally needs Python with the yt_dlp module.\n"
-        "This package has no publisher signature or installer. Interactive QA and\n"
+        "This package has no publisher signature. Interactive QA and\n"
         "matching native dependency sources must be reviewed before publication.\n"
     )
     return directory

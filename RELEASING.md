@@ -5,7 +5,7 @@
 Published versions and their dates are the
 [GitHub releases](https://github.com/bcosta19/youtfast/releases) and
 [CHANGELOG.md](CHANGELOG.md); remaining gates are tracked in
-[ROADMAP.md](ROADMAP.md). The existing 0.6.1 tag and draft are preserved.
+[ROADMAP.md](ROADMAP.md). The 0.6.1 tag is preserved and has no release.
 
 Use stable SemVer tags `vMAJOR.MINOR.PATCH`. During 0.x, use patches for
 compatible fixes and minor versions for features or incompatible changes;

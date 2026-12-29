@@ -17,9 +17,8 @@ Jede Datei stammt aus der
 [neuesten GitHub-Version](https://github.com/bcosta19/youtfast/releases/latest).
 Flathub und das AUR werden derzeit nicht genutzt (verwenden Sie stattdessen
 direkt das Flatpak-Bundle oder das Arch-Paket). Unter macOS steht ein
-persönlicher Homebrew-Tap unter `bcosta19/homebrew-tap` bereit; für Winget
-(`microsoft/winget-pkgs`) liegen vorbereitete Manifeste vor, deren PR noch
-angenommen werden muss.
+persönlicher Homebrew-Tap unter `bcosta19/homebrew-tap` bereit. Eine
+Einreichung im Winget-Katalog ist nicht vorgesehen.
 
 ## 1. Finden Sie Ihren Weg
 
@@ -364,8 +363,21 @@ erhalten. Löschen Sie für eine vollständige Entfernung auch diese Ordner:
 | Windows | `%APPDATA%\youtfast\data` | `%APPDATA%\youtfast\config` |
 | macOS | `~/Library/Application Support/youtfast` | (derselbe Ordner) |
 
-Eine angemeldete Sitzung liegt im Anmeldedatenspeicher des Systems, nicht in
-diesen Ordnern: Melden Sie sich in der App ab, bevor Sie sie entfernen.
+Caches, Protokolle und heruntergeladene Videos liegen getrennt davon; löschen Sie
+sie ebenfalls, wenn nichts zurückbleiben soll:
+
+- Caches: `~/.cache/youtfast` (Linux), `%LOCALAPPDATA%\youtfast\cache`
+  (Windows), `~/Library/Caches/youtfast` (macOS).
+- Protokolle: `~/.local/state/youtfast` (Linux), `%LOCALAPPDATA%\youtfast\data\logs`
+  (Windows); unter macOS liegen sie im Mediathek-Ordner oben.
+- Heruntergeladene Videos: der Ordner `YouTFast` in Ihrem Video-Ordner
+  (`~/Videos`, `%USERPROFILE%\Videos` oder `~/Movies`), sofern Sie keinen anderen
+  gewählt haben.
+
+Das Flatpak legt Caches und Protokolle in seinem Ordner oben ab. Eine angemeldete
+Sitzung liegt im Anmeldedatenspeicher des Systems, in keinem dieser Ordner:
+Entfernen Sie jedes Konto (Seite Konto → **Entfernen**), bevor Sie die App
+entfernen.
 
 ## Wenn etwas schiefgeht
 

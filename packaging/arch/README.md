@@ -5,10 +5,10 @@ It is not an existing AUR listing, binary pacman repository or tested Arch build
 Check the name's availability and set the maintainer contact before submission.
 
 The Release Arch job renders the template using the exact source archive's
-SHA-256 and Cargo version/MSRV. It builds/tests as an unprivileged user in a
+SHA-256 and Cargo version/MSRV. It builds (`--nocheck`: CI runs the tests) as an unprivileged user in a
 fresh official Arch container pinned by digest, installs the resulting package,
 runs namcap and checks `--version`. Only then does it export the AUR recipe
-with `.SRCINFO` and the `.pkg.tar.zst` binary. These jobs still need a hosted run.
+with `.SRCINFO` and the `.pkg.tar.zst` binary.
 There is no `SKIP` checksum, mutable branch or guessed release digest. The source
 asset includes the locked Rust dependencies and offline Cargo configuration;
 build and check run with `--frozen`. System libmpv/yt-dlp remain Arch packages.

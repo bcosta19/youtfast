@@ -284,7 +284,7 @@ desconectar (os botões de reprodução ficam desativados até a confirmação).
 Os alvos Google Cast são Chromecast, Google TV Streamer e TVs Google TV,
 Android TV, LG, Samsung e outras compatíveis com o Cast ativado. O suporte
 depende do modelo exato e do firmware, não da marca. Alto-falantes só de áudio e
-grupos de alto-falantes são excluídos pelas flags de capacidade Cast e pelo nome
+grupos de alto-falantes ficam fora dos resultados da busca pelas flags de capacidade Cast e pelo nome
 do modelo. Uma TV que não informa o volume (por exemplo, saída HDMI-ARC de
 volume fixo) deixa o volume no próprio controle remoto. Os alvos DIAL precisam
 de um app do YouTube funcionando que exponha um identificador de tela e acesso
@@ -382,12 +382,13 @@ sincronizaram contam uns aos outros quais outros computadores conhecem.
 Qualquer uma delas basta: quando um computador encontra outro, ele passa a
 conhecer todos os computadores que esse outro conhece, então um computador
 novo recebe a biblioteca de todos os outros poucos segundos depois que você
-cola a chave. A busca se repete a cada 10 minutos e sempre que os dispositivos
-conhecidos param de responder. Na rede local, a pergunta leva só a porta de
+cola a chave. As sincronizações automáticas reaproveitam a última busca por 10
+minutos e buscam de novo quando os dispositivos conhecidos param de responder. Na rede local, a pergunta leva só a porta de
 escuta e um código que prova a chave, nunca a própria chave; libere no
 firewall a entrada TCP e UDP na **Porta de escuta**. Para usar só um
 computador, ou quando nenhuma busca o alcança (o Flatpak não consegue executar
-os clientes), informe o endereço dele (como `100.64.0.2:38452`). Em **Este
+os clientes), informe o endereço IPv4 ou o nome de host dele (como `100.64.0.2:38452`;
+endereços IPv6 não são aceitos). Em **Este
 dispositivo**, cada endereço exibido tem um ícone da VPN detectada ou da rede
 local. Clique no endereço ou no botão de copiar ao lado e cole em **Endereço do
 outro dispositivo** no outro computador. A lista oculta bridges conhecidas de
@@ -538,7 +539,7 @@ canal acompanhado não domine os tópicos escolhidos. Apenas os quatro primeiros
 tópicos predefinidos que você selecionar disparam buscas; os demais apenas
 favorecem títulos ou nomes de canais correspondentes no ranking local. Abra **Interesses
 personalizados e termos silenciados** para informar interesses ou termos
-silenciados separados por vírgula (até 300 caracteres por campo) e pressione
+silenciados separados por vírgula (até 300 caracteres e 12 termos por campo) e pressione
 Enter ou selecione **Aplicar**. A busca por correspondências ignora maiúsculas
 e minúsculas: tópicos pré-selecionados e interesses personalizados favorecem
 títulos ou nomes de canais correspondentes, e termos silenciados ocultam
@@ -560,7 +561,9 @@ atualização. Os termos silenciados nunca saem do dispositivo.
 As notificações do próprio YouTube não têm API, então o YouTFast verifica suas
 inscrições periodicamente (a cada 15 minutos por padrão; 5, 15, 30 ou 60 em
 Configurações). O sino da barra superior abre uma lista rolável sem sair da
-página atual; ali você pode verificar de novo ou limpar a lista. Abrir o sino
+página atual; ali você pode verificar de novo ou limpar a lista. Verificar de
+novo consulta a conta outra vez; canais seguidos neste dispositivo podem
+responder pelo cache RSS de 10 minutos. Abrir o sino
 marca os alertas atuais como vistos, mas os mantém visíveis durante essa visita.
 Vídeos encontrados por uma verificação enquanto a lista está aberta aparecem
 nela e também são marcados como vistos.

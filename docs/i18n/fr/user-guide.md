@@ -308,8 +308,8 @@ restent désactivés jusqu'à confirmation de la lecture).
 Les appareils Google Cast sont le Chromecast, le Google TV Streamer, ainsi que
 les TV Google TV, Android TV, LG, Samsung et autres compatibles avec Cast
 activé. La prise en charge dépend du modèle exact et du micrologiciel, pas de la
-marque. Les enceintes uniquement audio et les groupes d'enceintes sont exclus
-selon leurs drapeaux de capacité Cast et le nom du modèle. Une TV qui ne
+marque. Les enceintes uniquement audio et les groupes d'enceintes sont écartés
+des résultats de recherche selon leurs drapeaux de capacité Cast et le nom du modèle. Une TV qui ne
 communique pas son volume (par exemple, sortie HDMI-ARC à volume fixe) garde le
 volume sur sa propre télécommande. Les appareils DIAL nécessitent une
 application YouTube fonctionnelle exposant un identifiant d'écran et l'accès à
@@ -413,13 +413,14 @@ clé, il demande leurs pairs aux clients en ligne de commande `tailscale` et
 ordinateurs qu'ils connaissent. Une seule suffit : dès qu'un ordinateur en
 rencontre un autre, il rencontre tous les ordinateurs que celui-ci connaît ;
 un nouvel ordinateur reçoit ainsi la bibliothèque de tous les autres quelques
-secondes après le collage de la clé. La recherche est relancée toutes les
-10 minutes et dès que les appareils connus ne répondent plus. Sur le réseau
+secondes après le collage de la clé. Les synchronisations automatiques
+réutilisent la dernière recherche pendant 10 minutes et relancent la recherche dès que les appareils connus ne répondent plus. Sur le réseau
 local, la question ne contient que le port d'écoute et un code prouvant la
 clé, jamais la clé elle-même ; autorisez dans le pare-feu l'entrée TCP et UDP
 sur le **Port d'écoute**. Pour n'utiliser qu'un seul ordinateur, ou si aucune
 recherche ne l'atteint (le Flatpak ne peut pas exécuter les clients), indiquez
-son adresse (par exemple `100.64.0.2:38452`). Dans **Cet appareil**, chaque
+son adresse IPv4 ou son nom d'hôte (par exemple `100.64.0.2:38452` ; les adresses
+IPv6 ne sont pas acceptées). Dans **Cet appareil**, chaque
 adresse affichée porte une icône pour le VPN détecté ou le réseau local. Cliquez
 sur l'adresse ou sur le bouton de copie à côté, puis collez-la dans **Adresse de
 l'autre appareil** sur l'autre ordinateur. La liste masque les ponts réseau
@@ -584,7 +585,7 @@ sélectionnés déclenchent des recherches. Les suivants favorisent uniquement l
 titres ou noms de chaînes correspondants dans le classement local.
 Ouvrez **Centres d’intérêt personnalisés et termes masqués** pour saisir des
 centres d’intérêt ou des termes masqués séparés par des virgules (jusqu’à
-300 caractères par champ), puis appuyez sur Entrée ou cliquez sur **Appliquer**.
+300 caractères et 12 termes par champ), puis appuyez sur Entrée ou cliquez sur **Appliquer**.
 La casse est ignorée : les sujets choisis et les centres d’intérêt
 personnalisés favorisent les titres ou noms de chaînes correspondants, et les
 termes masqués cachent les titres correspondants. Le filtre de durée exclut
@@ -607,7 +608,8 @@ Les notifications de YouTube n'ont pas d'API, donc YouTFast vérifie plutôt vos
 abonnements à intervalles réguliers (toutes les 15 minutes par défaut ; 5, 15,
 30 ou 60 dans Paramètres). La cloche de la barre supérieure ouvre une liste
 déroulante sans quitter la page actuelle ; vous pouvez y lancer une nouvelle
-vérification ou la vider. Ouvrir la cloche marque les alertes actuelles comme
+vérification ou la vider. Une nouvelle vérification interroge à nouveau le
+compte ; les chaînes suivies sur cet appareil peuvent répondre depuis le cache RSS de 10 minutes. Ouvrir la cloche marque les alertes actuelles comme
 vues, mais les garde visibles pendant cette consultation.
 Les vidéos trouvées par une vérification pendant que la liste est ouverte y
 apparaissent et sont aussi marquées comme vues.

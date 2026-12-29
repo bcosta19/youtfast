@@ -51,7 +51,7 @@ package fields, dependency versions, profiles and patches, and each crate in
 | `youtfast-http` | public downloads without the session (thumbnails, DeArrow, SponsorBlock, the updater): pooled clients with Mozilla roots and bounded reads |
 | `youtfast-storage` | what stays on this computer: library, settings, sessions (`account`), Takeout, file paths |
 | `youtfast-desktop` | single instance, local logs and their redactor, release updater |
-| `youtfast-logic` | pure decisions over video lists: new-upload alerts, history, local recommendations, video tabs |
+| `youtfast-logic` | pure decisions over video lists: new-upload alerts, history, local recommendations, video tabs, warm pool |
 | `youtfast-youtube` | the network: InnerTube (`innertube`), yt-dlp (`ytdlp`), SponsorBlock, captions and storyboards (`extras`), the thumbnails' cache; the response-format tests (`tests/youtube_api/`) |
 | `youtfast-cast` | casting to TVs: Google Cast, DIAL (`dial`) and YouTube's Lounge API (`lounge`) |
 | `youtfast-backend` | the runtime thread; `protocol` is its `Command`s and `Event`s |
@@ -83,7 +83,8 @@ YouTube changes InnerTube's parameters and responses without notice. A change
 either gets requests refused, or makes the parsers in
 `crates/youtfast-youtube/src/innertube/` skip items silently, so a tab comes
 back empty or a field takes another's value without any error. Unrecognised
-item renderers are logged (`items::…`) to make that visible.
+item renderers in most listings are logged (`items::…`) to make that visible;
+Home, playlist contents and comments are not covered.
 
 - Before changing anything that builds requests to YouTube or reads its
   responses (`crates/youtfast-youtube/src/innertube*`, `crates/youtfast-backend/src/loading.rs`,
@@ -94,7 +95,8 @@ item renderers are logged (`items::…`) to make that visible.
   PR as the fix:
   1. add a `YT-n` entry to `docs/youtube-api-format.md` (symptom, old
      format, new format, fix, tests);
-  2. add regression tests named `ytn_…` under `crates/youtfast-youtube/tests/youtube_api/` that pass
+  2. add regression tests named `ytn_…` under `crates/youtfast-youtube/tests/youtube_api/` (or in the
+     module next to the reader when that target cannot reach it) that pass
      on the new format and fail on the old one. Prove the second part: put
      the old behaviour back for a moment and watch the test fail.
 - The `youtube_api` integration target calls the in-tree parsers
@@ -125,8 +127,8 @@ item renderers are logged (`items::…`) to make that visible.
   python3 tools/guardrails.py
   python3 tools/guardrails.py --resolved-only
   cargo fmt --all --check
-  cargo clippy --locked --all-targets -- -D warnings
-  cargo test --locked --all-targets
+  cargo clippy --locked --all-targets --all-features -- -D warnings
+  cargo test --locked --all-targets --all-features
   ```
 
 - Report platform coverage honestly: say what was run and what was only
@@ -217,9 +219,9 @@ large scratch files in `/tmp`.
   Native platform tests are not interactive QA.
 - Publishing a release triggers `.github/workflows/publish.yml`, the only
   workflow with deployment secrets (the `publish` environment): it pushes the
-  release's verified cask to `bcosta19/homebrew-tap`, submits its Winget
-  manifests and deploys `https://youtfast.pages.dev/` (Cloudflare Pages Direct
-  Upload) from the tag, then verifies the live pages serve the new version.
+  release's verified cask to `bcosta19/homebrew-tap` and deploys
+  `https://youtfast.pages.dev/` (Cloudflare Pages Direct Upload) from the tag,
+  then verifies the live pages serve the new version.
   Never deploy before the GitHub release for `Cargo.toml`'s version is published
   (not a draft): the workflow refuses to. `.github/workflows/pages.yml` only
   validates. A manual run of Publish redeploys the site from its branch or
