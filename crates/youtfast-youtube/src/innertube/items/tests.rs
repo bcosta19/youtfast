@@ -182,6 +182,10 @@ fn channel_renderers_extract_handle_counts_bio_and_verified_badge() {
 fn parse_count_and_ascii_attributed_spans_preserve_exact_output() {
     assert_eq!(parse_count("1,234,567 views"), Some(1_234_567));
     assert_eq!(parse_count("1.5M subscribers"), Some(1_500_000));
+    assert_eq!(parse_count("35K watching"), Some(35_000));
+    assert_eq!(parse_count("No views"), None);
+    assert_eq!(parse_length("LIVE"), None);
+    assert_eq!(parse_length("0:59"), Some(59.0));
     assert_eq!(parse_count(" "), None);
 
     let ascii = serde_json::json!({
@@ -203,6 +207,37 @@ fn parse_count_and_ascii_attributed_spans_preserve_exact_output() {
             Span::Text(" here and visit".into()),
         ]
     );
+}
+
+#[test]
+fn an_empty_owner_does_not_hide_the_byline_that_names_the_channel() {
+    for empty in [
+        serde_json::json!({}),
+        serde_json::json!(null),
+        serde_json::json!({ "runs": [] }),
+    ] {
+        let video = super::from_renderer(&serde_json::json!({
+            "videoId": "aaaaaaaaaaa",
+            "ownerText": empty,
+            "shortBylineText": { "runs": [{
+                "text": "Author",
+                "navigationEndpoint": { "browseEndpoint": { "browseId": "UCsynthetic" } }
+            }] }
+        }))
+        .unwrap();
+        assert_eq!(video.channel.as_deref(), Some("Author"));
+        assert_eq!(video.channel_id.as_deref(), Some("UCsynthetic"));
+    }
+    // Blocking a channel needs its id even when no text names it.
+    let unnamed = super::from_renderer(&serde_json::json!({
+        "videoId": "aaaaaaaaaaa",
+        "ownerText": { "runs": [{
+            "text": "",
+            "navigationEndpoint": { "browseEndpoint": { "browseId": "UCsynthetic" } }
+        }] }
+    }))
+    .unwrap();
+    assert_eq!(unnamed.channel_id.as_deref(), Some("UCsynthetic"));
 }
 
 #[test]

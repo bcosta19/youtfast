@@ -1,9 +1,21 @@
 //! Queue commands, cancellation and deferred deletion of active jobs.
 
 use super::files::{delete_files, delete_partial};
-use super::{CancelKind, Deletion, DownloadRunner, ManagerCommand, ManagerState};
+use super::{ActiveJob, CancelKind, Deletion, DownloadRunner, ManagerCommand, ManagerState};
 use crate::protocol::{DownloadControl, DownloadEvent, DownloadJob, Event};
 use std::collections::{HashMap, HashSet};
+
+impl ActiveJob {
+    /// Stops the transfer, keeping its partial files. A cancel still under way
+    /// wins: the app has already dropped that record.
+    fn pause(&mut self) {
+        if self.cancel_kind != Some(CancelKind::Cancel) {
+            self.cancel_kind = Some(CancelKind::Pause);
+        }
+        self.requeue = None;
+        let _ = self.cancel.send(true);
+    }
+}
 
 impl<R, E> ManagerState<R, E>
 where
@@ -82,9 +94,7 @@ where
                 }
                 DownloadControl::Pause(id) => {
                     if let Some(active) = self.active.get_mut(&id) {
-                        active.cancel_kind = Some(CancelKind::Pause);
-                        active.requeue = None;
-                        let _ = active.cancel.send(true);
+                        active.pause();
                     } else if let Some(pos) = self.queue.iter().position(|job| job.id == id) {
                         self.queue.remove(pos);
                         self.waiting_emitted.remove(&id);
@@ -114,9 +124,7 @@ where
                         (self.emit)(Event::Download(DownloadEvent::Paused { id: job.id }));
                     }
                     for active in self.active.values_mut() {
-                        active.cancel_kind = Some(CancelKind::Pause);
-                        active.requeue = None;
-                        let _ = active.cancel.send(true);
+                        active.pause();
                     }
                 }
                 DownloadControl::RetryNow => {

@@ -350,6 +350,13 @@ pub enum Command {
         playlist: String,
         saved: bool,
     },
+    /// Wait for the cookies.txt the user is choosing for a new account,
+    /// without touching the session: see [`Event::CookiesPicked`]. `pick`
+    /// tells the app's dialogs apart.
+    PickCookies {
+        pick: u64,
+        picked: Picked,
+    },
     /// A new account signs in: file or browser read first, then the
     /// session lands in the keyring under the account's id.
     AddAccount {
@@ -441,7 +448,7 @@ pub enum Command {
 /// How a new account proves itself.
 pub enum SignInMethod {
     /// A cookies.txt the user picked; the file is read on the backend.
-    File(Picked),
+    File(PathBuf),
     /// A browser's cookies, through yt-dlp (`browser` or
     /// `browser:profile`, already in the account's source).
     Browser,
@@ -514,6 +521,12 @@ pub enum Event {
         saved: bool,
     },
     SigningIn,
+    /// The user chose a cookies.txt; the app starts the sign-in unless a later
+    /// account action replaced that dialog. A cancelled one sends nothing.
+    CookiesPicked {
+        pick: u64,
+        path: PathBuf,
+    },
     /// The account signed in, by its library id.
     SignedIn(u32),
     /// How mpv's yt-dlp reads the signed-in account's browser
@@ -522,7 +535,9 @@ pub enum Event {
         account: u32,
         browser: String,
     },
-    /// A new account's session was checked and stored; the app keeps it.
+    /// A new account's session was checked and stored; the app keeps it, also
+    /// when the session has changed since: the keyring holds an entry only the
+    /// listed account can remove.
     AccountAdded(Account),
     /// The local keyring confirmed deletion of this account's session.
     AccountRemoved(u32),
@@ -705,6 +720,8 @@ impl Event {
                     | Self::Notice(_)
                     | Self::AccountRemoved(_)
                     | Self::AccountRemovalFailed(..)
+                    | Self::CookiesPicked { .. }
+                    | Self::AccountAdded(_)
                     | Self::CheckAlerts
                     | Self::CheckUpdates
                     | Self::Thumbnail { .. }

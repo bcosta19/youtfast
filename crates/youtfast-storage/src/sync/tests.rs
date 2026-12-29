@@ -69,14 +69,17 @@ fn parse_peer_target_accepts_mesh_lan_and_hostnames_and_rejects_public_or_invali
         parse_peer_target("desktop.tail1234.ts.net", DEFAULT_SYNC_PORT),
         Ok(("desktop.tail1234.ts.net".into(), DEFAULT_SYNC_PORT))
     );
-    assert_eq!(
-        parse_peer_target("[fd7a:115c:a1e0::1]:39000", DEFAULT_SYNC_PORT),
-        Ok(("fd7a:115c:a1e0::1".into(), 39000))
-    );
-    assert_eq!(
-        parse_peer_target("fd7a:115c:a1e0::1", DEFAULT_SYNC_PORT),
-        Ok(("fd7a:115c:a1e0::1".into(), DEFAULT_SYNC_PORT))
-    );
+    for ipv6 in [
+        "[fd7a:115c:a1e0::1]:39000",
+        "[fd7a:115c:a1e0::1]",
+        "fd7a:115c:a1e0::1",
+    ] {
+        assert_eq!(
+            parse_peer_target(ipv6, DEFAULT_SYNC_PORT),
+            Err(ERR_PEER_MISSING),
+            "{ipv6}"
+        );
+    }
     assert_eq!(
         parse_peer_target("8.8.8.8:38452", DEFAULT_SYNC_PORT),
         Err(ERR_PRIVATE_ONLY)

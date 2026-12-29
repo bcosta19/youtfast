@@ -2,9 +2,37 @@ use super::super::fallback::{
     BOT_CHECK_SESSION_WINDOW, BotCheckRecovery, PlaybackSession, load_retry_playback,
     retry_bot_check_signed_in, update_playback_cookies,
 };
+use super::super::open::load_in_session;
 use super::super::preload::new_warm_player;
 use super::*;
 use youtfast_youtube::backoff::{RequestGate, RequestIntent, Status};
+
+#[test]
+fn a_load_after_a_tv_uses_the_browser_inside_the_bot_check_window() {
+    let ctx = egui::Context::default();
+    let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+    player.set_cookies_from_browser(Some("brave+gnomekeyring".into()));
+    let gate = RequestGate::default();
+    let now = Instant::now();
+    let permit = gate.begin_at(RequestIntent::Background, now).unwrap();
+    let mut recovery = BotCheckRecovery::default();
+    for signed_in in [false, true] {
+        if signed_in {
+            recovery.mark_signed_in_required(now);
+        }
+        load_in_session(
+            &mut player,
+            &mut recovery,
+            &permit,
+            "synthetic",
+            "memory://synthetic",
+            Some(12.0),
+            now,
+        )
+        .unwrap();
+        assert_eq!(player.is_signed_in(), signed_in);
+    }
+}
 
 #[test]
 fn only_a_user_initiated_retry_for_the_bot_checked_video_uses_the_browser() {

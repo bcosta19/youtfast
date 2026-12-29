@@ -45,6 +45,8 @@ pub const PLAYLISTS_LIMIT: usize = 200;
 pub const PLAYLIST_VIDEOS_LIMIT: usize = 5_000;
 /// Maximum number of open video tabs remembered across launches.
 pub const OPEN_TABS_LIMIT: usize = 50;
+/// Most upload ids kept in each of the new-upload alerts' two lists.
+pub const ALERT_IDS_LIMIT: usize = 500;
 /// Prefix distinguishing device-local playlist IDs from YouTube playlist IDs.
 const LOCAL_PLAYLIST_PREFIX: &str = "local-";
 
@@ -72,6 +74,15 @@ pub struct Library {
     /// Unix seconds of the newest upload already shown as a desktop
     /// notification.
     pub alerts_notified_at: Option<i64>,
+    /// Ids of uploads already marked seen, oldest first, bounded to
+    /// [`ALERT_IDS_LIMIT`]. Needed beside the stamps: a relative age ("2 hours
+    /// ago") can date the same upload later on a later load. Device-local, like
+    /// the stamps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    alerts_seen_ids: Arc<Vec<String>>,
+    /// The same, for uploads already told about.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    alerts_notified_ids: Arc<Vec<String>>,
     /// Video ids hidden via "Not interested", oldest first, bounded to
     /// [`HIDDEN_VIDEOS_LIMIT`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -176,6 +187,28 @@ pub struct Import {
 }
 
 impl Library {
+    /// Uploads the new-upload alerts already marked seen.
+    pub fn alerts_seen_ids(&self) -> &[String] {
+        &self.alerts_seen_ids
+    }
+
+    /// Uploads the new-upload alerts already told about.
+    pub fn alerts_notified_ids(&self) -> &[String] {
+        &self.alerts_notified_ids
+    }
+
+    /// Records uploads, newest first, as seen. Returns `true` when the list
+    /// changed.
+    pub fn remember_alerts_seen<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) -> bool {
+        remember_alert_ids(&mut self.alerts_seen_ids, ids)
+    }
+
+    /// Records uploads, newest first, as told about. Returns `true` when the
+    /// list changed.
+    pub fn remember_alerts_notified<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) -> bool {
+        remember_alert_ids(&mut self.alerts_notified_ids, ids)
+    }
+
     /// Video tabs remembered on this device from the previous launch.
     pub fn open_tabs(&self) -> &[Video] {
         &self.open_tabs
@@ -339,6 +372,38 @@ impl Library {
 fn take_first<T>(list: &mut Vec<T>, matches: impl FnMut(&T) -> bool) -> Option<T> {
     let index = list.iter().position(matches)?;
     Some(list.remove(index))
+}
+
+/// Keeps `ids`, given newest first, ahead of the ones kept before, up to
+/// [`ALERT_IDS_LIMIT`]. The page still on YouTube wins the places, known or
+/// not, so that repeating a longer page does not push its own ids out.
+fn remember_alert_ids<'a>(
+    kept: &mut Arc<Vec<String>>,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> bool {
+    let mut page = HashSet::new();
+    let newest: Vec<&str> = ids
+        .into_iter()
+        .filter(|id| page.insert(*id))
+        .take(ALERT_IDS_LIMIT)
+        .collect();
+    let known: HashSet<&str> = kept.iter().map(String::as_str).collect();
+    if newest.iter().all(|id| known.contains(id)) {
+        return false;
+    }
+    let mut merged: Vec<String> = kept
+        .iter()
+        .filter(|id| !page.contains(id.as_str()))
+        .cloned()
+        .collect();
+    merged.extend(newest.into_iter().rev().map(str::to_owned));
+    bound_alert_ids(&mut merged);
+    *kept = Arc::new(merged);
+    true
+}
+
+fn bound_alert_ids(ids: &mut Vec<String>) {
+    ids.drain(..ids.len().saturating_sub(ALERT_IDS_LIMIT));
 }
 
 /// Drops empty video ids, keeps the first occurrence of each id, and caps the

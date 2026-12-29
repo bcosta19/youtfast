@@ -137,6 +137,7 @@ fn playback_confirmation_requires_an_actual_tv_event_not_just_a_successful_post(
         offset: 0,
         aid: 0,
         status: Status::default(),
+        played: false,
     };
     session
         .read(b"[[0,[\"c\",\"synthetic\"]],[1,[\"S\",\"synthetic\"]],[2,[\"noop\"]]]")
@@ -189,6 +190,7 @@ fn session_at(server: &Server) -> Session {
         offset: 3,
         aid: 0,
         status: Status::default(),
+        played: false,
     }
 }
 
@@ -382,7 +384,9 @@ async fn play_is_confirmed_only_once_the_tv_reports_the_video_playing() {
     ])
     .await;
     let mut session = session_at(&server);
+    assert!(!session.played());
     assert_eq!(session.play("abcdefghijk", 30).await, Ok(()));
+    assert!(session.played());
     let requests = server.requests();
     assert_eq!(requests.len(), 3);
     assert_eq!(commands(&requests[..2]), ["setPlaylist", "getNowPlaying"]);
@@ -392,6 +396,14 @@ async fn play_is_confirmed_only_once_the_tv_reports_the_video_playing() {
     );
     assert_eq!(requests[0].field("req0_currentTime").as_deref(), Some("30"));
     assert_eq!(requests[2].param("RID"), Some("rpc"));
+}
+
+#[tokio::test]
+async fn a_video_youtube_did_not_take_does_not_make_the_tv_ours() {
+    let server = Server::start(vec![reply(500, "")]).await;
+    let mut session = session_at(&server);
+    assert_eq!(session.play("abcdefghijk", 30).await, Err(Error::Failed));
+    assert!(!session.played());
 }
 
 #[tokio::test]

@@ -15,6 +15,18 @@ fn one_load_spends_one_probe_authorization_across_client_clones() {
 }
 
 #[tokio::test]
+async fn an_unsigned_authenticated_request_does_not_spend_the_probe() {
+    let (rp, _proxy) = paused_client_with_local_proxy();
+    rp.gate().elapse_pause();
+    let user = rp.for_user_request();
+    assert_eq!(
+        user.post_raw("browse", &json!({}), true, None).await,
+        Err(Error::Auth(AuthError::NoLogin))
+    );
+    assert!(user.begin_request().unwrap().is_probe());
+}
+
+#[tokio::test]
 async fn public_clients_and_fresh_sessions_share_the_pause_without_inheriting_cookies() {
     let (rp, proxy) = paused_client_with_local_proxy();
     *rp.cookie.write().unwrap() = Some("SAPISID=synthetic".into());

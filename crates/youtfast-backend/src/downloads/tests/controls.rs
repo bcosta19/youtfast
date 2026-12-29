@@ -77,6 +77,61 @@ async fn pause_preserves_partial_files_and_cancel_removes_them() {
 }
 
 #[tokio::test]
+async fn a_pause_does_not_undo_a_cancel_still_under_way() {
+    let runner = Arc::new(FakeRunner::new(
+        DownloadTools {
+            ytdlp: true,
+            ffmpeg: true,
+        },
+        Box::new(move |_args, _on_line, mut cancel| {
+            Box::pin(async move {
+                let _ = cancel.wait_for(|&c| c).await;
+                Err(DownloadError::Interrupted)
+            })
+        }),
+    ));
+    let removed = runner.removed_partials.clone();
+
+    let (cmd_tx, cmd_rx) = async_mpsc::unbounded_channel();
+    let (ev_tx, mut ev_rx) = async_mpsc::unbounded_channel();
+    let dirs = test_dirs();
+    let config = ManagerConfig {
+        dirs: dirs.clone(),
+        gate: RequestGate::default(),
+        spacing: zero_spacing,
+        progress_interval: Duration::ZERO,
+    };
+    let handle = tokio::spawn(run_manager(cmd_rx, config, runner, move |ev| {
+        let _ = ev_tx.send(ev);
+    }));
+
+    let id = || "00000000001".to_owned();
+    for pause in [DownloadControl::Pause(id()), DownloadControl::PauseAll] {
+        cmd_tx.send(ManagerCommand::Enqueue(job(1))).unwrap();
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Started { id: id() }
+        );
+        // Both are queued before the stopped job can report back.
+        cmd_tx
+            .send(ManagerCommand::Control(DownloadControl::Cancel(id())))
+            .unwrap();
+        cmd_tx.send(ManagerCommand::Control(pause)).unwrap();
+        assert_eq!(
+            next_download_event(&mut ev_rx).await,
+            DownloadEvent::Cancelled { id: id() }
+        );
+    }
+    assert_eq!(
+        *removed.lock().unwrap(),
+        vec![dirs.downloads_partial("00000000001"); 2]
+    );
+
+    drop(cmd_tx);
+    handle.await.unwrap();
+}
+
+#[tokio::test]
 async fn reorder_changes_pending_start_order_without_affecting_active_job() {
     let release_first = Arc::new(Notify::new());
     let release_clone = release_first.clone();

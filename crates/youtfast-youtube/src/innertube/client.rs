@@ -263,6 +263,21 @@ impl Client {
         authenticated: bool,
         visitor_data: Option<&str>,
     ) -> Result<Value, Error> {
+        // Signed before asking for the permit: a request that cannot be sent
+        // must not spend the load's one probe authorization.
+        let session = if authenticated {
+            let cookie = self
+                .cookie
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+                .ok_or(Error::Auth(AuthError::NoLogin))?;
+            let sapisid = extract_sapisid(&cookie).ok_or(Error::Auth(AuthError::NoLogin))?;
+            let authorization = sapisid_authorization(&sapisid, util::now());
+            Some((cookie, authorization))
+        } else {
+            None
+        };
         let permit = self.begin_request()?;
         let mut payload = serde_json::to_value(body)
             .map_err(|err| Error::Other(format!("invalid request body: {err}").into()))?;
@@ -303,18 +318,10 @@ impl Client {
         if let Some(v) = visitor {
             req = req.header("X-Goog-Visitor-Id", v);
         }
-        if authenticated {
-            let cookie = self
-                .cookie
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone()
-                .ok_or(Error::Auth(AuthError::NoLogin))?;
-            let sapisid = extract_sapisid(&cookie).ok_or(Error::Auth(AuthError::NoLogin))?;
-            let auth = sapisid_authorization(&sapisid, util::now());
+        if let Some((cookie, authorization)) = session {
             req = req
                 .header("Cookie", cookie)
-                .header("Authorization", auth)
+                .header("Authorization", authorization)
                 .header("X-Goog-AuthUser", "0");
         }
 
@@ -445,7 +452,8 @@ pub(super) fn is_sorry(url: &Url) -> bool {
 pub(super) fn limiting_status(code: u16, message: &str) -> bool {
     let message = message.to_ascii_lowercase();
     code == 429
-        || message.contains("confirm you're not a bot")
+        // YouTube writes "you’re" with a typographic apostrophe.
+        || message.contains("not a bot")
         || message.contains("unusual traffic")
         || (code == 403 && (message.contains("rate limit") || message.contains("quota")))
 }

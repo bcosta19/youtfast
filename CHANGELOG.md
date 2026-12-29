@@ -37,6 +37,38 @@ are the distribution record.
 - A touchpad glide ends when the pointer moves to another pane.
 - On Windows, Chinese, Japanese and Korean text uses the system's own fonts
   first, so another installed font no longer leaves characters blank.
+- The same upload no longer notifies again, or returns as unread, because its
+  estimated date moved; one that reaches the feed late, less than a day behind
+  the last notification and newer than your last look, is still announced; and
+  checks follow the chosen interval instead of reusing the Home feed for 15
+  minutes. Updating can repeat one notification.
+- Cancelling the cookies.txt dialog no longer signs you out, and only the file
+  of the latest dialog signs in. An account whose session was stored is listed
+  even when another sign-in started meanwhile.
+- **Retry** resumes where the video was left after it failed to open, and
+  returns to the live edge of a live stream.
+- Show the error when a video resumed from another tab fails, instead of
+  leaving the player blank.
+- Restoring a backup no longer marks videos that were never started as finished.
+- **Stop** on Google Cast closes only a YouTube session opened for YouTFast or
+  one where YouTube accepted its video, and sending another video no longer
+  moves into a session that another device opened in its place.
+- Coming back from a TV uses the browser session while YouTube's bot check
+  still requires it, and the check is also recognised when YouTube writes it
+  with a typographic apostrophe.
+- Refreshing a playlist after a request pause retries YouTube when signed out.
+- Switching accounts also clears the Up next list kept by background video tabs,
+  and loading more history no longer stops its background refresh.
+- Pausing downloads right after cancelling one no longer leaves its files behind.
+- Home and playlist cards in YouTube's older layout keep their publish date, and
+  the ones YouTube marks as Shorts are recognised.
+- The local log names the YouTube item types the app does not recognise.
+
+### Changed
+
+- In local For you recommendations, a finished video counts more than a partly
+  watched one.
+- Device sync refuses IPv6 addresses, which never connected.
 
 ## [0.15.0] - 2026-12-25
 

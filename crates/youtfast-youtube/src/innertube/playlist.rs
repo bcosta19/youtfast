@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::client::{Client, ContinuationEndpoint};
 use super::edit::{Lookup as _, collect, post_as, text};
-use super::home::{from_lockup, from_renderer};
+use super::items::{from_lockup, from_renderer};
 use super::{More, PlaylistDetails};
 use youtfast_core::model::Video;
 
@@ -156,7 +156,7 @@ fn read(page: &Value) -> (Vec<Video>, Option<String>) {
             let video = if let Some(lockup) = item.get("lockupViewModel") {
                 from_lockup(lockup)
             } else if let Some(renderer) = item.get("playlistVideoRenderer") {
-                from_playlist_renderer(renderer)
+                from_renderer(renderer)
             } else {
                 if ctoken.is_none() {
                     ctoken = item
@@ -191,21 +191,6 @@ fn read(page: &Value) -> (Vec<Video>, Option<String>) {
         }
     });
     (videos, ctoken)
-}
-
-/// The older playlist row, on a first page or a continuation.
-fn from_playlist_renderer(renderer: &Value) -> Option<Video> {
-    let mut video = from_renderer(renderer)?;
-    if video.duration.is_none() {
-        video.duration = renderer
-            .get("lengthSeconds")
-            .and_then(Value::as_str)
-            .and_then(|seconds| seconds.parse().ok());
-    }
-    if video.channel.is_none() {
-        video.channel = text(renderer.get("shortBylineText"));
-    }
-    Some(video)
 }
 
 #[cfg(test)]

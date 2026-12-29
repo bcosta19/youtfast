@@ -1,27 +1,37 @@
 //! Authentication and restoration of credentials for a single backend epoch.
 
-use crate::{Context, Event, SignInMethod};
+use crate::{Context, Event, SignInMethod, protocol::Picked};
 use youtfast_core::model::AccountSource;
 use youtfast_storage::{account, library::Account};
 use youtfast_youtube::innertube;
+
+/// Waits for the cookies.txt dialog. Nothing changes until a file is chosen,
+/// so a cancelled dialog leaves the session as it was. Only the path goes to
+/// the interface.
+pub(super) async fn pick_cookies(context: &Context, pick: u64, picked: Picked) {
+    if let Some(file) = picked.await {
+        context.send(Event::CookiesPicked {
+            pick,
+            path: file.path().to_path_buf(),
+        });
+    }
+}
 
 pub(super) async fn add(context: &Context, account: Account, method: SignInMethod) {
     let sessions = Live(context.rp.clone());
     context.send(Event::SigningIn);
     let result = match method {
-        SignInMethod::File(picked) => match picked.await {
-            Some(file) => {
-                let text = String::from_utf8_lossy(&file.read().await).into_owned();
-                match account::cookie_header(&text) {
-                    Ok(cookie) => start_session(&sessions, cookie, account.id).await,
-                    Err(error) => Err(error),
-                }
+        SignInMethod::File(path) => {
+            // An unreadable file reads as empty, which `cookie_header` refuses.
+            let bytes =
+                tokio::task::spawn_blocking(move || std::fs::read(path).unwrap_or_default())
+                    .await
+                    .unwrap_or_default();
+            match account::cookie_header(&String::from_utf8_lossy(&bytes)) {
+                Ok(cookie) => start_session(&sessions, cookie, account.id).await,
+                Err(error) => Err(error),
             }
-            None => {
-                context.send(Event::SignedOut);
-                return;
-            }
-        },
+        }
         SignInMethod::Browser => {
             let AccountSource::Browser(spec) = &account.source else {
                 return;

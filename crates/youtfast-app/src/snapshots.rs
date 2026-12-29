@@ -78,6 +78,7 @@ impl TabSnapshot {
     /// Drops account-scoped fields when the active YouTube session changes
     /// while preserving device-local playback position and scroll state.
     pub(crate) fn clear_account_data(&mut self) {
+        self.playing.up_next.clear();
         self.playing.playlist = None;
         self.playing.more = None;
         self.watch.details = None;

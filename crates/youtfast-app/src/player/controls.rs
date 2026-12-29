@@ -8,6 +8,24 @@ use super::{
     watch,
 };
 
+/// Where a retry starts: the position reached, else where the video was
+/// left. A failed load leaves mpv at 0, a load stopped for a deadline or a
+/// pause (`deferred`) has no position, and a live stream has no place to
+/// return to.
+pub(super) fn retry_start(
+    deferred: bool,
+    position: f64,
+    resume: Option<f64>,
+    live: bool,
+) -> Option<f64> {
+    if live {
+        return None;
+    }
+    Some(position)
+        .filter(|&position| !deferred && position > 0.0)
+        .or(resume)
+}
+
 impl App {
     pub(crate) fn move_queue(&mut self, from: usize, to: usize) {
         reorder_queue(&mut self.state.queue, from, to);
@@ -32,12 +50,12 @@ impl App {
             if let Some(surface) = &self.surface {
                 surface.forget();
             }
-            let start = if self.playback_deferred {
-                self.playback_deferred = false;
-                self.state.resume_position(&video.id)
-            } else {
-                Some(player.status().position.max(0.0))
-            };
+            let start = retry_start(
+                std::mem::take(&mut self.playback_deferred),
+                player.status().position,
+                self.state.resume_position(&video.id),
+                video.live,
+            );
             let id = video.id.clone();
             self.queue_local_playback(&id, local_path, start, false);
             return;
@@ -57,14 +75,12 @@ impl App {
         let session = self
             .bot_check
             .select_session(&video.id, &request, player, now);
-        let start = if self.playback_deferred {
-            self.playback_deferred = false;
-            (!video.live)
-                .then(|| self.state.resume_position(&video.id))
-                .flatten()
-        } else {
-            Some(player.status().position.max(0.0))
-        };
+        let start = retry_start(
+            std::mem::take(&mut self.playback_deferred),
+            player.status().position,
+            self.state.resume_position(&video.id),
+            video.live,
+        );
         let result = watch::load_retry_playback(player, &video.url(), start, session);
         self.state.player_error = result.err().map(|error| error.to_string());
         self.playback_request = self.state.player_error.is_none().then(|| {

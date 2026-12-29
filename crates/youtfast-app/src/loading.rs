@@ -430,10 +430,14 @@ impl State {
                 .clone()
                 .filter(|_| in_flight(&state.subscriptions_more_state))
                 .map(|more| (Slot::Subscriptions, Request::MoreSubscriptions(more))),
+            // A continuation shares the slot with the background refresh
+            // and would abort it, leaving `history_refresh_in_flight` set.
             View::History if state.history_source() != Some(Source::Device) => state
                 .history_more
                 .clone()
-                .filter(|_| in_flight(&state.history_more_state))
+                .filter(|_| {
+                    in_flight(&state.history_more_state) && !state.history_refresh_in_flight
+                })
                 .map(|more| (Slot::History, Request::MoreHistory(more))),
             View::WatchLater if state.source() == Source::Account => state
                 .watch_later_more

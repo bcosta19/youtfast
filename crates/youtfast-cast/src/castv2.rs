@@ -55,7 +55,40 @@ const NS_MDX: &str = "urn:x-cast:com.google.youtube.mdx";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ScreenOrigin {
     Joined,
+    /// The TV answered our launch with it: the session is ours.
     Launched,
+    /// It appeared after our launch without answering it: another sender may
+    /// have opened it.
+    Unclaimed,
+}
+
+/// Which YouTube session already on the TV may be used. Any other is another
+/// sender's and is left alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Existing<'a> {
+    /// The user chose this TV now, whatever it shows.
+    Join,
+    /// Reconnecting to the session that was ours.
+    Only(&'a str),
+    Refuse,
+}
+
+impl Existing<'_> {
+    fn allows(self, session: &str) -> bool {
+        match self {
+            Self::Join => true,
+            Self::Only(ours) => session == ours,
+            Self::Refuse => false,
+        }
+    }
+}
+
+/// How a session asked to close is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Closed {
+    Ended,
+    /// Another sender's session took its place and keeps running.
+    Replaced,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,19 +185,22 @@ pub(super) async fn answers(host: IpAddr) -> bool {
 
 /// Launches or joins the YouTube Cast app (`233637DE`) and returns its Lounge
 /// `screenId`, Cast `sessionId` and whether an existing session was joined.
-pub(super) async fn youtube_screen(host: IpAddr) -> Result<YouTubeScreen, Error> {
+/// `launched` gets the ID of the session the TV opened for this call as soon as
+/// it exists, so it can still be closed when a later step fails.
+pub(super) async fn youtube_screen(
+    host: IpAddr,
+    existing: Existing<'_>,
+    launched: impl FnMut(&str),
+) -> Result<YouTubeScreen, Error> {
     let mut channel = connect_until(host, Instant::now() + CONNECT_TIMEOUT).await?;
-    channel.youtube_screen().await
+    channel.youtube_screen(existing, launched).await
 }
 
-/// Stops the YouTube app on `host` if it is running. When `expected_session`
-/// is provided, refuses to stop a different session owned by another sender.
-pub(super) async fn close_youtube(
-    host: IpAddr,
-    expected_session: Option<&str>,
-) -> Result<(), Error> {
+/// Stops the YouTube session `expected` on `host`. A different one belongs to
+/// another sender and is left running: STOP is not sent.
+pub(super) async fn close_youtube(host: IpAddr, expected: &str) -> Result<Closed, Error> {
     let mut channel = connect_until(host, Instant::now() + CONNECT_TIMEOUT).await?;
-    channel.close_youtube(expected_session).await
+    channel.close_youtube(expected).await
 }
 
 /// Adjusts or sets the Cast receiver's volume or mute state, returning the
@@ -395,13 +431,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
         Ok(())
     }
 
-    async fn youtube_screen(&mut self) -> Result<YouTubeScreen, Error> {
+    async fn youtube_screen(
+        &mut self,
+        existing: Existing<'_>,
+        mut launched: impl FnMut(&str),
+    ) -> Result<YouTubeScreen, Error> {
         let status = self.receiver_status(Instant::now() + IO_TIMEOUT).await?;
         let (app, origin) = match status.youtube {
             YouTubeState::Ready(app) => (app, ScreenOrigin::Joined),
             YouTubeState::Initializing => {
-                let app = self
-                    .wait_for_youtube_ready(None, Instant::now() + LAUNCH_TIMEOUT)
+                let (app, _) = self
+                    .wait_for_youtube_ready(None, false, Instant::now() + LAUNCH_TIMEOUT)
                     .await?;
                 (app, ScreenOrigin::Joined)
             }
@@ -419,10 +459,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
                     deadline,
                 )
                 .await?;
-                let app = self.wait_for_youtube_ready(Some(rid), deadline).await?;
-                (app, ScreenOrigin::Launched)
+                // Only a new cast may go on with a session that is not the
+                // answer; it stays unclaimed until our video plays in it.
+                let answer_only = existing != Existing::Join;
+                let (app, answered) = self
+                    .wait_for_youtube_ready(Some(rid), answer_only, deadline)
+                    .await?;
+                if answered {
+                    launched(&app.session_id);
+                    (app, ScreenOrigin::Launched)
+                } else {
+                    (app, ScreenOrigin::Unclaimed)
+                }
             }
         };
+        if origin == ScreenOrigin::Joined && !existing.allows(&app.session_id) {
+            return Err(Error::ConnectionExpired);
+        }
         let mdx_deadline = Instant::now() + MDX_TIMEOUT;
         self.connect_destination(&app.transport_id, mdx_deadline)
             .await?;
@@ -436,11 +489,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
         })
     }
 
+    /// Waits for a YouTube session, and says whether it answers `launch_rid`.
+    /// With `answer_only`, others are ignored.
     async fn wait_for_youtube_ready(
         &mut self,
         launch_rid: Option<u64>,
+        answer_only: bool,
         deadline: Instant,
-    ) -> Result<YouTubeApp, Error> {
+    ) -> Result<(YouTubeApp, bool), Error> {
         self.recv_until(deadline, |msg, json| {
             if msg.source == RECEIVER_ID && msg.namespace == NS_RECEIVER {
                 match json["type"].as_str() {
@@ -456,13 +512,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
                         }
                     }
                     Some("RECEIVER_STATUS") => {
-                        if let Some(rid) = launch_rid
-                            && matches!(check_request_id(json, rid), RequestId::Invalid)
+                        let answered = match launch_rid.map(|rid| check_request_id(json, rid)) {
+                            Some(RequestId::Invalid) => return Err(Error::InvalidResponse),
+                            Some(RequestId::Matches) => true,
+                            _ => false,
+                        };
+                        if (answered || !answer_only)
+                            && let YouTubeState::Ready(app) = parse_receiver_status(json)?.youtube
                         {
-                            return Err(Error::InvalidResponse);
-                        }
-                        if let YouTubeState::Ready(app) = parse_receiver_status(json)?.youtube {
-                            return Ok(Some(app));
+                            return Ok(Some((app, answered)));
                         }
                     }
                     _ => {}
@@ -526,17 +584,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
         }
     }
 
-    async fn close_youtube(&mut self, expected_session: Option<&str>) -> Result<(), Error> {
+    async fn close_youtube(&mut self, expected: &str) -> Result<Closed, Error> {
         let status = self.receiver_status(Instant::now() + IO_TIMEOUT).await?;
         let app = match status.youtube {
-            YouTubeState::Absent => return Ok(()),
+            YouTubeState::Absent => return Ok(Closed::Ended),
             YouTubeState::Initializing => return Err(Error::Failed),
             YouTubeState::Ready(app) => app,
         };
-        if let Some(expected) = expected_session
-            && app.session_id != expected
-        {
-            return Err(Error::ConnectionExpired);
+        if app.session_id != expected {
+            return Ok(Closed::Replaced);
         }
         let target_session = app.session_id;
         let deadline = Instant::now() + IO_TIMEOUT;
@@ -570,7 +626,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Channel<S> {
                                     if active.session_id == target_session
                             );
                             if !still_ours {
-                                return Ok(Some(()));
+                                return Ok(Some(Closed::Ended));
                             }
                         }
                         RequestId::Other => {}

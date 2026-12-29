@@ -267,32 +267,50 @@ fn shorts_accessibility_counts_keep_spelled_out_multipliers() {
 
 #[test]
 fn yt11_a_bot_check_in_http_200_playability_reason_is_a_request_limit() {
-    let value = serde_json::json!({
-        "playabilityStatus": {
-            "status": "LOGIN_REQUIRED",
-            "reason": "Sign in to confirm you're not a bot"
-        }
-    });
-    assert!(innertube::client::response_reports_limit(200, &value));
+    for reason in [
+        "Sign in to confirm you're not a bot",
+        "Sign in to confirm you\u{2019}re not a bot",
+    ] {
+        let value = serde_json::json!({
+            "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": reason }
+        });
+        assert!(
+            innertube::client::response_reports_limit(200, &value),
+            "{reason}"
+        );
+    }
 }
 
 #[test]
 fn yt11_a_bot_check_in_http_403_error_message_is_not_an_account_rejection() {
-    let value = serde_json::json!({"error": {"message": "Sign in to confirm you're not a bot"}});
-    assert!(innertube::client::response_reports_limit(403, &value));
+    for message in [
+        "Sign in to confirm you're not a bot",
+        "Sign in to confirm you\u{2019}re not a bot",
+    ] {
+        let value = serde_json::json!({"error": {"message": message}});
+        assert!(
+            innertube::client::response_reports_limit(403, &value),
+            "{message}"
+        );
+    }
     let value = serde_json::json!({"error": {"message": "Invalid credentials"}});
     assert!(!innertube::client::response_reports_limit(403, &value));
 }
 
 #[test]
 fn yt11_a_sign_in_reason_without_bot_check_wording_is_not_a_request_limit() {
-    let value = serde_json::json!({
-        "playabilityStatus": {
-            "status": "LOGIN_REQUIRED",
-            "reason": "Sign in to confirm your age"
-        }
-    });
-    assert!(!innertube::client::response_reports_limit(200, &value));
+    for reason in [
+        "Sign in to confirm your age",
+        "Sign in if you\u{2019}ve been granted access to this video",
+    ] {
+        let value = serde_json::json!({
+            "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": reason }
+        });
+        assert!(
+            !innertube::client::response_reports_limit(200, &value),
+            "{reason}"
+        );
+    }
 }
 
 #[test]

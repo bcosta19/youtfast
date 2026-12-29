@@ -73,13 +73,15 @@ fn export_history<S: Serializer>(rows: &[Watched], serializer: S) -> Result<S::O
         #[serde(with = "PortableVideo")]
         video: &'a Video,
         at: i64,
-        position: f64,
+        /// Zero means finished on import, so an unstarted video has none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        position: Option<f64>,
     }
 
     serializer.collect_seq(rows.iter().map(|row| Row {
         video: &row.video,
         at: row.at,
-        position: row.position,
+        position: (row.finished || row.position > 0.0).then_some(row.position),
     }))
 }
 
@@ -467,6 +469,18 @@ mod tests {
             assert_eq!(library.history()[0].at, at);
             assert_eq!(library.resume_position(id), expected);
         }
+    }
+
+    #[test]
+    fn a_round_trip_keeps_unstarted_videos_unfinished() {
+        let mut library = Library::default();
+        library.record_watch(sample_video("VID00000001", "Unstarted"), 100);
+        library.record_watch(sample_video("VID00000002", "Finished"), 101);
+        library.mark_finished("VID00000002");
+        let mut restored = Library::default();
+        restored.merge(parse_reader(to_json(&library).unwrap().as_bytes()).unwrap());
+        assert!(!restored.watched_entry("VID00000001").unwrap().finished);
+        assert!(restored.watched_entry("VID00000002").unwrap().finished);
     }
 
     #[test]

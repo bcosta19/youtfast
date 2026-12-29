@@ -301,6 +301,42 @@ async fn a_finished_sign_in_adds_the_account_only_when_it_succeeded() {
 }
 
 #[tokio::test]
+async fn a_cancelled_cookie_dialog_leaves_the_session_alone() {
+    let (context, events, _fixture) = test_support::test_context(Library::default());
+    pick_cookies(&context, 7, Box::pin(async { None })).await;
+    assert!(sent(&events).is_empty());
+    // Waiting for the dialog neither changes the session nor holds the loop.
+    let pick = Command::PickCookies {
+        pick: 7,
+        picked: Box::pin(async { None }),
+    };
+    assert!(!pick.changes_session() && !pick.ordered());
+
+    let file = rfd::FileHandle::from(std::path::PathBuf::from("cookies.txt"));
+    pick_cookies(&context, 7, Box::pin(async { Some(file) })).await;
+    let picked = sent(&events);
+    assert!(matches!(
+        &picked[..],
+        [Event::CookiesPicked { pick: 7, path }]
+            if path == std::path::Path::new("cookies.txt")
+    ));
+    assert!(picked[0].current(0, 1));
+}
+
+#[tokio::test]
+async fn a_stored_account_is_listed_even_after_the_session_changed() {
+    let (context, events, _fixture) = test_support::test_context(Library::default());
+    let sessions = FakeSessions::keeping(Ok(None));
+    finish_sign_in(&context, &sessions, file_account(7), Ok(()));
+    // Its keyring entry exists by now: only `SignedIn` belongs to the session.
+    let current: Vec<_> = sent(&events)
+        .into_iter()
+        .filter(|event| event.current(0, 1))
+        .collect();
+    assert!(matches!(&current[..], [Event::AccountAdded(account)] if account.id == 7));
+}
+
+#[tokio::test]
 async fn removal_results_cross_session_epochs_and_keep_their_account_id() {
     let (mut context, events, _fixture) = test_support::test_context(Library::default());
     context.epoch = 2;

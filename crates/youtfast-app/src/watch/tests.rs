@@ -446,6 +446,7 @@ fn tab_snapshot_account_clear_keeps_local_playback_state() {
     assert!(!cached.matches(Quality::Max(1080), false, 1_999_999_950));
 
     snapshot.clear_account_data();
+    assert!(snapshot.playing.up_next.is_empty());
     assert!(snapshot.playing.playlist.is_none());
     assert!(snapshot.watch.details.is_none());
     assert!(snapshot.watch.comments.is_none());
@@ -457,6 +458,23 @@ fn tab_snapshot_account_clear_keeps_local_playback_state() {
     assert!(snapshot.playback.audio_only);
     assert_eq!(snapshot.playback.manual_speed, Some(1.5));
     assert_eq!(snapshot.watch.scroll_offset, 300.0);
+}
+
+#[test]
+fn a_failure_without_a_request_shows_only_for_the_load_playing_here() {
+    use super::events::shows_unrequested_failure;
+
+    let ctx = egui::Context::default();
+    let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+    let older = player.load_id();
+    player.stop().unwrap();
+    let current = player.load_id();
+
+    assert!(shows_unrequested_failure(false, Some(current), current));
+    assert!(!shows_unrequested_failure(false, Some(current), older));
+    assert!(!shows_unrequested_failure(false, None, current));
+    // Opened on a TV: the local player never loaded this video.
+    assert!(!shows_unrequested_failure(true, Some(current), current));
 }
 
 mod bot_check;

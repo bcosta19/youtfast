@@ -64,6 +64,15 @@ impl AccountHistoryIndex {
     }
 }
 
+/// A cookies.txt dialog, told apart by number: a newer dialog, a sign-in, a
+/// switch or a sign-out moves past it.
+#[derive(Debug, Default)]
+pub struct CookiesPick {
+    pub(crate) number: u64,
+    /// The account name typed when it opened, which the form can change since.
+    pub(crate) name: String,
+}
+
 /// What the views draw from.
 #[derive(Default)]
 pub struct State {
@@ -290,6 +299,8 @@ pub struct State {
     /// The add-account form's fields.
     pub account_name: String,
     pub account_profile: String,
+    /// The cookies.txt dialog whose file may still sign in.
+    pub cookies_pick: CookiesPick,
     /// The browser profiles found on this computer, each signed in with
     /// one click.
     pub browser_profiles: Vec<account::BrowserProfile>,

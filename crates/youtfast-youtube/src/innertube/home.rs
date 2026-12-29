@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use super::More;
 use super::client::{Client, ContinuationEndpoint};
-use super::edit::{Lookup as _, collect, post, text};
-use super::items::members_only_badges;
+use super::edit::{Lookup as _, collect, post};
+use super::items::{from_lockup, from_renderer};
 use youtfast_core::model::Video;
 
 /// What YouTube recommends to the account, and the next page. An account
@@ -57,88 +57,6 @@ fn read(page: &Value) -> (Vec<Video>, Option<String>) {
         }
     });
     (videos, ctoken)
-}
-
-/// The older card: `videoRenderer`.
-pub(super) fn from_renderer(renderer: &Value) -> Option<Video> {
-    let id = renderer.get("videoId")?.as_str()?.to_owned();
-    let owner = renderer
-        .get("ownerText")
-        .or_else(|| renderer.get("shortBylineText"));
-    let live = renderer
-        .get("badges")
-        .and_then(Value::as_array)
-        .is_some_and(|badges| {
-            badges.iter().any(|badge| {
-                badge
-                    .at("/metadataBadgeRenderer/style")
-                    .and_then(Value::as_str)
-                    == Some("BADGE_STYLE_TYPE_LIVE_NOW")
-            })
-        });
-    let avatar = renderer
-        .at("/channelThumbnailSupportedRenderers/channelThumbnailWithLinkRenderer/thumbnail/thumbnails")
-        .or_else(|| renderer.at("/channelThumbnail/thumbnails"));
-    Some(Video {
-        id,
-        title: text(renderer.get("title")).unwrap_or_default(),
-        channel_avatar: widest(avatar),
-        channel: text(owner),
-        channel_id: owner.and_then(|owner| {
-            owner
-                .at("/runs/0/navigationEndpoint/browseEndpoint/browseId")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        }),
-        duration: text(renderer.get("lengthText")).and_then(|length| parse_length(&length)),
-        views: text(renderer.get("viewCountText")).and_then(|views| parse_count(&views)),
-        live,
-        members_only: Some(members_only_badges(renderer.get("badges"))),
-        published_at: None,
-        published: text(renderer.get("publishedTimeText")),
-        short: false,
-    })
-}
-
-/// The newer card: a `lockupViewModel` of a video. Its rows are the
-/// channel, then `views · age`; the canonical reader handles both shapes.
-pub(super) fn from_lockup(lockup: &Value) -> Option<Video> {
-    super::items::from_lockup(lockup)
-}
-
-/// The URL of the widest image in a `thumbnails` or `sources` list.
-fn widest(images: Option<&Value>) -> Option<String> {
-    images?
-        .as_array()?
-        .iter()
-        .filter_map(|image| {
-            let width = image.get("width").and_then(Value::as_u64).unwrap_or(0);
-            Some((width, image.get("url")?.as_str()?))
-        })
-        .max_by_key(|(width, _)| *width)
-        .map(|(_, url)| super::absolute(url))
-}
-
-/// `"12:34"` or `"1:02:03"` in seconds.
-fn parse_length(text: &str) -> Option<f64> {
-    let mut seconds = 0.0;
-    for part in text.trim().split(':') {
-        seconds = seconds * 60.0 + part.parse::<u32>().ok()? as f64;
-    }
-    Some(seconds)
-}
-
-/// `"1,234 views"`, `"1.2M views"`, `"35K watching"` as a number.
-fn parse_count(text: &str) -> Option<u64> {
-    let word = text.split_whitespace().next()?.replace(',', "");
-    let (number, scale) = match word.chars().last()? {
-        'K' | 'k' => (&word[..word.len() - 1], 1e3),
-        'M' => (&word[..word.len() - 1], 1e6),
-        'B' => (&word[..word.len() - 1], 1e9),
-        _ => (word.as_str(), 1.0),
-    };
-    let value: f64 = number.parse().ok()?;
-    Some((value * scale).round() as u64)
 }
 
 #[cfg(test)]
@@ -214,6 +132,7 @@ mod tests {
         assert_eq!(old.duration, Some(3723.0));
         assert_eq!(old.views, Some(1234));
         assert_eq!(old.published.as_deref(), Some("2 days ago"));
+        assert!(old.published_at.is_some());
         assert_eq!(
             old.channel_avatar.as_deref(),
             Some("https://yt3.ggpht.com/old=s68")
@@ -246,13 +165,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!(from_renderer(&renderer).unwrap().channel_avatar, None);
-    }
-
-    #[test]
-    fn counts_and_lengths_read_youtubes_wording() {
-        assert_eq!(parse_count("35K watching"), Some(35_000));
-        assert_eq!(parse_count("No views"), None);
-        assert_eq!(parse_length("LIVE"), None);
-        assert_eq!(parse_length("0:59"), Some(59.0));
     }
 }

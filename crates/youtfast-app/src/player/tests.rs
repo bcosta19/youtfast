@@ -59,6 +59,18 @@ fn short_navigation_keeps_shorts_unless_the_user_explicitly_queued_a_video() {
 }
 
 #[test]
+fn a_retry_starts_where_playback_was_or_where_the_video_was_left() {
+    use super::controls::retry_start;
+
+    // A failed load leaves mpv at 0: the saved place wins.
+    assert_eq!(retry_start(false, 0.0, Some(100.0), false), Some(100.0));
+    assert_eq!(retry_start(false, 42.0, Some(100.0), false), Some(42.0));
+    assert_eq!(retry_start(true, 42.0, Some(100.0), false), Some(100.0));
+    assert_eq!(retry_start(false, 0.0, None, false), None);
+    assert_eq!(retry_start(false, 42.0, Some(100.0), true), None);
+}
+
+#[test]
 fn queue_reordering_keeps_items_and_ignores_stale_indices() {
     let mut queue = vec![video("a"), video("b"), video("c")];
     reorder_queue(&mut queue, 0, 2);

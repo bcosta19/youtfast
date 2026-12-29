@@ -3,12 +3,28 @@
 
 use super::preload::prepare_slot_for_warm;
 use super::{
-    App, BufferPolicy, Command, CommentsKey, DETAILS_FRESH, DirectFallback, Fetch, Instant, Mpv,
-    Page, PlaybackRequest, State, Video, View, WarmSlot, apply_playback_buffer, history_sync, mpv,
-    player, util,
+    App, BotCheckRecovery, BufferPolicy, Command, CommentsKey, DETAILS_FRESH, DirectFallback,
+    Fetch, Instant, Mpv, Page, PlaybackRequest, State, Video, View, WarmSlot,
+    apply_playback_buffer, history_sync, mpv, player, util,
 };
 use crate::navigation::Location;
 use youtfast_logic::warm_pool::AcquireResult;
+use youtfast_youtube::backoff::RequestPermit;
+
+/// Loads an admitted video no one is retrying, through the browser's session
+/// while a bot check still requires it.
+pub(super) fn load_in_session(
+    player: &mut Mpv,
+    bot_check: &mut BotCheckRecovery,
+    permit: &RequestPermit,
+    video_id: &str,
+    url: &str,
+    start: Option<f64>,
+    now: Instant,
+) -> Result<(), mpv::Error> {
+    let session = bot_check.select_session(video_id, permit, player, now);
+    player.load_with_browser_session(url, start, session.uses_browser_session())
+}
 
 /// How a video open was triggered, which decides what Back returns to.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -520,23 +536,27 @@ impl App {
             surface.forget();
         }
         self.state.playing_local = false;
-        self.state.player_error = player
-            .load_with_browser_session(&video.url(), start, false)
-            .err()
-            .map(|error| error.to_string());
+        let now = Instant::now();
+        self.state.player_error = load_in_session(
+            player,
+            &mut self.bot_check,
+            &request,
+            &video.id,
+            &video.url(),
+            start,
+            now,
+        )
+        .err()
+        .map(|error| error.to_string());
         if self.state.player_error.is_none()
             && let Err(error) = player.set_paused(true)
         {
             log::warn!("mpv: {error}");
         }
-        self.playback_request = self.state.player_error.is_none().then(|| {
-            PlaybackRequest::new(
-                player.load_id(),
-                request,
-                Instant::now(),
-                self.backend.context(),
-            )
-        });
+        self.playback_request =
+            self.state.player_error.is_none().then(|| {
+                PlaybackRequest::new(player.load_id(), request, now, self.backend.context())
+            });
     }
 }
 

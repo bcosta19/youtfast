@@ -83,9 +83,10 @@ fn seeds_filtered(history: &[Watched], is_hidden: impl Fn(&Video) -> bool) -> Ve
         .enumerate()
         .map(|(rank, watched)| {
             let recency = 1.0 / (1.0 + rank as f64 * 0.25);
-            // Zero is finished (or never started); a part left is how far
-            // it got.
+            // Finished counts whole and a part left is how far it got; with
+            // neither, how much was watched is unknown.
             let watched_part = match watched.video.duration {
+                _ if watched.finished => 1.0,
                 Some(duration) if duration > 0.0 && watched.position > 0.0 => {
                     (watched.position / duration).clamp(0.2, 1.0)
                 }

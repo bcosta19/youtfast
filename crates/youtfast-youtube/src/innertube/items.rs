@@ -266,10 +266,24 @@ pub fn members_only_badges(badges: Option<&Value>) -> bool {
 /// Reads an older `videoRenderer`, `gridVideoRenderer` or `compactVideoRenderer`.
 pub fn from_renderer(renderer: &Value) -> Option<Video> {
     let id = renderer.get("videoId")?.as_str()?.to_owned();
-    let owner = renderer
-        .get("ownerText")
-        .or_else(|| renderer.get("longBylineText"))
-        .or_else(|| renderer.get("shortBylineText"));
+    let channel_id = |owner: &Value| {
+        find(owner, &|v| {
+            v.at("/browseEndpoint/browseId")
+                .and_then(Value::as_str)
+                .filter(|id| id.starts_with("UC"))
+        })
+        .map(str::to_owned)
+    };
+    let owners = || {
+        ["ownerText", "longBylineText", "shortBylineText"]
+            .into_iter()
+            .filter_map(|key| renderer.get(key))
+    };
+    // The first one that names someone: an empty one does not hide the next.
+    // With no name at all, a linked channel still tells whose video it is.
+    let owner = owners()
+        .find(|owner| text(Some(owner)).is_some_and(|name| !name.trim().is_empty()))
+        .or_else(|| owners().find(|owner| channel_id(owner).is_some()));
     let live = renderer
         .get("badges")
         .and_then(Value::as_array)
@@ -337,14 +351,7 @@ pub fn from_renderer(renderer: &Value) -> Option<Video> {
             .unwrap_or_default(),
         channel_avatar: widest(avatar),
         channel: text(owner),
-        channel_id: owner.and_then(|owner| {
-            find(owner, &|v| {
-                v.at("/browseEndpoint/browseId")
-                    .and_then(Value::as_str)
-                    .filter(|id| id.starts_with("UC"))
-            })
-            .map(str::to_owned)
-        }),
+        channel_id: owner.and_then(channel_id),
         duration,
         views,
         live,

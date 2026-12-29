@@ -55,6 +55,7 @@ pub struct Session {
     offset: u64,
     aid: u64,
     status: Status,
+    played: bool,
 }
 
 impl Session {
@@ -78,6 +79,7 @@ impl Session {
             offset: 0,
             aid: 0,
             status: Status::default(),
+            played: false,
         };
         session.bind().await?;
         Ok(session)
@@ -236,6 +238,7 @@ impl Session {
             ],
         )
         .await?;
+        self.played = true;
         tokio::time::sleep(Duration::from_secs(1)).await;
         self.command("getNowPlaying", &[]).await?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -247,6 +250,12 @@ impl Session {
             self.poll().await?;
         }
         Err(Error::Unconfirmed)
+    }
+
+    /// Whether YouTube accepted a video for this screen, which makes what the
+    /// TV shows ours.
+    pub fn played(&self) -> bool {
+        self.played
     }
 
     pub fn playback(&self, video: &str) -> Playback {

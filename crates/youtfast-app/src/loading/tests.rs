@@ -289,6 +289,23 @@ fn background_history_refresh_respects_circuit_pause_and_throttle() {
     assert!(!state.should_background_refresh_history(View::History, now, true));
 }
 
+#[test]
+fn history_continuation_waits_for_the_background_refresh() {
+    let mut state = State {
+        view: View::History,
+        history_more: Some(more("next")),
+        history_refresh_in_flight: true,
+        ..signed_in()
+    };
+    assert!(state.next_page(true).is_none());
+    assert!(matches!(state.history_more_state, Fetch::Idle));
+
+    state.history_refresh_in_flight = false;
+    let (slot, request) = state.next_page(true).expect("the next history page");
+    assert_eq!(slot, Slot::History);
+    assert_eq!(token(&request), "next");
+}
+
 fn token(request: &Request) -> &str {
     match request {
         Request::More { more, .. }

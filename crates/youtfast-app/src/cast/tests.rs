@@ -359,6 +359,25 @@ fn failed_confirmation_keeps_stop_available_without_pausing_local_playback() {
 }
 
 #[test]
+fn stop_after_another_sender_took_the_tv_leaves_cast_and_restores_locally() {
+    let mut state = monitoring();
+    state.prepare(Action::Control(Control::Stop), None, 0.0, 1);
+    // The worker reports success with no fresh position: ours already ended.
+    let outcome = state.finish(Reply::Controlled {
+        control: Control::Stop,
+        result: Ok(()),
+        playback: None,
+    });
+    assert!(state.session.is_none());
+    assert!(
+        outcome
+            .restore
+            .is_some_and(|restore| restore.video == "abcdefghijk")
+    );
+    assert!(state.take_queued().is_none());
+}
+
+#[test]
 fn live_starts_at_the_edge_and_unavailable_keeps_local_playback_and_retry_available() {
     let mut state = ready();
     let mut video = Video::from_id("abcdefghijk".into());

@@ -160,8 +160,11 @@ async fn non_local_addresses_are_rejected_without_network_io() {
     ] {
         let ip: IpAddr = host.parse().unwrap();
         assert!(!answers(ip).await, "{host}");
-        assert_eq!(youtube_screen(ip).await, Err(Error::InvalidRequest));
-        assert_eq!(close_youtube(ip, None).await, Err(Error::InvalidRequest));
+        assert_eq!(
+            youtube_screen(ip, Existing::Join, |_| {}).await,
+            Err(Error::InvalidRequest)
+        );
+        assert_eq!(close_youtube(ip, "s").await, Err(Error::InvalidRequest));
         assert_eq!(
             set_volume(ip, Volume::Delta(0.1)).await,
             Err(Error::InvalidRequest)
@@ -335,7 +338,11 @@ async fn youtube_screen_joins_running_app_and_returns_session_id() {
         )
         .await;
     };
-    let (res, ()) = tokio::join!(channel.youtube_screen(), server_task);
+    let mut launched: Vec<String> = Vec::new();
+    let (res, ()) = tokio::join!(
+        channel.youtube_screen(Existing::Join, |id| launched.push(id.to_owned())),
+        server_task
+    );
     assert_eq!(
         res,
         Ok(YouTubeScreen {
@@ -344,6 +351,101 @@ async fn youtube_screen_joins_running_app_and_returns_session_id() {
             origin: ScreenOrigin::Joined,
         })
     );
+    assert!(launched.is_empty(), "a joined session is not ours to close");
+}
+
+#[tokio::test]
+async fn a_relaunch_leaves_a_session_opened_meanwhile_alone() {
+    let (client, mut server) = tokio::io::duplex(4096);
+    let mut channel = Channel::new(client);
+    let server_task = async {
+        let (_, req) = read_client_msg(&mut server).await;
+        write_server_msg(
+            &mut server,
+            RECEIVER_ID,
+            SENDER_ID,
+            NS_RECEIVER,
+            &json!({
+                "type": "RECEIVER_STATUS",
+                "requestId": req["requestId"],
+                "status": {
+                    "applications": [{
+                        "appId": YOUTUBE_APP_ID,
+                        "sessionId": "someone-elses-session",
+                        "transportId": "yt-t-other",
+                    }]
+                }
+            }),
+        )
+        .await;
+    };
+    let mut launched: Vec<String> = Vec::new();
+    let (res, ()) = tokio::join!(
+        channel.youtube_screen(Existing::Refuse, |id| launched.push(id.to_owned())),
+        server_task
+    );
+    assert_eq!(res, Err(Error::ConnectionExpired));
+    assert!(launched.is_empty());
+    assert!(Existing::Only("ours").allows("ours"));
+    assert!(!Existing::Only("ours").allows("someone-elses-session"));
+}
+
+/// The TV shows no YouTube, takes our launch, then reports sessions under these
+/// `requestId`s (`None` answers the launch) before closing the connection.
+async fn launch_with_statuses(
+    existing: Existing<'_>,
+    statuses: &[(Option<u64>, &str)],
+) -> (Result<YouTubeScreen, Error>, Vec<String>) {
+    let (client, mut server) = tokio::io::duplex(4096);
+    let mut channel = Channel::new(client);
+    let server_task = async move {
+        let (_, req) = read_client_msg(&mut server).await;
+        let empty = json!({
+            "type": "RECEIVER_STATUS",
+            "requestId": req["requestId"],
+            "status": { "applications": [] }
+        });
+        write_server_msg(&mut server, RECEIVER_ID, SENDER_ID, NS_RECEIVER, &empty).await;
+        let (_, launch) = read_client_msg(&mut server).await;
+        assert_eq!(launch["type"], "LAUNCH");
+        for (id, session) in statuses {
+            let status = json!({
+                "type": "RECEIVER_STATUS",
+                "requestId": id.map_or(launch["requestId"].clone(), |id| json!(id)),
+                "status": {
+                    "applications": [{
+                        "appId": YOUTUBE_APP_ID,
+                        "sessionId": session,
+                        "transportId": "yt-t",
+                    }]
+                }
+            });
+            write_server_msg(&mut server, RECEIVER_ID, SENDER_ID, NS_RECEIVER, &status).await;
+        }
+    };
+    let mut launched: Vec<String> = Vec::new();
+    let (res, ()) = tokio::join!(
+        channel.youtube_screen(existing, |id| launched.push(id.to_owned())),
+        server_task
+    );
+    (res, launched)
+}
+
+#[tokio::test]
+async fn only_the_answer_to_our_launch_is_our_session() {
+    for unrelated in [0, 9999] {
+        // Another sender's session shows up first: it is never claimed.
+        let (_, launched) =
+            launch_with_statuses(Existing::Join, &[(Some(unrelated), "theirs")]).await;
+        assert!(launched.is_empty(), "{unrelated}");
+        // Reconnecting waits past it for the answer.
+        for existing in [Existing::Refuse, Existing::Only("before")] {
+            let (_, launched) =
+                launch_with_statuses(existing, &[(Some(unrelated), "theirs"), (None, "ours")])
+                    .await;
+            assert_eq!(launched, ["ours"], "{unrelated}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -422,7 +524,11 @@ async fn youtube_screen_launches_app_and_retries_empty_mdx_status() {
         )
         .await;
     };
-    let (res, ()) = tokio::join!(channel.youtube_screen(), server_task);
+    let mut launched: Vec<String> = Vec::new();
+    let (res, ()) = tokio::join!(
+        channel.youtube_screen(Existing::Join, |id| launched.push(id.to_owned())),
+        server_task
+    );
     assert_eq!(
         res,
         Ok(YouTubeScreen {
@@ -431,6 +537,7 @@ async fn youtube_screen_launches_app_and_retries_empty_mdx_status() {
             origin: ScreenOrigin::Launched,
         })
     );
+    assert_eq!(launched, ["sess-2"]);
 }
 
 #[tokio::test]
@@ -457,7 +564,7 @@ async fn youtube_screen_reports_launch_error_and_transport_close() {
         )
         .await;
     };
-    let (res, ()) = tokio::join!(channel.youtube_screen(), server_task);
+    let (res, ()) = tokio::join!(channel.youtube_screen(Existing::Join, |_| {}), server_task);
     assert_eq!(res, Err(Error::Failed));
 
     let (client, mut server) = tokio::io::duplex(4096);
@@ -493,7 +600,7 @@ async fn youtube_screen_reports_launch_error_and_transport_close() {
         )
         .await;
     };
-    let (res, ()) = tokio::join!(channel.youtube_screen(), server_task);
+    let (res, ()) = tokio::join!(channel.youtube_screen(Existing::Join, |_| {}), server_task);
     assert_eq!(res, Err(Error::ConnectionExpired));
 }
 
@@ -523,10 +630,11 @@ async fn close_youtube_checks_session_ownership_and_leaves_other_apps_alone() {
         )
         .await;
     };
-    let (res, ()) = tokio::join!(channel.close_youtube(Some("yt-sess-9")), server_task);
-    assert_eq!(res, Ok(()));
+    let (res, ()) = tokio::join!(channel.close_youtube("yt-sess-9"), server_task);
+    assert_eq!(res, Ok(Closed::Ended));
 
-    // When another sender replaced the YouTube session, STOP is refused.
+    // When another sender replaced the YouTube session, ours already ended:
+    // the call says so at once and no STOP is sent.
     let (client, mut server) = tokio::io::duplex(4096);
     let mut channel = Channel::new(client);
     let server_task = async {
@@ -550,8 +658,8 @@ async fn close_youtube_checks_session_ownership_and_leaves_other_apps_alone() {
         )
         .await;
     };
-    let (res, ()) = tokio::join!(channel.close_youtube(Some("yt-sess-9")), server_task);
-    assert_eq!(res, Err(Error::ConnectionExpired));
+    let (res, ()) = tokio::join!(channel.close_youtube("yt-sess-9"), server_task);
+    assert_eq!(res, Ok(Closed::Replaced));
 
     // When our YouTube session is still running, STOP uses its sessionId.
     let (client, mut server) = tokio::io::duplex(4096);
@@ -592,8 +700,8 @@ async fn close_youtube_checks_session_ownership_and_leaves_other_apps_alone() {
         )
         .await;
     };
-    let (res, ()) = tokio::join!(channel.close_youtube(Some("yt-sess-9")), server_task);
-    assert_eq!(res, Ok(()));
+    let (res, ()) = tokio::join!(channel.close_youtube("yt-sess-9"), server_task);
+    assert_eq!(res, Ok(Closed::Ended));
 }
 
 #[tokio::test]

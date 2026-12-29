@@ -99,8 +99,9 @@ impl App {
                 saved,
             } => self.on_save_succeeded(id, playlist, saved),
             Event::SigningIn => self.state.account = AccountState::SigningIn,
+            Event::CookiesPicked { pick, path } => self.add_account_cookies(pick, path),
             Event::AccountAdded(account) => {
-                self.state.library.accounts.push(account);
+                self.state.account_added(account);
                 self.save_library();
             }
             Event::AccountRemoved(id) => {

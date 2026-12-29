@@ -273,7 +273,19 @@ impl Drop for Worker {
 struct ActiveSession {
     device: Device,
     cast_session_id: Option<String>,
+    /// The TV opened the Cast session for us, or our video played in it.
+    ours: bool,
     lounge: Option<lounge::Session>,
+}
+
+impl ActiveSession {
+    /// The Cast session that may be closed: never one only joined.
+    fn owned_cast(&self) -> Option<&str> {
+        let played = self.lounge.as_ref().is_some_and(lounge::Session::played);
+        self.cast_session_id
+            .as_deref()
+            .filter(|_| self.ours || played)
+    }
 }
 
 async fn execute_with_session(
@@ -387,15 +399,11 @@ async fn execute_with_session(
                         Err(error) => return Err(error),
                     }
                 }
-                *active = None;
-                let (session, cast_session_id) =
-                    start_lounge_session(&device, gate, active).await?;
-                let slot = active.insert(ActiveSession {
-                    device: device.clone(),
-                    cast_session_id,
-                    lounge: Some(session),
-                });
-                slot.lounge
+                drop_lounge(active, &device);
+                let session = start_lounge_session(&device, gate, active).await?;
+                active
+                    .insert(session)
+                    .lounge
                     .as_mut()
                     .ok_or(Error::ConnectionExpired)?
                     .play(&video, seconds)
@@ -454,16 +462,23 @@ async fn execute_with_session(
                     let expected_cast = active
                         .as_ref()
                         .filter(|s| s.device == device)
-                        .and_then(|s| s.cast_session_id.as_deref());
+                        .and_then(ActiveSession::owned_cast);
                     let direct_error = match &device.protocol {
                         Protocol::GoogleCast => {
-                            match castv2::close_youtube(device.host, expected_cast).await {
-                                Ok(()) => {
+                            // No session known as ours: whatever the TV shows
+                            // may be someone else's.
+                            let Some(expected) = expected_cast else {
+                                *active = None;
+                                return Ok(());
+                            };
+                            match castv2::close_youtube(device.host, expected).await {
+                                Ok(castv2::Closed::Ended | castv2::Closed::Replaced) => {
                                     *active = None;
                                     return Ok(());
                                 }
+                                // The receiver closed the channel. Keep our
+                                // session ID so a retry cannot stop another's.
                                 Err(Error::ConnectionExpired) => {
-                                    *active = None;
                                     return Err(Error::ConnectionExpired);
                                 }
                                 Err(error) => Some(error),
@@ -587,47 +602,95 @@ async fn execute_with_session(
     }
 }
 
+/// Forgets the Lounge connection to `device`, or the session of another TV.
+/// A Cast session of ours stays until a new one replaces it: starting again
+/// may only go back to it, and Stop can still close it if that fails.
+fn drop_lounge(active: &mut Option<ActiveSession>, device: &Device) {
+    match active.as_mut().filter(|session| session.device == *device) {
+        Some(session) => {
+            session.cast_session_id = session.owned_cast().map(str::to_owned);
+            session.ours = session.cast_session_id.is_some();
+            session.lounge = None;
+        }
+        None => *active = None,
+    }
+}
+
 /// Joins a YouTube app already on screen, so the TV keeps what it shows;
 /// otherwise (or when that joined screen is explicitly expired) launches it fresh.
+/// After a Cast session of ours, joins only that one: what took its place is
+/// another sender's.
 async fn start_lounge_session(
     device: &Device,
     gate: &RequestGate,
     active: &mut Option<ActiveSession>,
-) -> Result<(lounge::Session, Option<String>), Error> {
+) -> Result<ActiveSession, Error> {
+    let started = |lounge, cast_session_id, ours| ActiveSession {
+        device: device.clone(),
+        cast_session_id,
+        ours,
+        lounge: Some(lounge),
+    };
     match &device.protocol {
-        Protocol::Linked { screen } => Ok((lounge::Session::connect(screen, gate).await?, None)),
+        Protocol::Linked { screen } => Ok(started(
+            lounge::Session::connect(screen, gate).await?,
+            None,
+            false,
+        )),
         Protocol::YouTube { endpoint } => {
             if let Some(screen) = dial::running_screen(endpoint, device.host).await? {
                 match lounge::Session::connect(&screen, gate).await {
-                    Ok(session) => return Ok((session, None)),
+                    Ok(session) => return Ok(started(session, None, false)),
                     Err(Error::ConnectionExpired) => {}
                     Err(error) => return Err(error),
                 }
             }
             let screen = dial::launch(endpoint, device.host).await?;
-            Ok((lounge::Session::connect(&screen, gate).await?, None))
+            Ok(started(
+                lounge::Session::connect(&screen, gate).await?,
+                None,
+                false,
+            ))
         }
         Protocol::GoogleCast => {
-            let screen = castv2::youtube_screen(device.host).await?;
-            // Record the Cast session ID before Lounge connects so Stop can
-            // target only this session if startup fails midway.
-            *active = Some(ActiveSession {
-                device: device.clone(),
-                cast_session_id: Some(screen.session_id.clone()),
-                lounge: None,
-            });
+            let ours = active
+                .as_ref()
+                .and_then(|session| session.cast_session_id.clone());
+            let existing = ours
+                .as_deref()
+                .map_or(castv2::Existing::Join, castv2::Existing::Only);
+            // Record a session we open at once, so Stop can close it if startup
+            // fails midway. Any other becomes ours only when our video plays.
+            let mut launched = |id: &str| {
+                *active = Some(ActiveSession {
+                    device: device.clone(),
+                    cast_session_id: Some(id.to_owned()),
+                    ours: true,
+                    lounge: None,
+                });
+            };
+            let screen = castv2::youtube_screen(device.host, existing, &mut launched).await?;
             match lounge::Session::connect(&screen.screen_id, gate).await {
-                Ok(session) => Ok((session, Some(screen.session_id))),
+                Ok(session) => {
+                    let ours = screen.origin == castv2::ScreenOrigin::Launched
+                        || ours.as_ref() == Some(&screen.session_id);
+                    Ok(started(session, Some(screen.session_id), ours))
+                }
+                // The user asked for this TV and its screen no longer answers:
+                // casting would replace what it shows either way.
                 Err(Error::ConnectionExpired) if screen.origin == castv2::ScreenOrigin::Joined => {
-                    castv2::close_youtube(device.host, Some(&screen.session_id)).await?;
-                    let fresh = castv2::youtube_screen(device.host).await?;
-                    *active = Some(ActiveSession {
-                        device: device.clone(),
-                        cast_session_id: Some(fresh.session_id.clone()),
-                        lounge: None,
-                    });
+                    let closed = castv2::close_youtube(device.host, &screen.session_id).await?;
+                    if closed == castv2::Closed::Replaced {
+                        return Err(Error::ConnectionExpired);
+                    }
+                    let fresh = castv2::youtube_screen(
+                        device.host,
+                        castv2::Existing::Refuse,
+                        &mut launched,
+                    )
+                    .await?;
                     let session = lounge::Session::connect(&fresh.screen_id, gate).await?;
-                    Ok((session, Some(fresh.session_id)))
+                    Ok(started(session, Some(fresh.session_id), true))
                 }
                 Err(error) => Err(error),
             }

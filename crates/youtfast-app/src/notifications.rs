@@ -4,9 +4,9 @@
 use super::*;
 
 /// How fresh the feed must be for a check to reuse it instead of asking
-/// its sources again: the timer's first check fires a minute after the
-/// feed landed.
-const ALERTS_REUSE_FEED: i64 = 15 * 60;
+/// its sources again: enough for the timer's first check, which fires a
+/// minute after the feed landed, and short of its shortest interval.
+const ALERTS_REUSE_FEED: i64 = 90;
 
 impl State {
     pub(super) fn alerts_failed(&mut self, error: String) {
@@ -25,7 +25,10 @@ impl State {
         let seen_at = previous.max(newest.unwrap_or(previous).min(now));
         let changed = self.library.alerts_seen_at != Some(seen_at);
         self.library.alerts_seen_at = Some(seen_at);
-        changed
+        let remembered = self
+            .library
+            .remember_alerts_seen(self.alerts_visit.iter().map(|video| video.id.as_str()));
+        changed || remembered
     }
 
     pub(super) fn visit_alerts_popup(&mut self, now: i64) -> bool {
@@ -43,6 +46,9 @@ impl State {
         }
 
         let newest = new.iter().filter_map(|video| video.published_at).max();
+        let remembered = self
+            .library
+            .remember_alerts_seen(new.iter().map(|video| video.id.as_str()));
         let ids: HashSet<&str> = new.iter().map(|video| video.id.as_str()).collect();
         self.alerts_visit
             .retain(|video| !ids.contains(video.id.as_str()));
@@ -53,7 +59,44 @@ impl State {
         let seen_at = previous.max(newest.unwrap_or(previous).min(now));
         let changed = self.library.alerts_seen_at != Some(seen_at);
         self.library.alerts_seen_at = Some(seen_at);
-        changed
+        changed || remembered
+    }
+
+    /// Stamps and remembers what a check found and keeps its unseen uploads.
+    /// Returns whether the library changed, and what to notify.
+    fn take_found(&mut self, found: alerts::Found, now: i64) -> (bool, Vec<Video>) {
+        let mut changed = self.library.alerts_seen_at != Some(found.seen_at)
+            || self.library.alerts_notified_at != found.notified_at;
+        self.library.alerts_seen_at = Some(found.seen_at);
+        self.library.alerts_notified_at = found.notified_at;
+        changed |= self
+            .library
+            .remember_alerts_seen(found.seen_ids.iter().map(String::as_str));
+        changed |= self
+            .library
+            .remember_alerts_notified(found.notified_ids.iter().map(String::as_str));
+        changed |= self.receive_alerts(found.new, now);
+        (changed, found.to_notify)
+    }
+
+    /// Marks every listed upload seen and empties both lists.
+    fn clear_alerts(&mut self, now: i64) {
+        self.library.remember_alerts_seen(
+            self.alerts_visit
+                .iter()
+                .chain(&self.alerts)
+                .map(|video| video.id.as_str()),
+        );
+        self.alerts.clear();
+        self.alerts_visit.clear();
+        self.library.alerts_seen_at = Some(now);
+    }
+
+    /// Whether the feed loaded so recently that it is the check's answer.
+    fn feed_answers_alerts(&self, now: i64) -> bool {
+        self.feed_loaded_at
+            .is_some_and(|at| now - at < ALERTS_REUSE_FEED)
+            && matches!(self.feed, Listing::Ready(_))
     }
 }
 
@@ -65,11 +108,7 @@ impl App {
         if !self.state.settings.alerts || self.state.alerts_checking {
             return;
         }
-        let fresh = self
-            .state
-            .feed_loaded_at
-            .is_some_and(|at| util::now() - at < ALERTS_REUSE_FEED);
-        if fresh && matches!(self.state.feed, Listing::Ready(_)) {
+        if self.state.feed_answers_alerts(util::now()) {
             let mut videos = self.state.feed.items().to_vec();
             videos.extend(self.state.shorts.items().iter().cloned());
             self.note_alerts(videos);
@@ -100,28 +139,19 @@ impl App {
     pub(super) fn note_alerts(&mut self, videos: Vec<Video>) {
         self.state.alerts_checking = false;
         self.state.last_checked = Some(util::now());
-        let Some(found) = alerts::compute(
-            videos,
-            self.state.library.alerts_seen_at,
-            self.state.library.alerts_notified_at,
-            util::now(),
-        ) else {
+        let Some(found) = alerts::compute(videos, &self.state.library, util::now()) else {
             return;
         };
-        let mut changed = self.state.library.alerts_seen_at != Some(found.seen_at)
-            || self.state.library.alerts_notified_at != found.notified_at;
-        self.state.library.alerts_seen_at = Some(found.seen_at);
-        self.state.library.alerts_notified_at = found.notified_at;
-        changed |= self.state.receive_alerts(found.new, util::now());
+        let (changed, to_notify) = self.state.take_found(found, util::now());
         if changed {
             self.save_library();
         }
         if self.state.settings.desktop_notifications
             && self.state.settings.alerts
-            && !found.to_notify.is_empty()
+            && !to_notify.is_empty()
         {
             self.backend.send(Command::Notify {
-                videos: found.to_notify,
+                videos: to_notify,
                 language: self.state.settings.language,
             });
         }
@@ -139,9 +169,7 @@ impl App {
 
     /// Marks every alert seen and empties the Notifications page.
     pub(super) fn mark_alerts_seen(&mut self) {
-        self.state.alerts.clear();
-        self.state.alerts_visit.clear();
-        self.state.library.alerts_seen_at = Some(util::now());
+        self.state.clear_alerts(util::now());
         self.save_library();
     }
 
@@ -199,12 +227,58 @@ mod tests {
         assert!(!state.visit_alerts_popup(100));
         let mut upload = video("not-yet-fetched");
         upload.published_at = Some(90);
-        let found = alerts::compute(vec![upload], state.library.alerts_seen_at, None, 110)
+        let found = alerts::compute(vec![upload], &state.library, 110)
             .expect("the check has an existing watermark");
 
         assert!(state.receive_alerts(found.new, 110));
         assert_eq!(state.alerts_visit[0].id, "not-yet-fetched");
         assert_eq!(state.library.alerts_seen_at, Some(90));
+    }
+
+    #[test]
+    fn a_saved_and_reloaded_library_does_not_tell_an_upload_twice() {
+        // An account feed's "2 hours ago" dates the upload later each load.
+        let upload = |published_at| Video {
+            published_at: Some(published_at),
+            ..video("upload")
+        };
+        let mut state = State::default();
+        state.library.alerts_seen_at = Some(100);
+        let found = alerts::compute(vec![upload(200)], &state.library, 1000).unwrap();
+        let (changed, told) = state.take_found(found, 1000);
+        assert!(changed);
+        assert_eq!(told.len(), 1);
+
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../target/alerts-reload-{}.json",
+            std::process::id()
+        ));
+        state.library.save(&path).unwrap();
+        state.library = youtfast_storage::library::Library::load(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        let found = alerts::compute(vec![upload(900)], &state.library, 2000).unwrap();
+        let (_, told) = state.take_found(found, 2000);
+        assert!(told.is_empty());
+        assert_eq!(state.alerts.len(), 1, "still unread");
+
+        state.clear_alerts(3000);
+        state.library.alerts_seen_at = Some(500);
+        let found = alerts::compute(vec![upload(901)], &state.library, 4000).unwrap();
+        let (_, told) = state.take_found(found, 4000);
+        assert!(told.is_empty());
+        assert!(state.alerts.is_empty(), "seen stays seen");
+    }
+
+    #[test]
+    fn only_a_just_loaded_feed_answers_a_check() {
+        let state = State {
+            feed: Listing::Ready(Vec::new()),
+            feed_loaded_at: Some(1000),
+            ..State::default()
+        };
+        assert!(state.feed_answers_alerts(1060));
+        assert!(!state.feed_answers_alerts(1000 + 5 * 60));
     }
 
     #[test]

@@ -37,6 +37,14 @@ fn recent_and_finished_videos_seed_the_most() {
 }
 
 #[test]
+fn a_finished_video_seeds_more_than_one_almost_finished() {
+    let mut finished = watched("a", "UCa", 0.0);
+    finished.finished = true;
+    let almost = watched("a", "UCa", 90.0);
+    assert!(seeds(&[finished])[0].weight > seeds(&[almost])[0].weight);
+}
+
+#[test]
 fn related_videos_rank_by_place_agreement_and_channel() {
     let taste = Taste {
         watched: HashSet::from(["seen".to_owned()]),

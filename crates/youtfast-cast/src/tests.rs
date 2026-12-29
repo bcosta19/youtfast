@@ -189,3 +189,55 @@ async fn find_and_start_reject_non_local_targets_and_invalid_video_ids() {
     };
     assert_eq!(result, Err(Error::InvalidRequest));
 }
+
+#[tokio::test]
+async fn stop_without_a_cast_session_of_ours_leaves_the_tv_alone() {
+    // Starting failed before the TV named a session. No address is contacted:
+    // what it shows now may be someone else's.
+    let mut active = None;
+    let gate = RequestGate::default();
+    let reply = execute_with_session(
+        Request::Control {
+            device: device(),
+            video: Some("abcdefghijk".into()),
+            control: Control::Stop,
+        },
+        &mut active,
+        &gate,
+    );
+    let reply = tokio::time::timeout(Duration::from_millis(200), reply).await;
+    assert!(matches!(
+        reply,
+        Ok(Reply::Controlled {
+            control: Control::Stop,
+            result: Ok(()),
+            playback: None,
+        })
+    ));
+}
+
+#[test]
+fn starting_again_keeps_only_a_cast_session_of_ours() {
+    let session = |ours| {
+        Some(ActiveSession {
+            device: device(),
+            cast_session_id: Some("cast".into()),
+            ours,
+            lounge: None,
+        })
+    };
+    let mut active = session(true);
+    drop_lounge(&mut active, &device());
+    let kept = active.as_ref().and_then(ActiveSession::owned_cast);
+    assert_eq!(kept, Some("cast"));
+    // One we joined without playing in it is neither closed nor returned to.
+    let mut active = session(false);
+    assert_eq!(active.as_ref().and_then(ActiveSession::owned_cast), None);
+    drop_lounge(&mut active, &device());
+    assert_eq!(active.and_then(|session| session.cast_session_id), None);
+    let mut other = device();
+    other.host = "192.168.1.21".parse().unwrap();
+    let mut active = session(true);
+    drop_lounge(&mut active, &other);
+    assert!(active.is_none());
+}

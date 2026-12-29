@@ -7,6 +7,17 @@ use super::{
     failure_message, mpv, ytdlp,
 };
 
+/// Whether the failure of a load no request waits for is shown: a saved
+/// file, or a warm player resumed. Not an older load's, and nothing while
+/// the video is on a TV and was never loaded here.
+pub(super) fn shows_unrequested_failure(
+    cast_local_skipped: bool,
+    current: Option<mpv::LoadId>,
+    failed: mpv::LoadId,
+) -> bool {
+    !cast_local_skipped && current == Some(failed)
+}
+
 impl App {
     /// Takes in what mpv has to say.
     pub(crate) fn poll_player(&mut self) {
@@ -106,12 +117,11 @@ impl App {
                         .playback_request
                         .take_if(|request| request.load == load)
                     else {
-                        if self.state.playing_local
-                            && self
-                                .player
-                                .as_ref()
-                                .is_some_and(|player| player.load_id() == load)
-                        {
+                        if shows_unrequested_failure(
+                            self.cast_local_skipped,
+                            self.player.as_ref().map(Mpv::load_id),
+                            load,
+                        ) {
                             self.playback_report.cancel();
                             self.state.player_error = Some(failure_message(failure).into());
                         }

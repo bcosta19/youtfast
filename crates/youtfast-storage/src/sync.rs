@@ -175,8 +175,9 @@ fn announce_mac(body: &[u8], bound: &[u8], key: &[u8; PAIRING_KEY_BYTES]) -> Hma
     mac
 }
 
-/// Parses a peer address such as `100.64.0.2`, `100.64.0.2:38452`,
-/// `desktop.tailnet.ts.net`, or `[fd7a:115c:a1e0::1]:38452`.
+/// Parses a peer address such as `100.64.0.2`, `100.64.0.2:38452`, or
+/// `desktop.tailnet.ts.net`. IPv6 literals are rejected: the listener is IPv4
+/// only, so no device would answer them.
 pub fn parse_peer_target(input: &str, default_port: u16) -> Result<(String, u16), &'static str> {
     if default_port == 0 {
         return Err(ERR_PEER_MISSING);
@@ -201,24 +202,7 @@ pub fn parse_peer_target(input: &str, default_port: u16) -> Result<(String, u16)
         return Err(ERR_PEER_MISSING);
     }
 
-    let (host, port) = if let Some(rest) = without_scheme.strip_prefix('[') {
-        let Some((addr, after)) = rest.split_once(']') else {
-            return Err(ERR_PEER_MISSING);
-        };
-        let Ok(v6) = addr.parse::<std::net::Ipv6Addr>() else {
-            return Err(ERR_PEER_MISSING);
-        };
-        let port = if after.is_empty() {
-            default_port
-        } else if let Some(port_str) = after.strip_prefix(':') {
-            parse_nonzero_port(port_str)?
-        } else {
-            return Err(ERR_PEER_MISSING);
-        };
-        (v6.to_string(), port)
-    } else if let Ok(v6) = without_scheme.parse::<std::net::Ipv6Addr>() {
-        (v6.to_string(), default_port)
-    } else if let Some((host_part, port_str)) = without_scheme.rsplit_once(':') {
+    let (host, port) = if let Some((host_part, port_str)) = without_scheme.rsplit_once(':') {
         if host_part.contains(':') {
             return Err(ERR_PEER_MISSING);
         }
