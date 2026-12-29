@@ -1,5 +1,5 @@
-//! How the interface looks and reads: the palette, the icons and the
-//! interface languages.
+//! How the interface looks and reads: the palette, the icons and the fonts,
+//! and the desktop's theme and font settings.
 
 pub mod coverage;
 pub mod desktop_font;

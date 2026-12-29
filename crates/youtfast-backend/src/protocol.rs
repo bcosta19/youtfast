@@ -494,7 +494,8 @@ pub enum Event {
         id: String,
         result: Result<Rating, String>,
     },
-    /// A rating the account refused; the app puts `previous` back.
+    /// A rating the account refused, or did not answer in time. The app ignores
+    /// `previous` and reads the rating again: the write may have applied.
     RateFailed {
         id: String,
         previous: Rating,

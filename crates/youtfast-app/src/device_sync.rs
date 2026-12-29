@@ -95,8 +95,8 @@ impl App {
         self.state.settings.device_sync.enabled && self.device_sync_generation == generation
     }
 
-    /// Syncs with the address in Settings or, without one, with the devices
-    /// found on Tailscale and NetBird.
+    /// Syncs with the address in Settings or, without one, with the known,
+    /// shared and discovered devices (Tailscale, NetBird, local network).
     pub(super) fn sync_devices_now(&mut self, manual: bool) {
         if !self.state.settings.device_sync.enabled
             || matches!(self.state.sync_status, SyncStatus::Syncing)

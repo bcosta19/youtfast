@@ -10,7 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::backoff::{RequestGate, RequestIntent};
 
-/// How many thumbnails stay before the oldest are pruned at startup.
+/// How many thumbnails stay: past this the oldest are pruned, at startup and
+/// after each new file.
 const KEEP: usize = 2000;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const DISK_BYTES: u64 = 128 * 1024 * 1024;

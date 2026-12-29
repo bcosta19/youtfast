@@ -25,8 +25,9 @@ pub struct Status {
     pub video_width: i64,
     pub video_height: i64,
     /// The displayed picture's width/height, after rotation and aspect
-    /// correction, or zero before the first frame, after [`crate::Mpv::load`] or
-    /// after `stop`; a reload or signed-in retry keeps the previous aspect.
+    /// correction, or zero before the first frame, after a fresh load (the
+    /// signed-in retry included) or `stop`. [`crate::Mpv::reload`] does not
+    /// reset it.
     pub video_aspect: f64,
     /// Frames per second the file declares, or zero when unknown.
     pub fps: f64,

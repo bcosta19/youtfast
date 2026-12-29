@@ -19,7 +19,7 @@ use youtfast_storage::settings::{
 
 /// How many watched videos seed the list: each costs a details request.
 pub const SEEDS: usize = 12;
-/// At most this many of one channel in a row of the ranking before the
+/// At most this many of one channel in each round of the ranking before the
 /// others get their turn.
 const PER_CHANNEL: usize = 2;
 /// Number of eligible watches considered for channel affinity.

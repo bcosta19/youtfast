@@ -18,7 +18,8 @@ use crate::backoff::{RequestGate, RequestIntent, RequestPermit, retry_after};
 use youtfast_core::{privacy::YOUTUBE_RATE_LIMITED, util};
 
 /// The web client's version, pinned in the source: there is no client-version
-/// discovery and no disk cache, so `visitorData` is fetched once per run.
+/// discovery and no disk cache. `visitorData` is kept in memory from the last
+/// signed-out response and sent with the next signed-out request.
 /// When YouTube starts refusing requests, refresh this and `USER_AGENT`
 /// together (the web client's `/youtubei/v1/guide` answers the current one).
 const WEB_CLIENT_VERSION: &str = "2.20261015.01.00";

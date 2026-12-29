@@ -1,7 +1,9 @@
 //! The views. They draw from [`State`] and the player's status and push
-//! [`Action`]s; `App::apply` carries them out after the frame. The only
-//! state a view changes itself is its own (the search text, the seek bar
-//! while it is dragged).
+//! [`Action`]s; `App::apply` carries them out after the frame. Views change
+//! only transient interface state themselves (the keyboard cursor, overlays,
+//! menus and popups, the command palette, drafts, the downloads' unseen
+//! mark); the library, the settings, listings and anything that sends a
+//! command go through an [`Action`].
 //!
 //! The shell is the siblings' (Spotifast, ZapFast): a top bar with the
 //! search field, a sidebar of views and subscribed channels, notices as

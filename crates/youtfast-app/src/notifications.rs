@@ -118,7 +118,8 @@ impl App {
         self.ask_alerts();
     }
 
-    /// `[ check now ]`'s check: always asks the sources again.
+    /// `[ check now ]`'s check: asks the sources again. Device channels may
+    /// still answer from the 10-minute RSS cache.
     pub(super) fn check_alerts_now(&mut self) {
         if !self.state.settings.alerts || self.state.alerts_checking {
             return;

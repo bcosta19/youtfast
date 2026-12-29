@@ -1,5 +1,6 @@
 //! YouTube on TV's Lounge transport. This is independent of the InnerTube
-//! account session: pairing identifiers and tokens live only in this worker.
+//! account session: tokens live only in this worker, while the app persists the
+//! screen IDs and names of code-paired TVs.
 //! Protocol references: ytcast/youtube/remote.go and casttube/YouTubeSession.py.
 //! No browser data, cookies, response bodies or transport errors are exported.
 
@@ -509,7 +510,8 @@ impl Session {
 }
 
 /// Exchanges the code shown under the TV's "Link with TV code" for its screen
-/// and name. Neither is saved; the code itself is used once.
+/// and name. The app saves both in `Settings::linked_tvs`; the code itself is
+/// used once and not kept.
 pub async fn link(code: &str, gate: &RequestGate) -> Result<(String, String), Error> {
     let code: String = code
         .chars()

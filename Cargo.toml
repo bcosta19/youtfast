@@ -79,7 +79,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "proce
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 # Native discovery of YouTube DIAL TVs, including Samsung AirPlay adverts.
 mdns-sd = { version = "0.22.0", default-features = false, features = ["async"] }
-# Already in the tree through mdns-sd: per-interface SSDP searches.
+# Already in the tree through mdns-sd: network interfaces, for the SSDP
+# searches and device sync's local addresses and announcements.
 if-addrs = "0.15"
 socket2 = "0.6"
 quick-xml = "0.42"
@@ -111,9 +112,11 @@ fastframe-now-playing = { git = "https://github.com/crmne/fastframe", tag = "v0.
 fastframe-scroll = { git = "https://github.com/crmne/fastframe", tag = "v0.21.0" }
 # Where the library and caches live (XDG on Linux).
 directories = "6"
-# Google Takeout's RFC 3339 times.
+# Timestamps and civil dates: RFC 3339 times from Takeout and RSS, HTTP
+# Retry-After, history's days and the times the interface shows.
 jiff = "1"
-# History playback reports use yt-dlp's random client playback nonce.
+# Random values: the playback report nonce (as yt-dlp's), device sync's key and
+# nonces, playlist and Lounge IDs, download start spacing.
 rand = "0.10"
 url = "2"
 # Desktop notifications for new uploads; "z" is zbus for the D-Bus, no glib.
@@ -130,8 +133,9 @@ keyring-core = "1"
 webpki-roots = "1"
 # Device sync authenticates a shared key and encrypts snapshots with Noise.
 snow = { version = "0.10", default-features = false, features = ["std", "use-chacha20poly1305", "use-curve25519", "use-getrandom", "use-sha2"] }
-# SponsorBlock's lookups name a prefix of the video id's SHA-256, not the id;
-# device sync's local-network announcements are tagged with HMAC-SHA-256.
+# SHA-256: the updater's checksums; SponsorBlock and DeArrow lookups name a
+# prefix of the video id's digest, not the id; device sync's local-network
+# announcements are tagged with HMAC-SHA-256.
 sha2 = "0.11"
 # Device sync's announcements prove the pairing key without revealing it.
 hmac = "0.13"

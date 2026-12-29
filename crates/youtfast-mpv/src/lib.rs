@@ -159,7 +159,8 @@ pub struct Mpv {
     at_end: bool,
     /// Only audio streams are requested and decoded.
     audio_only: bool,
-    /// Mini-player / Picture-in-Picture is active (no main root window frames needed on idle).
+    /// The pop-out picture-in-picture window is open, so the position is read
+    /// on a timer. The in-window mini player does not set this.
     pip_open: bool,
     /// Resting in the warm/idle pool: unobserve `time-pos` and
     /// `demuxer-cache-time` so background prefetch does not wake ROOT, while

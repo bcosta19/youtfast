@@ -148,7 +148,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, gl: Option<&glow::Context>) {
-        // Finish cancelling any pending TV helper before the process can exit.
+        // Finish cancelling any pending TV request before the process can exit.
         self.cast_worker.take();
         // The position of the video playing, written here and now: the
         // backend may not get to a queued save before the process ends.
@@ -163,8 +163,8 @@ impl eframe::App for App {
                 .library
                 .set_position(&video.id, status.position, status.duration);
         }
-        // A volume changed in the last second is not saved yet.
         self.sync_open_tabs();
+        // A volume changed in the last second is not saved yet.
         self.backend
             .save_final(&self.state.library, &self.state.settings, &self.dirs);
         self.backend

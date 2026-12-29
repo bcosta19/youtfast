@@ -6,8 +6,9 @@ use youtfast_core::model::{
     SponsorCategory, Video, View,
 };
 
-/// What a view asks the app to do. Views push these while drawing; the app
-/// applies them after the frame.
+/// What a view asks the app to do. Views push these while drawing and the
+/// app applies them after the frame; desktop, picture-in-picture and
+/// second-instance requests are applied in `App::logic`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// Open or close the command palette (`Ctrl+K` / `Cmd+K`).

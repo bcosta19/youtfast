@@ -62,8 +62,8 @@ pub fn client() -> Result<Client, Error> {
 /// operating system's verifier rather than against its roots read once: a
 /// fresh Windows keeps a few roots and downloads the others only when its
 /// own verifier needs them, so until something else (a browser) had
-/// reached Google, every request failed. Without the platform verifier,
-/// reqwest's own (the native roots) is kept.
+/// reached Google, every request failed. If this configuration cannot be
+/// built, reqwest's default is kept, which also uses the platform verifier.
 pub fn http() -> reqwest::ClientBuilder {
     let default_redirects = reqwest::redirect::Policy::default();
     let builder =

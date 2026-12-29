@@ -5,10 +5,9 @@ use super::{
     Stroke, View, results, theme, tr, widgets,
 };
 
-/// The sidebar: the `YouTFast` wordmark and the collapse toggle, the
-/// views as nav items (icon and label), then the channels subscribed to.
-/// Collapsed (`b`), it is a rail of the views' icons and the channels'
-/// avatars, each named on hover.
+/// The sidebar: the views as nav items (icon and label), then the channels
+/// subscribed to. Collapsed (`b`, or the top bar's toggle), it is a rail of
+/// the views' icons and the channels' avatars, each named on hover.
 pub(super) fn sidebar(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
     // The watch page and narrow windows start folded to the rail; from the
     // toggle's first press the saved choice rules every page (#25).

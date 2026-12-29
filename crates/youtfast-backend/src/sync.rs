@@ -611,8 +611,8 @@ async fn search_candidates(
     candidates
 }
 
-/// Exchanges with every address, a few at a time to bound the buffered
-/// snapshots (64 MiB each at most).
+/// Exchanges with every address, a few at a time. Only the exchanges in flight
+/// are bounded: every reply (64 MiB at most each) is kept until all have ended.
 async fn exchange_all(
     addrs: Vec<SocketAddr>,
     key: [u8; PAIRING_KEY_BYTES],

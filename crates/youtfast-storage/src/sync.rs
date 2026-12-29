@@ -1,7 +1,7 @@
 //! Direct device-to-device library sync over Tailscale, NetBird, and local
-//! networks. Keeps per-item timestamps and deletion tombstones so merges across
-//! computers are commutative, idempotent, and never expose YouTube account
-//! credentials or avatar URLs.
+//! networks. Keeps per-item timestamps and deletion tombstones so devices
+//! converge on the same items when they merge (each keeps its own playlist
+//! order), and never exposes YouTube account credentials or avatar URLs.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};

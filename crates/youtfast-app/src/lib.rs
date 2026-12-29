@@ -106,8 +106,9 @@ pub struct App {
     playback_deferred: bool,
     bot_check: watch::BotCheckRecovery,
     surface: Option<VideoSurface>,
-    /// Bumped by every request; each slot remembers its latest, so a late
-    /// answer to an older request is dropped.
+    /// Bumped by every new listing request (a continuation reuses its
+    /// slot's) and whenever answers in flight must be dropped; each slot
+    /// remembers its latest, so a late answer to an older request is ignored.
     generation: u64,
     generations: HashMap<Slot, u64>,
     topic_search: loading::ForYouTopicSearch,

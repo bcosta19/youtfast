@@ -87,7 +87,8 @@ impl Library {
         .sanitized()
     }
 
-    /// Commutative, idempotent Last-Write-Wins merge of an incoming device snapshot.
+    /// Last-Write-Wins merge of an incoming device snapshot. Devices converge
+    /// on the same items, while each keeps its own playlist order.
     pub fn merge_sync(&mut self, incoming: SyncSnapshot) -> SyncOutcome {
         let incoming = incoming.sanitized();
 
