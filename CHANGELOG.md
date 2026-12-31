@@ -79,6 +79,15 @@ are the distribution record.
 - Device sync refuses IPv6 addresses, which never connected, and no longer
   blames the pairing key whenever the other device closes the connection.
 
+### Security
+
+- Updated `zbus` to 5.19.2 and `zvariant` to 5.15.2 for
+  [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724),
+  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) and
+  [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741). On
+  Linux, another program in the user's session could make YouTFast use up
+  memory, stop, or lose its media keys and notifications.
+
 ## [0.15.0] - 2026-12-25
 
 ### Added
