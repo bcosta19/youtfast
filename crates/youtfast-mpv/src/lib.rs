@@ -153,8 +153,8 @@ pub struct Mpv {
     cookies_from_browser: Option<String>,
     /// The video loaded last and where it started, for that retry.
     current: Option<(String, Option<f64>)>,
-    /// The video loaded last went through the browser's session.
-    signed_in: bool,
+    /// How yt-dlp asked YouTube for the video loaded last.
+    access: loading::Access,
     /// mpv sits at the end of the video (`eof-reached`).
     at_end: bool,
     /// Only audio streams are requested and decoded.
@@ -352,7 +352,7 @@ impl Mpv {
             captions,
             cookies_from_browser: None,
             current: None,
-            signed_in: false,
+            access: loading::Access::default(),
             at_end: false,
             audio_only: false,
             pip_open: false,

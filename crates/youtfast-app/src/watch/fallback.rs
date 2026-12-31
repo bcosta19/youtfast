@@ -1,8 +1,8 @@
 //! Second attempts at a refused play: a cached stream falls back once to
-//! yt-dlp, and a video YouTube refuses signed out retries with the browser's
-//! session.
+//! yt-dlp, a bot check retries as YouTube's embedded player, and a video
+//! YouTube refuses signed out retries with the browser's session.
 
-use super::{App, Duration, HashSet, Instant, Mpv, PlaybackRequest, mpv};
+use super::{App, BotCheckRetry, Duration, HashSet, Instant, Mpv, PlaybackRequest, mpv};
 use youtfast_youtube::backoff::{RequestIntent, RequestPermit};
 
 /// How long playback keeps using the configured browser session after a
@@ -27,8 +27,11 @@ impl PlaybackSession {
         !matches!(self, Self::Anonymous)
     }
 
-    pub(crate) fn confirms_bot_check_recovery(self) -> bool {
-        matches!(self, Self::BrowserBotCheckRetry)
+    pub(crate) fn bot_check_retry(self) -> BotCheckRetry {
+        match self {
+            Self::BrowserBotCheckRetry => BotCheckRetry::Browser,
+            Self::Anonymous | Self::BrowserWindow => BotCheckRetry::None,
+        }
     }
 }
 
@@ -99,23 +102,41 @@ pub(crate) fn load_retry_playback(
     player.load_with_browser_session(url, start, session.uses_browser_session())
 }
 
-/// Retries a signed-out playback load that hit YouTube's bot check using the
-/// configured browser session, keeping the original request permit and probe
-/// deadline so the shared circuit is only paused if the retry also fails.
-pub(super) fn retry_bot_check_signed_in(player: &mut Mpv, request: &mut PlaybackRequest) -> bool {
+/// Runs `retry`, keeping a paused player paused. False when it did not reload.
+fn retry_keeping_pause(
+    player: &mut Mpv,
+    retry: impl FnOnce(&mut Mpv) -> Result<bool, mpv::Error>,
+) -> bool {
     let paused = player.status().paused;
-    let retried = player.retry_signed_in().unwrap_or_else(|error| {
+    let retried = retry(player).unwrap_or_else(|error| {
         log::warn!("mpv: {error}");
         false
     });
-    if retried {
-        if paused && let Err(error) = player.set_paused(true) {
-            log::warn!("mpv: {error}");
-        }
-        request.load = player.load_id();
-        request.bot_check_fallback = true;
+    if retried
+        && paused
+        && let Err(error) = player.set_paused(true)
+    {
+        log::warn!("mpv: {error}");
     }
     retried
+}
+
+/// Retries a signed-out playback load that hit YouTube's bot check: first as
+/// the embedded player, still signed out, then with the configured browser
+/// session. Both keep the original request permit and probe deadline, so the
+/// shared circuit is only paused once nothing is left to try (`None`).
+pub(super) fn retry_bot_check(player: &mut Mpv, request: &mut PlaybackRequest) -> BotCheckRetry {
+    let retry = if retry_keeping_pause(player, Mpv::retry_embedded) {
+        BotCheckRetry::Embedded
+    } else if request.may_use_browser_session() && retry_keeping_pause(player, Mpv::retry_signed_in)
+    {
+        BotCheckRetry::Browser
+    } else {
+        return BotCheckRetry::None;
+    };
+    request.load = player.load_id();
+    request.bot_check_retry = retry;
+    retry
 }
 
 /// Parameters kept while a cached direct stream load is opening so a stale or
@@ -146,8 +167,8 @@ impl DirectFallback {
 }
 
 /// Updates the remembered playback browser and clears any bot-check recovery
-/// state that belonged to an earlier account or browser session, including a
-/// pending `Loaded` confirmation on the in-flight playback request.
+/// state that belonged to an earlier account or browser session, including
+/// what the in-flight playback request may still confirm or retry with it.
 pub(super) fn update_playback_cookies(
     playback_browser: &mut Option<String>,
     bot_check: &mut BotCheckRecovery,
@@ -160,8 +181,11 @@ pub(super) fn update_playback_cookies(
             .is_some_and(|previous| Some(previous) != browser.as_ref())
     {
         bot_check.clear_all();
-        if let Some(request) = playback_request {
-            request.invalidate_bot_check_fallback();
+        // Without an earlier session (the first sign-in) nothing is mixed up.
+        if playback_browser.is_some()
+            && let Some(request) = playback_request
+        {
+            request.forget_browser_session();
         }
     } else {
         // A newly resolved browser session must never inherit an older
@@ -207,17 +231,7 @@ impl App {
         let Some(player) = &mut self.player else {
             return false;
         };
-        let paused = player.status().paused;
-        let retried = player.retry_signed_in().unwrap_or_else(|error| {
-            log::warn!("mpv: {error}");
-            false
-        });
-        if retried
-            && paused
-            && let Err(error) = player.set_paused(true)
-        {
-            log::warn!("mpv: {error}");
-        }
+        let retried = retry_keeping_pause(player, Mpv::retry_signed_in);
         self.playback_request = retried.then(|| {
             let mut request = PlaybackRequest::new(
                 player.load_id(),

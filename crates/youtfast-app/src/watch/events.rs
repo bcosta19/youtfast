@@ -1,10 +1,11 @@
 //! What mpv has to say: loads, failures, the end of a video and yt-dlp's
 //! answer.
 
+use super::fallback::retry_bot_check;
 use super::requests::{failure_message_for_load, playback_was_limited};
 use super::{
-    App, CachedStreams, Command, Instant, Mpv, PlaybackRequest, PlaylistAdvance, VideoSurface,
-    failure_message, mpv, ytdlp,
+    App, BotCheckRetry, CachedStreams, Command, Instant, Mpv, PlaybackRequest, PlaylistAdvance,
+    VideoSurface, failure_message, mpv, ytdlp,
 };
 
 /// A saved file or resumed warm player may have no outstanding request.
@@ -90,10 +91,14 @@ impl App {
                     );
                 }
                 mpv::Event::Loaded(load) => {
-                    if let Some(request) = &mut self.playback_request
-                        && request.loaded(load)
-                    {
-                        self.bot_check.mark_signed_in_required(now);
+                    if let Some(request) = &mut self.playback_request {
+                        match request.loaded(load) {
+                            BotCheckRetry::None => {}
+                            BotCheckRetry::Embedded => {
+                                log::info!("the embedded player opened the video");
+                            }
+                            BotCheckRetry::Browser => self.bot_check.mark_signed_in_required(now),
+                        }
                     }
                     let _ = self
                         .direct_fallback
@@ -125,6 +130,12 @@ impl App {
                     let request = self
                         .playback_request
                         .take_if(|request| request.load == load);
+                    let failure = request.as_ref().map_or(failure, |request| {
+                        if request.bot_check_retry == BotCheckRetry::Embedded {
+                            log::info!("the embedded player could not open the video");
+                        }
+                        request.cause(failure)
+                    });
                     if on_tv {
                         // No local fallback, prompt or automatic retry while
                         // the TV plays. Reload paused on return instead.
@@ -165,17 +176,28 @@ impl App {
                     }
                     if failure == mpv::Failure::BotCheck
                         && let Some(player) = &mut self.player
-                        && super::fallback::retry_bot_check_signed_in(player, &mut request)
                     {
-                        self.playback_request = Some(request);
-                        log::info!("refused signed out ({failure:?}); trying signed in");
-                        continue;
+                        let retry = retry_bot_check(player, &mut request);
+                        match retry {
+                            BotCheckRetry::None => {}
+                            BotCheckRetry::Embedded => {
+                                log::info!("bot check; trying the embedded player");
+                            }
+                            BotCheckRetry::Browser => {
+                                log::info!("refused signed out ({failure:?}); trying signed in");
+                            }
+                        }
+                        if retry != BotCheckRetry::None {
+                            self.playback_request = Some(request);
+                            continue;
+                        }
                     }
                     let was_signed_in = self.player.as_ref().is_some_and(Mpv::is_signed_in);
                     if playback_was_limited(failure) && was_signed_in {
                         self.bot_check.clear_window();
                     }
                     let enable_captions = request.enable_captions;
+                    let same_browser = request.may_use_browser_session();
                     let intent = request.failed(failure);
                     if failure == mpv::Failure::BotCheck
                         && let Some(video) = &self.state.watching
@@ -184,10 +206,12 @@ impl App {
                     }
                     // An age restriction or unavailable video already proved
                     // YouTube answered this load; try the browser session once.
-                    let retried = matches!(
-                        failure,
-                        mpv::Failure::AgeRestricted | mpv::Failure::Unavailable
-                    ) && self.retry_signed_in_playback(intent, enable_captions);
+                    let retried = same_browser
+                        && matches!(
+                            failure,
+                            mpv::Failure::AgeRestricted | mpv::Failure::Unavailable
+                        )
+                        && self.retry_signed_in_playback(intent, enable_captions);
                     if retried {
                         log::info!("refused signed out ({failure:?}); trying signed in");
                     } else {

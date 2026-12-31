@@ -18,8 +18,8 @@ pub(super) use fallback::{BotCheckRecovery, DirectFallback, load_retry_playback}
 pub(super) use local::LocalPlayback;
 pub(super) use open::OpenOrigin;
 pub(super) use preload::WarmSlot;
-pub(super) use requests::PlaybackRequest;
 pub use requests::failure_message;
+pub(super) use requests::{BotCheckRetry, PlaybackRequest};
 
 /// Number of inactive warm player slots held alongside the active player
 /// (`K = 1 + MAX_WARM_SLOTS = 3` total).

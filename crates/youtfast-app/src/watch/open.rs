@@ -443,7 +443,7 @@ impl App {
                                 now,
                                 self.backend.context(),
                             );
-                            playback.bot_check_fallback = session.confirms_bot_check_recovery();
+                            playback.bot_check_retry = session.bot_check_retry();
                             playback
                         });
                     }
