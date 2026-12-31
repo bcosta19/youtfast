@@ -131,7 +131,8 @@ impl Mpv {
 
     /// Opens `url` again at `position`, keeping it paused or playing: how a
     /// new quality takes effect. mpv asks yt-dlp for the streams again,
-    /// the way that worked for this video (see [`Access`]).
+    /// the way that worked for this video: signed out, as the embedded player
+    /// or through the browser's session.
     pub fn reload(&mut self, url: &str, position: f64, paused: bool) -> Result<(), Error> {
         self.current = Some((url.to_owned(), Some(position)));
         // The account left since this video opened: from here it is signed out.
