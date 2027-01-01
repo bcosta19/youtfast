@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f9f7ff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1c1727" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f11" media="(prefers-color-scheme: dark)">
   <meta name="description" content="YouTFast is a free, open-source, unofficial desktop client for YouTube on Linux, Windows and macOS. Native playback, a local library and no telemetry.">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta property="og:site_name" content="YouTFast">
@@ -27,8 +27,8 @@
   <link rel="icon" href="assets/youtfast.svg" type="image/svg+xml">
   <script>try{const theme=localStorage.getItem('youtfast-theme');if(theme==='light'||theme==='dark')document.documentElement.dataset.theme=theme}catch{}</script>
   <link rel="preload" href="assets/fonts/NotoSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/NotoSans-Bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="cinema.css">
   <script src="site.js" defer></script>
   <script type="application/ld+json">
 {
@@ -90,336 +90,433 @@
 </head>
 <body>
   <a class="skip-link" href="#main" data-en="Skip to content" data-pt="Pular para o conteúdo">Skip to content</a>
-  <header class="header wrap">
-    <a class="brand" href="#" aria-label="YouTFast"><img src="assets/youtfast.svg" width="34" height="34" alt=""><span>YouTFast</span></a>
-    <nav aria-label="Main navigation">
-      <a href="#experience" data-en="Features" data-pt="Recursos">Features</a>
-      <a href="#download" data-en="Download" data-pt="Baixar">Download</a>
-      <a href="install.html" data-en="Install" data-pt="Instalar">Install</a>
-      <a href="#how-it-works" data-en="How it works" data-pt="Como funciona">How it works</a>
-      <a href="https://github.com/bcosta19/youtfast">GitHub <span aria-hidden="true">↗</span></a>
-    </nav>
-    <label class="theme-control" id="theme-control" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16Z" fill="currentColor"/></svg><span class="theme-label" data-en="Theme" data-pt="Tema">Theme</span><select id="theme" aria-label="Theme"><option value="system" data-en="System" data-pt="Sistema">System</option><option value="light" data-en="Light" data-pt="Claro">Light</option><option value="dark" data-en="Dark" data-pt="Escuro">Dark</option></select></label>
-    <a class="language" id="language" href="pt/" aria-label="Mudar idioma para português" lang="pt-BR">PT-BR</a>
-  </header>
+
+  <div class="site-header">
+    <header class="header wrap">
+      <a class="brand" href="#" aria-label="YouTFast"><img src="assets/youtfast.svg" width="30" height="30" alt=""><span>YouTFast</span></a>
+      <nav aria-label="Main navigation">
+        <a href="#benchmark">Benchmark</a>
+        <a href="#experience" data-en="Features" data-pt="Recursos">Features</a>
+        <a href="#download" data-en="Download" data-pt="Baixar">Download</a>
+        <a href="install.html" data-en="Install" data-pt="Instalar">Install</a>
+        <a href="https://github.com/bcosta19/youtfast">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+      <div class="header-controls">
+        <button class="icon-button" id="theme-toggle" type="button" hidden aria-label="Color theme: System">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16Z" fill="currentColor"/></svg>
+          <span class="theme-state" id="theme-state" data-en="System" data-pt="Sistema">System</span>
+        </button>
+        <a class="language" id="language" href="pt/" aria-label="Mudar idioma para português" lang="pt-BR">PT-BR</a>
+      </div>
+    </header>
+  </div>
 
   <main id="main">
-    <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="trust-line" data-en="Free · Open source (GPL-3.0) · No telemetry" data-pt="Grátis · Código aberto (GPL-3.0) · Sem telemetria">Free · Open source (GPL-3.0) · No telemetry</p>
-        <h1 id="hero-title" data-en="Watch YouTube on your computer, lighter and faster." data-pt="Assista ao YouTube no computador, de um jeito mais leve e rápido.">Watch YouTube on your computer, lighter and faster.</h1>
-        <p class="hero-description" data-en="YouTFast is a free app that plays YouTube videos in its own window, without a web browser. Keep your subscriptions, history and Watch later list on your computer, with or without an account." data-pt="O YouTFast é um aplicativo gratuito que reproduz vídeos do YouTube na própria janela, sem navegador. Mantenha inscrições, histórico e a lista Assistir mais tarde no seu computador, com ou sem conta.">YouTFast is a free app that plays YouTube videos in its own window, without a web browser. Keep your subscriptions, history and Watch later list on your computer, with or without an account.</p>
-        <div class="hero-actions">
-          <a class="button primary" id="os-download" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5"/></svg><span data-en="Download YouTFast" data-pt="Baixar o YouTFast">Download YouTFast</span></a>
-          <a class="text-link" href="#demo" data-en="See screenshots" data-pt="Ver capturas de tela">See screenshots</a>
-        </div>
-        <p class="platform-note"><span>v{{VERSION}} ({{DATE}}) · GPL-3.0-only · Linux · Windows · macOS</span> · <a href="#download" data-en="All downloads" data-pt="Todos os downloads">All downloads</a></p>
-        <p class="hero-meta"><span data-en="Not affiliated with YouTube or Google." data-pt="Sem vínculo com YouTube ou Google.">Not affiliated with YouTube or Google.</span> <span data-en="Independent, single-maintainer project." data-pt="Projeto independente de um único mantenedor.">Independent, single-maintainer project.</span> <a href="https://github.com/bcosta19" data-en="Author's GitHub profile (other projects) ↗" data-pt="Perfil do autor no GitHub (outros projetos) ↗">Author's GitHub profile (other projects) ↗</a></p>
-        <p class="dev-line" data-en="Rust + egui app: YouTube data via its own InnerTube client, playback via yt-dlp and libmpv. No Electron, no web view, no YouTFast server." data-pt="Aplicativo em Rust + egui: dados do YouTube via cliente InnerTube próprio, reprodução via yt-dlp e libmpv. Sem Electron, sem web view, sem servidor do YouTFast.">Rust + egui app: YouTube data via its own InnerTube client, playback via yt-dlp and libmpv. No Electron, no web view, no YouTFast server.</p>
-      </div>
-      <div class="hero-visual">
-        <div class="scene-stage" aria-hidden="false">
-          <span class="scene-layer scene-layer-back" aria-hidden="true"></span>
-          <span class="scene-layer scene-layer-middle" aria-hidden="true"></span>
-          <a class="product-image" href="#demo" aria-label="See YouTFast screenshots"><img src="assets/player.webp" width="1440" height="810" fetchpriority="high" alt="YouTFast playing Sprite Fright by Blender Studio, paused with chapters on the seek bar and Up next beside it." data-alt-en="YouTFast playing Sprite Fright by Blender Studio, paused with chapters on the seek bar and Up next beside it." data-alt-pt="YouTFast reproduzindo Sprite Fright, do Blender Studio, pausado com capítulos na barra de progresso e A seguir ao lado."></a>
-        </div>
-        <div class="visual-caption"><span data-en="Screenshot of YouTFast on Linux, signed out" data-pt="Captura do YouTFast no Linux, sem conta">Screenshot of YouTFast on Linux, signed out</span></div>
-      </div>
-    </section>
-
-    <section class="experience wrap section" id="experience" aria-labelledby="experience-title">
-      <div class="section-heading">
-        <h2 id="experience-title" data-en="What you can do with it." data-pt="O que você pode fazer.">What you can do with it.</h2>
-        <p data-en="Everything below is in the current release." data-pt="Tudo abaixo está na versão atual.">Everything below is in the current release.</p>
-      </div>
-      <div class="feature-grid">
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3Z"/></svg>
-          <h3 data-en="Watch in its own window" data-pt="Assista na própria janela">Watch in its own window</h3>
-          <p data-en="Full screen or theater mode, with hardware video decoding where your computer supports it. No browser tab needed." data-pt="Tela cheia ou modo teatro, com decodificação de vídeo por hardware quando o seu computador permite. Sem aba de navegador.">Full screen or theater mode, with hardware video decoding where your computer supports it. No browser tab needed.</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v19l-7-4-7 4Z"/></svg>
-          <h3 data-en="Your library stays with you" data-pt="Sua biblioteca fica com você">Your library stays with you</h3>
-          <p data-en="Subscriptions, history and Watch later are saved on this computer, without an account. Google Takeout files can be imported." data-pt="Inscrições, histórico e Assistir mais tarde ficam salvos neste computador, sem conta. Dá para importar arquivos do Google Takeout.">Subscriptions, history and Watch later are saved on this computer, without an account. Google Takeout files can be imported.</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-          <h3 data-en="Pick up where you left off" data-pt="Continue de onde parou">Pick up where you left off</h3>
-          <p data-en="YouTFast remembers how far you watched each video and resumes from that point." data-pt="O YouTFast lembra até onde você assistiu cada vídeo e retoma desse ponto.">YouTFast remembers how far you watched each video and resumes from that point.</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="12" y="12" width="10" height="7" rx="1.5"/><path d="M3 5h18v5M3 5v14h6"/></svg>
-          <h3 data-en="Keep watching while you work" data-pt="Assista enquanto trabalha">Keep watching while you work</h3>
-          <p data-en="A small mini player floats in a corner. Audio-only mode (Shift+A) plays just the sound to save data and battery." data-pt="Um mini player pequeno flutua no canto da tela. O modo só áudio (Shift+A) toca apenas o som para economizar dados e bateria.">A small mini player floats in a corner. Audio-only mode (Shift+A) plays just the sound to save data and battery.</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 12h4m4 0h4M6 15h2m4 0h6"/></svg>
-          <h3 data-en="Captions, chapters and more" data-pt="Legendas, capítulos e mais">Captions, chapters and more</h3>
-          <p data-en="Captions and chapters, plus optional transcripts and timeline previews. SponsorBlock, to skip sponsored segments, is optional and off by default." data-pt="Legendas e capítulos, além de transcrições e prévias da linha do tempo opcionais. O SponsorBlock, que pula trechos patrocinados, é opcional e vem desativado.">Captions and chapters, plus optional transcripts and timeline previews. SponsorBlock, to skip sponsored segments, is optional and off by default.</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM8 20h8m-4-4v4"/></svg>
-          <h3 data-en="Made for the desktop" data-pt="Feito para o desktop">Made for the desktop</h3>
-          <p data-en="Keyboard shortcuts, media keys, light and dark themes, and six interface languages: English, Portuguese, Spanish, French, German and Italian." data-pt="Atalhos de teclado, teclas de mídia, temas claro e escuro e seis idiomas de interface: inglês, português, espanhol, francês, alemão e italiano.">Keyboard shortcuts, media keys, light and dark themes, and six interface languages: English, Portuguese, Spanish, French, German and Italian.</p>
-        </article>
-      </div>
-    </section>
-
-    <section class="fit wrap section" id="for-you" aria-labelledby="fit-title">
-      <div class="section-heading">
-        <h2 id="fit-title" data-en="Is YouTFast for you?" data-pt="O YouTFast é para você?">Is YouTFast for you?</h2>
-      </div>
-      <div class="fit-grid">
-        <div>
-          <h3 data-en="Choose YouTFast if…" data-pt="Escolha o YouTFast se…">Choose YouTFast if…</h3>
-          <ul>
-            <li data-en="you want to watch YouTube on a Linux, Windows or Apple Silicon Mac computer without a web browser." data-pt="você quer assistir ao YouTube em um computador Linux, Windows ou Mac com Apple Silicon sem navegador.">you want to watch YouTube on a Linux, Windows or Apple Silicon Mac computer without a web browser.</li>
-            <li data-en="you want subscriptions, history and Watch later kept on your computer, with no account." data-pt="você quer inscrições, histórico e Assistir mais tarde guardados no seu computador, sem conta.">you want subscriptions, history and Watch later kept on your computer, with no account.</li>
-            <li data-en="you are fine with a young project from a single maintainer, with rough edges." data-pt="você aceita um projeto jovem de um único mantenedor, com arestas.">you are fine with a young project from a single maintainer, with rough edges.</li>
-          </ul>
-        </div>
-        <div>
-          <h3 data-en="Prefer something else if…" data-pt="Prefira outra opção se…">Prefer something else if…</h3>
-          <ul>
-            <li data-en="you need a phone or tablet app: YouTFast is for desktop computers only." data-pt="você precisa de um app para celular ou tablet: o YouTFast é só para computadores desktop.">you need a phone or tablet app: YouTFast is for desktop computers only.</li>
-            <li data-en="you need live chat or downloading videos: they are not included." data-pt="você precisa de chat ao vivo ou de baixar vídeos: não estão incluídos.">you need live chat or downloading videos: they are not included.</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <section class="demo-section" id="demo" aria-labelledby="demo-title">
-      <div class="wrap">
-        <div class="section-heading">
-          <div><h2 id="demo-title" data-en="See the application in use." data-pt="Veja o aplicativo em uso.">See the application in use.</h2><p data-en="Screenshots of the Linux application, signed out." data-pt="Capturas de tela do aplicativo para Linux, sem conta.">Screenshots of the Linux application, signed out.</p></div>
-        </div>
-        <div class="screenshots">
-          <figure><img src="assets/screenshots/theater.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Theater mode playing Spring by Blender Studio, paused, with the player's controls." data-alt-en="Theater mode playing Spring by Blender Studio, paused, with the player's controls." data-alt-pt="Modo cinema reproduzindo Spring, do Blender Studio, pausado, com os controles do player."><figcaption data-en="Theater mode" data-pt="Modo cinema">Theater mode</figcaption></figure>
-          <figure><img src="assets/screenshots/miniplayer.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Search results for Blender Studio's open movies, with Spring playing in the mini player." data-alt-en="Search results for Blender Studio's open movies, with Spring playing in the mini player." data-alt-pt="Resultados de pesquisa dos filmes abertos do Blender Studio, com Spring tocando no miniplayer."><figcaption data-en="Mini player while browsing" data-pt="Miniplayer enquanto navega">Mini player while browsing</figcaption></figure>
-          <figure><img src="assets/screenshots/channel-light-pt-br.webp" width="1600" height="900" loading="lazy" decoding="async" alt="The Blender Studio channel page in the light theme, with the interface in Brazilian Portuguese." data-alt-en="The Blender Studio channel page in the light theme, with the interface in Brazilian Portuguese." data-alt-pt="A página do canal Blender Studio no tema claro, com a interface em português do Brasil."><figcaption data-en="Light theme, interface in Portuguese" data-pt="Tema claro, interface em português">Light theme, interface in Portuguese</figcaption></figure>
-        </div>
-        <p class="media-credit"><span data-en="Films: Spring and Sprite Fright by Blender Studio (CC BY 4.0)." data-pt="Filmes: Spring e Sprite Fright, do Blender Studio (CC BY 4.0).">Films: Spring and Sprite Fright by Blender Studio (CC BY 4.0).</span> <a href="https://studio.blender.org/films/spring/">Spring ↗</a> · <a href="https://studio.blender.org/films/sprite-fright/">Sprite Fright ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0 ↗</a></p>
-      </div>
-    </section>
-
-    <section class="download-section section" id="download" aria-labelledby="download-title">
-      <div class="wrap">
-        <div class="section-heading">
-          <div>
-            <h2 id="download-title" data-en="Download for your system." data-pt="Baixe para o seu sistema.">Download for your system.</h2>
-            <p data-en="Version {{VERSION}}, free. Windows and macOS builds are newer and have been checked mainly by automated tests so far, so expect rough edges." data-pt="Versão {{VERSION}}, gratuita. Os pacotes para Windows e macOS são mais recentes e foram verificados principalmente por testes automatizados até agora, então podem ter arestas.">Version {{VERSION}}, free. Windows and macOS builds are newer and have been checked mainly by automated tests so far, so expect rough edges.</p>
-            <p><a class="text-link" href="install.html" data-en="Step-by-step install guide for every system →" data-pt="Guia de instalação passo a passo para cada sistema →">Step-by-step install guide for every system →</a></p>
+    <section class="hero-band" aria-labelledby="hero-title">
+      <div class="hero wrap">
+        <div class="hero-copy">
+          <h1 id="hero-title" data-en="Watch YouTube on your desktop, without the browser bloat" data-pt="Assista ao YouTube no computador, sem o peso do navegador">Watch YouTube on your desktop, without the browser bloat</h1>
+          <p class="hero-description" data-en="A native Rust and libmpv client for YouTube. Keep your subscriptions, history and Watch later list on your computer, with or without an account." data-pt="Um cliente nativo em Rust e libmpv para o YouTube. Guarde inscrições, histórico e Assistir mais tarde no seu computador, com ou sem conta.">A native Rust and libmpv client for YouTube. Keep your subscriptions, history and Watch later list on your computer, with or without an account.</p>
+          <div class="hero-actions">
+            <a class="button primary" id="os-download" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5"/></svg><span data-en="Download YouTFast" data-pt="Baixar o YouTFast">Download YouTFast</span></a>
+            <a class="button" href="#demo" data-en="See the app" data-pt="Ver o aplicativo">See the app</a>
           </div>
-          <a class="release-link" href="https://github.com/bcosta19/youtfast/releases" data-en="All release files ↗" data-pt="Todos os arquivos das versões ↗">All release files ↗</a>
+          <p class="hero-meta"><span>v{{VERSION}} · Linux, Windows &amp; macOS · GPL-3.0</span> · <a href="install.html" data-en="Install guide" data-pt="Guia de instalação">Install guide</a></p>
         </div>
-        <div class="download-grid">
-          <article class="download-card" id="download-windows">
-            <div class="card-head"><h3>Windows</h3><p class="architecture">x86_64 · Installer &amp; ZIP</p><span class="recommended" hidden data-en="Recommended for your system" data-pt="Recomendado para o seu sistema">Recommended for your system</span></div>
-            <a class="button primary platform-download" href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-x86_64-windows-setup.exe" data-en="Download installer (.exe)" data-pt="Baixar instalador (.exe)">Download installer (.exe)</a>
-            <p class="requirement" data-en="Per-user installer (no admin prompt) with Start Menu shortcuts, optional Desktop icon, and winget setup for yt-dlp and Deno." data-pt="Instalador por usuário (sem pedir administrador) com atalhos no Iniciar, ícone opcional na Área de Trabalho e instalação via winget do yt-dlp e Deno.">Per-user installer (no admin prompt) with Start Menu shortcuts, optional Desktop icon, and winget setup for yt-dlp and Deno.</p>
-            <p class="inline-links"><span data-en="Other options:" data-pt="Outras opções:">Other options:</span></p>
-            <ul class="alt-list">
-              <li><a href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-x86_64-pc-windows-gnu.zip" data-en="Portable ZIP (.zip) ↗" data-pt="ZIP portátil (.zip) ↗">Portable ZIP (.zip) ↗</a> <span data-en="extract anywhere alongside yt-dlp and Deno on PATH" data-pt="extraia em uma pasta com yt-dlp e Deno no PATH">extract anywhere alongside yt-dlp and Deno on PATH</span></li>
-              <li><span data-en="PowerShell:" data-pt="PowerShell:">PowerShell:</span> <code class="inline-code">irm https://youtfast.pages.dev/install.ps1 | iex</code></li>
+
+        <div class="hero-visual">
+          <a class="app-frame" href="#demo" aria-label="See YouTFast screenshots"><img src="assets/player.webp" width="1440" height="810" fetchpriority="high" alt="YouTFast playing Sprite Fright by Blender Studio, paused with chapters on the seek bar and Up next beside it." data-alt-en="YouTFast playing Sprite Fright by Blender Studio, paused with chapters on the seek bar and Up next beside it." data-alt-pt="YouTFast reproduzindo Sprite Fright, do Blender Studio, pausado com capítulos na barra de progresso e A seguir ao lado."></a>
+          <p class="frame-caption" data-en="YouTFast on Linux, signed out — playing Sprite Fright (Blender Studio, CC BY 4.0)" data-pt="YouTFast no Linux, sem conta — reproduzindo Sprite Fright (Blender Studio, CC BY 4.0)">YouTFast on Linux, signed out — playing Sprite Fright (Blender Studio, CC BY 4.0)</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section band-tinted" id="benchmark" aria-labelledby="benchmark-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 id="benchmark-title" data-en="Native speed, not a browser tab in disguise" data-pt="Desempenho nativo, não uma aba disfarçada">Native speed, not a browser tab in disguise</h2>
+            <p data-en="Measured on Linux (1920×1080, signed out, median of 5 alternating runs) comparing YouTFast 0.13.0 against an Electron wrapper of youtube.com." data-pt="Medido no Linux (1920×1080, sem conta, mediana de 5 execuções alternadas) comparando o YouTFast 0.13.0 com um app Electron do youtube.com.">Measured on Linux (1920×1080, signed out, median of 5 alternating runs) comparing YouTFast 0.13.0 against an Electron wrapper of youtube.com.</p>
+          </div>
+          <a class="text-link" href="https://github.com/bcosta19/youtfast/blob/main/docs/benchmarks.md" data-en="Method and all runs ↗" data-pt="Método e execuções ↗">Method and all runs ↗</a>
+        </div>
+
+        <div class="stat-grid">
+          <article class="stat-card">
+            <p class="stat-value">87 MiB</p>
+            <p class="stat-label" data-en="7.5× less memory on search" data-pt="7,5× menos memória na busca">7.5× less memory on search</p>
+            <p class="stat-compare" data-en="vs 650 MiB in Electron" data-pt="contra 650 MiB no Electron">vs 650 MiB in Electron</p>
+          </article>
+          <article class="stat-card">
+            <p class="stat-value">143 MiB</p>
+            <p class="stat-label" data-en="4.5× less memory in 1080p" data-pt="4,5× menos memória em 1080p">4.5× less memory in 1080p</p>
+            <p class="stat-compare" data-en="5.2% CPU vs 651 MiB / 15.2%" data-pt="5,2% CPU contra 651 MiB / 15,2%">5.2% CPU vs 651 MiB / 15.2%</p>
+          </article>
+          <article class="stat-card">
+            <p class="stat-value" data-en="0.11 s" data-pt="0,11 s">0.11 s</p>
+            <p class="stat-label" data-en="First window on screen" data-pt="Primeira janela na tela">First window on screen</p>
+            <p class="stat-compare" data-en="vs 0.30 s in Electron" data-pt="contra 0,30 s no Electron">vs 0.30 s in Electron</p>
+          </article>
+          <article class="stat-card">
+            <p class="stat-value" data-en="0.0%" data-pt="0,0%">0.0%</p>
+            <p class="stat-label" data-en="Idle CPU · 1 process" data-pt="CPU em repouso · 1 processo">Idle CPU · 1 process</p>
+            <p class="stat-compare" data-en="vs 2.0% idle and 8 processes" data-pt="contra 2,0% e 8 processos">vs 2.0% idle and 8 processes</p>
+          </article>
+        </div>
+
+        <div class="bars-grid">
+          <div class="bar-card">
+            <p class="bar-title" data-en="Search results page — memory (lower is better)" data-pt="Página de busca — memória (menor é melhor)">Search results page — memory (lower is better)</p>
+            <div class="bar-row">
+              <div class="bar-label"><span>YouTFast 0.13.0</span><strong>87 MiB</strong></div>
+              <div class="bar-track"><div class="bar native" style="width:13.4%"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-label"><span>Electron + youtube.com</span><strong>650 MiB</strong></div>
+              <div class="bar-track"><div class="bar electron" style="width:100%"></div></div>
+            </div>
+          </div>
+
+          <div class="bar-card">
+            <p class="bar-title" data-en="1080p playback — memory (lower is better)" data-pt="Reprodução em 1080p — memória (menor é melhor)">1080p playback — memory (lower is better)</p>
+            <div class="bar-row">
+              <div class="bar-label"><span>YouTFast 0.13.0</span><strong>143 MiB</strong></div>
+              <div class="bar-track"><div class="bar native" style="width:22%"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-label"><span>Electron + youtube.com</span><strong>651 MiB</strong></div>
+              <div class="bar-track"><div class="bar electron" style="width:100%"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <details class="disclosure">
+          <summary data-en="View full benchmark table (7 metrics)" data-pt="Ver tabela completa do benchmark (7 métricas)">View full benchmark table (7 metrics)</summary>
+          <div class="disclosure-body">
+            <div class="table-scroll">
+              <table class="bench-table">
+                <caption class="sr-only" data-en="Benchmark results, YouTFast 0.13.0 against an Electron wrapper of youtube.com" data-pt="Resultados do benchmark: YouTFast 0.13.0 contra um app Electron com youtube.com">Benchmark results, YouTFast 0.13.0 against an Electron wrapper of youtube.com</caption>
+                <thead><tr><th scope="col" data-en="Metric" data-pt="Métrica">Metric</th><th scope="col">YouTFast 0.13.0</th><th scope="col">Electron + youtube.com</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row" data-en="Search: memory, all processes" data-pt="Busca: memória, todos os processos">Search: memory, all processes</th><td class="better">87 MiB</td><td>650 MiB</td></tr>
+                  <tr><th scope="row" data-en="Search: CPU while idle" data-pt="Busca: CPU em repouso">Search: CPU while idle</th><td class="better">0.0%</td><td>2.0%</td></tr>
+                  <tr><th scope="row" data-en="Playback (1080p): memory" data-pt="Reprodução (1080p): memória">Playback (1080p): memory</th><td class="better">143 MiB</td><td>651 MiB</td></tr>
+                  <tr><th scope="row" data-en="Playback (1080p): CPU" data-pt="Reprodução (1080p): CPU">Playback (1080p): CPU</th><td class="better">5.2%</td><td>15.2%</td></tr>
+                  <tr><th scope="row" data-en="Processes" data-pt="Processos">Processes</th><td class="better">1</td><td>8</td></tr>
+                  <tr><th scope="row" data-en="First window on screen" data-pt="Primeira janela na tela">First window on screen</th><td class="better">0.11 s</td><td>0.30 s</td></tr>
+                  <tr><th scope="row" data-en="On disk" data-pt="Em disco">On disk</th><td class="better">34 MB</td><td>319 MB</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="measurement-note" data-en="Disk size is the YouTFast binary alone (without system libmpv, yt-dlp and Deno, which the Flatpak bundles) against the Electron 44 runtime alone." data-pt="O tamanho em disco é só o binário do YouTFast (sem o libmpv, yt-dlp e Deno do sistema, que o Flatpak inclui) contra apenas o runtime do Electron 44.">Disk size is the YouTFast binary alone (without system libmpv, yt-dlp and Deno, which the Flatpak bundles) against the Electron 44 runtime alone.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section class="section" id="demo" aria-labelledby="demo-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 id="demo-title" data-en="See the application in use" data-pt="Veja o aplicativo em uso">See the application in use</h2>
+            <p data-en="Clean, distraction-free views on Linux, signed out." data-pt="Interface limpa e direta no Linux, sem precisar de conta.">Clean, distraction-free views on Linux, signed out.</p>
+          </div>
+        </div>
+
+        <div class="gallery-tabs" data-tabs="gallery" role="tablist" aria-labelledby="demo-title" hidden>
+          <button class="tab-button" type="button" role="tab" id="tab-theater" aria-selected="true" aria-controls="panel-theater" data-en="Theater mode" data-pt="Modo cinema">Theater mode</button>
+          <button class="tab-button" type="button" role="tab" id="tab-miniplayer" aria-selected="false" aria-controls="panel-miniplayer" data-en="Mini player" data-pt="Miniplayer">Mini player</button>
+          <button class="tab-button" type="button" role="tab" id="tab-light" aria-selected="false" aria-controls="panel-light" data-en="Light theme (PT-BR)" data-pt="Tema claro (PT-BR)">Light theme (PT-BR)</button>
+        </div>
+
+        <div class="gallery-stage">
+          <figure class="gallery-panel" id="panel-theater" role="tabpanel" aria-labelledby="tab-theater">
+            <img src="assets/screenshots/theater.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Theater mode playing Spring by Blender Studio, paused, with the player's controls." data-alt-en="Theater mode playing Spring by Blender Studio, paused, with the player's controls." data-alt-pt="Modo cinema reproduzindo Spring, do Blender Studio, pausado, com os controles do player.">
+            <figcaption data-en="Theater mode — full-width video playback with native hardware decoding and clean controls." data-pt="Modo cinema — vídeo em largura total com decodificação por hardware e controles limpos.">Theater mode — full-width video playback with native hardware decoding and clean controls.</figcaption>
+          </figure>
+          <figure class="gallery-panel" id="panel-miniplayer" role="tabpanel" aria-labelledby="tab-miniplayer">
+            <img src="assets/screenshots/miniplayer.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Search results for Blender Studio's open movies, with Spring playing in the mini player." data-alt-en="Search results for Blender Studio's open movies, with Spring playing in the mini player." data-alt-pt="Resultados de pesquisa dos filmes abertos do Blender Studio, com Spring tocando no miniplayer.">
+            <figcaption data-en="Mini player — keep a video playing in the corner while browsing channels or searching." data-pt="Miniplayer — continue assistindo no canto da janela enquanto busca ou navega por canais.">Mini player — keep a video playing in the corner while browsing channels or searching.</figcaption>
+          </figure>
+          <figure class="gallery-panel" id="panel-light" role="tabpanel" aria-labelledby="tab-light">
+            <img src="assets/screenshots/channel-light-pt-br.webp" width="1600" height="900" loading="lazy" decoding="async" alt="The Blender Studio channel page in the light theme, with the interface in Brazilian Portuguese." data-alt-en="The Blender Studio channel page in the light theme, with the interface in Brazilian Portuguese." data-alt-pt="A página do canal Blender Studio no tema claro, com a interface em português do Brasil.">
+            <figcaption data-en="Light theme and 6 interface languages — shown here browsing a channel in Brazilian Portuguese." data-pt="Tema claro e 6 idiomas de interface — aqui navegando em um canal em português do Brasil.">Light theme and 6 interface languages — shown here browsing a channel in Brazilian Portuguese.</figcaption>
+          </figure>
+        </div>
+
+        <p class="media-credit">
+          <span data-en="Films: Spring and Sprite Fright by Blender Studio (CC BY 4.0)." data-pt="Filmes: Spring e Sprite Fright, do Blender Studio (CC BY 4.0).">Films: Spring and Sprite Fright by Blender Studio (CC BY 4.0).</span>
+          <a href="https://studio.blender.org/films/spring/">Spring ↗</a>
+          <a href="https://studio.blender.org/films/sprite-fright/">Sprite Fright ↗</a>
+          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0 ↗</a>
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="experience" aria-labelledby="experience-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 id="experience-title" data-en="Built for watching on desktop" data-pt="Feito para assistir no desktop">Built for watching on desktop</h2>
+            <p data-en="Everything you need for daily YouTube, kept fast and local." data-pt="O essencial para o dia a dia no YouTube, rápido e local.">Everything you need for daily YouTube, kept fast and local.</p>
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature">
+            <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3Z"/></svg>
+            <h3 data-en="Hardware-accelerated playback" data-pt="Reprodução por hardware">Hardware-accelerated playback</h3>
+            <p data-en="Full screen, theater mode and smooth 4K/60fps video via libmpv, without a browser tab." data-pt="Tela cheia, modo cinema e vídeo fluido via libmpv, sem precisar abrir o navegador.">Full screen, theater mode and smooth 4K/60fps video via libmpv, without a browser tab.</p>
+          </article>
+          <article class="feature">
+            <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v19l-7-4-7 4Z"/></svg>
+            <h3 data-en="Local library, no account needed" data-pt="Biblioteca local, sem conta">Local library, no account needed</h3>
+            <p data-en="Subscriptions, history and Watch later stay on your disk, with Google Takeout import." data-pt="Inscrições, histórico e Assistir mais tarde ficam no seu disco, com importação do Google Takeout.">Subscriptions, history and Watch later stay on your disk, with Google Takeout import.</p>
+          </article>
+          <article class="feature">
+            <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <h3 data-en="Pick up where you left off" data-pt="Continue de onde parou">Pick up where you left off</h3>
+            <p data-en="Remembers your progress in every video automatically and resumes right where you stopped." data-pt="Guarda automaticamente o ponto de cada vídeo e retoma exatamente de onde você parou.">Remembers your progress in every video automatically and resumes right where you stopped.</p>
+          </article>
+          <article class="feature">
+            <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="12" y="12" width="10" height="7" rx="1.5"/><path d="M3 5h18v5M3 5v14h6"/></svg>
+            <h3 data-en="Mini player and audio-only" data-pt="Miniplayer e modo só áudio">Mini player and audio-only</h3>
+            <p data-en="Float a compact player while you work, or switch to audio-only (Shift+A) to save battery." data-pt="Deixe o vídeo flutuando enquanto trabalha ou use o modo só áudio (Shift+A) para poupar bateria.">Float a compact player while you work, or switch to audio-only (Shift+A) to save battery.</p>
+          </article>
+          <article class="feature">
+            <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 12h4m4 0h4M6 15h2m4 0h6"/></svg>
+            <h3 data-en="Captions, chapters &amp; SponsorBlock" data-pt="Legendas, capítulos e SponsorBlock">Captions, chapters &amp; SponsorBlock</h3>
+            <p data-en="Built-in captions, chapter markers, transcripts and timeline previews. SponsorBlock is opt-in." data-pt="Legendas, capítulos na barra, transcrições e prévias. O SponsorBlock é opcional e vem desligado.">Built-in captions, chapter markers, transcripts and timeline previews. SponsorBlock is opt-in.</p>
+          </article>
+          <article class="feature">
+            <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM8 20h8m-4-4v4"/></svg>
+            <h3 data-en="Shortcuts, themes &amp; 6 languages" data-pt="Atalhos, temas e 6 idiomas">Shortcuts, themes &amp; 6 languages</h3>
+            <p data-en="Media keys, keyboard shortcuts, light/dark themes and interface in EN, PT-BR, ES, FR, DE and IT." data-pt="Teclas de mídia, atalhos de teclado, temas claro/escuro e interface em PT-BR, EN, ES, FR, DE e IT.">Media keys, keyboard shortcuts, light/dark themes and interface in EN, PT-BR, ES, FR, DE and IT.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section band-tinted" id="download" aria-labelledby="download-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 id="download-title" data-en="Download for your system" data-pt="Baixe para o seu sistema">Download for your system</h2>
+            <p data-en="Version {{VERSION}} ({{DATE}}), free and open source. Desktop only — Windows and macOS builds are newer and may still have rough edges." data-pt="Versão {{VERSION}} ({{DATE}}), gratuita e de código aberto. Apenas para desktop — os pacotes de Windows e macOS são mais recentes e ainda podem ter arestas.">Version {{VERSION}} ({{DATE}}), free and open source. Desktop only — Windows and macOS builds are newer and may still have rough edges.</p>
+          </div>
+          <a class="text-link" href="install.html" data-en="Step-by-step install guide →" data-pt="Guia de instalação completo →">Step-by-step install guide →</a>
+        </div>
+
+        <div class="os-tabs" data-tabs="download" role="tablist" aria-labelledby="download-title" hidden>
+          <button class="tab-button" type="button" role="tab" id="tab-linux" aria-selected="true" aria-controls="download-linux">
+            <span>Linux</span>
+            <span class="os-badge" hidden data-en="Your system" data-pt="Seu sistema">Your system</span>
+          </button>
+          <button class="tab-button" type="button" role="tab" id="tab-windows" aria-selected="false" aria-controls="download-windows">
+            <span>Windows</span>
+            <span class="os-badge" hidden data-en="Your system" data-pt="Seu sistema">Your system</span>
+          </button>
+          <button class="tab-button" type="button" role="tab" id="tab-macos" aria-selected="false" aria-controls="download-macos">
+            <span>macOS</span>
+            <span class="os-badge" hidden data-en="Your system" data-pt="Seu sistema">Your system</span>
+          </button>
+        </div>
+
+        <div class="download-panels">
+          <article class="download-panel" id="download-linux" role="tabpanel" aria-labelledby="tab-linux">
+            <div class="panel-main">
+              <div class="panel-head">
+                <h3>Linux</h3>
+                <p class="architecture">x86_64 · Flatpak, Arch &amp; Native</p>
+                <span class="recommended" hidden data-en="Recommended for your system" data-pt="Recomendado para o seu sistema">Recommended for your system</span>
+              </div>
+              <p class="panel-summary" data-en="The Flatpak bundle includes libmpv, yt-dlp and Deno ready to run. Works on any x86_64 distribution." data-pt="O pacote Flatpak já inclui libmpv, yt-dlp e Deno prontos para uso. Funciona em qualquer distribuição x86_64.">The Flatpak bundle includes libmpv, yt-dlp and Deno ready to run. Works on any x86_64 distribution.</p>
+              <div class="panel-actions">
+                <a class="button primary" href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-x86_64.flatpak" data-en="Download the Flatpak (recommended)" data-pt="Baixar o Flatpak (recomendado)">Download the Flatpak (recommended)</a>
+                <a class="text-link" href="install.html#download-linux" data-en="Linux install steps →" data-pt="Passos para Linux →">Linux install steps →</a>
+              </div>
+            </div>
+            <div class="panel-aside">
+              <p class="aside-label" data-en="Or install in 1 command (auto-detects Arch or Flatpak)" data-pt="Ou instale em 1 comando (detecta Arch ou Flatpak)">Or install in 1 command (auto-detects Arch or Flatpak)</p>
+              <div class="code-block">
+                <pre tabindex="0"><code>curl -fsSL https://youtfast.pages.dev/install.sh | sh</code></pre>
+              </div>
+              <ul class="alt-links">
+                <li><a href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-{{VERSION}}-1-x86_64.pkg.tar.zst" data-en="Arch Linux package (.pkg.tar.zst) ↗" data-pt="Pacote Arch Linux (.pkg.tar.zst) ↗">Arch Linux package (.pkg.tar.zst) ↗</a></li>
+                <li><a href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-x86_64-unknown-linux-gnu.tar.gz" data-en="Native archive (.tar.gz) ↗" data-pt="Arquivo nativo (.tar.gz) ↗">Native archive (.tar.gz) ↗</a> — <a href="install.html#install-ubuntu" data-en="Ubuntu/Debian" data-pt="Ubuntu/Debian">Ubuntu/Debian</a> · <a href="install.html#install-fedora" data-en="Fedora" data-pt="Fedora">Fedora</a></li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="download-panel" id="download-windows" role="tabpanel" aria-labelledby="tab-windows">
+            <div class="panel-main">
+              <div class="panel-head">
+                <h3>Windows</h3>
+                <p class="architecture">Windows 10/11 · x86_64</p>
+                <span class="recommended" hidden data-en="Recommended for your system" data-pt="Recomendado para o seu sistema">Recommended for your system</span>
+              </div>
+              <p class="panel-summary" data-en="Per-user installer (no admin prompt) with Start Menu shortcuts and optional winget setup for yt-dlp and Deno." data-pt="Instalador por usuário (sem pedir administrador) com atalhos no Iniciar e instalação opcional do yt-dlp e Deno via winget.">Per-user installer (no admin prompt) with Start Menu shortcuts and optional winget setup for yt-dlp and Deno.</p>
+              <div class="panel-actions">
+                <a class="button primary" href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-x86_64-windows-setup.exe" data-en="Download installer (.exe)" data-pt="Baixar instalador (.exe)">Download installer (.exe)</a>
+                <a class="text-link" href="install.html#download-windows" data-en="Windows install steps →" data-pt="Passos para Windows →">Windows install steps →</a>
+              </div>
+            </div>
+            <div class="panel-aside">
+              <p class="aside-label" data-en="Or install via PowerShell (verifies checksums.txt)" data-pt="Ou instale pelo PowerShell (verifica o checksums.txt)">Or install via PowerShell (verifies checksums.txt)</p>
+              <div class="code-block">
+                <pre tabindex="0"><code>irm https://youtfast.pages.dev/install.ps1 | iex</code></pre>
+              </div>
+              <ul class="alt-links">
+                <li><a href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-x86_64-pc-windows-gnu.zip" data-en="Portable ZIP (.zip) ↗" data-pt="ZIP portátil (.zip) ↗">Portable ZIP (.zip) ↗</a> <span data-en="— requires yt-dlp and Deno on PATH" data-pt="— exige yt-dlp e Deno no PATH">— requires yt-dlp and Deno on PATH</span></li>
+              </ul>
+              <p class="panel-note" data-en="Unsigned build: if Windows SmartScreen warns, choose More info → Run anyway after checking checksums.txt." data-pt="Sem assinatura comercial: se o SmartScreen alertar, clique em Mais informações → Executar assim mesmo após conferir o checksums.txt.">Unsigned build: if Windows SmartScreen warns, choose More info → Run anyway after checking checksums.txt.</p>
+            </div>
+          </article>
+
+          <article class="download-panel" id="download-macos" role="tabpanel" aria-labelledby="tab-macos">
+            <div class="panel-main">
+              <div class="panel-head">
+                <h3>macOS</h3>
+                <p class="architecture">Apple Silicon · macOS 15+</p>
+                <span class="recommended" hidden data-en="Recommended for your system" data-pt="Recomendado para o seu sistema">Recommended for your system</span>
+              </div>
+              <p class="panel-summary" data-en="For Apple Silicon Macs (M1 or newer) on macOS 15+. Homebrew installs YouTFast together with yt-dlp and Deno." data-pt="Para Macs com Apple Silicon (M1 ou mais novo) no macOS 15+. O Homebrew instala o YouTFast junto com yt-dlp e Deno.">For Apple Silicon Macs (M1 or newer) on macOS 15+. Homebrew installs YouTFast together with yt-dlp and Deno.</p>
+              <div class="panel-actions">
+                <a class="button primary" href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-aarch64-apple-darwin.zip" data-en="Download for macOS (.zip)" data-pt="Baixar para macOS (.zip)">Download for macOS (.zip)</a>
+                <a class="text-link" href="install.html#download-macos" data-en="macOS install steps →" data-pt="Passos para macOS →">macOS install steps →</a>
+              </div>
+            </div>
+            <div class="panel-aside">
+              <p class="aside-label" data-en="Recommended: install in 1 command with Homebrew" data-pt="Recomendado: instale em 1 comando pelo Homebrew">Recommended: install in 1 command with Homebrew</p>
+              <div class="code-block">
+                <pre tabindex="0"><code>brew install --cask bcosta19/tap/youtfast</code></pre>
+              </div>
+              <p class="panel-note" data-en="Not notarized by Apple: Homebrew clears quarantine automatically; manual ZIP requires opening once via Privacy &amp; Security." data-pt="Não notarizado pela Apple: o Homebrew limpa a quarentena automaticamente; no ZIP manual, autorize na primeira abertura em Privacidade e Segurança.">Not notarized by Apple: Homebrew clears quarantine automatically; manual ZIP requires opening once via Privacy &amp; Security.</p>
+            </div>
+          </article>
+        </div>
+
+        <p class="checksums">
+          <a href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/checksums.txt">checksums.txt (SHA-256) ↗</a>
+          <a href="https://github.com/bcosta19/youtfast/releases" data-en="All release files on GitHub ↗" data-pt="Todos os arquivos no GitHub ↗">All release files on GitHub ↗</a>
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="how-it-works" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 id="how-title" data-en="How it works" data-pt="Como funciona">How it works</h2>
+            <p data-en="Open architecture, zero telemetry and clear trade-offs." data-pt="Arquitetura aberta, zero telemetria e transparência total.">Open architecture, zero telemetry and clear trade-offs.</p>
+          </div>
+        </div>
+
+        <div class="how-grid">
+          <article class="how-card">
+            <h3 data-en="Native Rust stack" data-pt="Stack nativa em Rust">Native Rust stack</h3>
+            <p data-en="Built with Rust and egui. Feeds and search talk directly to YouTube's InnerTube API; yt-dlp extracts streams and libmpv handles hardware playback. No Electron, no web view." data-pt="Feito em Rust com egui. Feeds e busca usam um cliente InnerTube próprio; o yt-dlp extrai os fluxos e o libmpv cuida do vídeo por hardware. Sem Electron nem web view.">Built with Rust and egui. Feeds and search talk directly to YouTube's InnerTube API; yt-dlp extracts streams and libmpv handles hardware playback. No Electron, no web view.</p>
+          </article>
+          <article class="how-card">
+            <h3 data-en="Your data stays local" data-pt="Seus dados ficam com você">Your data stays local</h3>
+            <p data-en="There is no YouTFast server and no analytics. Your library lives in your user folders, and an optional account session is kept only in your system's credential store." data-pt="Não existe servidor do YouTFast nem telemetria. Sua biblioteca fica nas suas pastas de usuário, e o login opcional fica apenas no cofre de credenciais do sistema.">There is no YouTFast server and no analytics. Your library lives in your user folders, and an optional account session is kept only in your system's credential store.</p>
+          </article>
+          <article class="how-card">
+            <h3 data-en="Minimal network access" data-pt="Rede apenas para o essencial">Minimal network access</h3>
+            <p data-en="Connects only to YouTube for data and video, GitHub Releases to check for updates, and SponsorBlock only if you explicitly enable it." data-pt="Conecta apenas ao YouTube para vídeos e dados, ao GitHub Releases para checar atualizações e ao SponsorBlock somente se você ativar.">Connects only to YouTube for data and video, GitHub Releases to check for updates, and SponsorBlock only if you explicitly enable it.</p>
+          </article>
+          <article class="how-card">
+            <h3 data-en="Independent &amp; open source" data-pt="Independente e código aberto">Independent &amp; open source</h3>
+            <p data-en="GPL-3.0-only, maintained by a single developer, with public GitHub Actions release builds. Not affiliated with YouTube or Google." data-pt="Licença GPL-3.0-only, mantido por um único desenvolvedor, com builds públicos via GitHub Actions. Sem vínculo com YouTube ou Google.">GPL-3.0-only, maintained by a single developer, with public GitHub Actions release builds. Not affiliated with YouTube or Google.</p>
+            <ul class="doc-links">
+              <li><a href="https://github.com/bcosta19/youtfast/blob/main/docs/user-guide.md" data-en="User guide ↗" data-pt="Guia do usuário ↗">User guide ↗</a></li>
+              <li><a href="https://github.com/bcosta19/youtfast/blob/main/docs/distribution.md" data-en="Platform details ↗" data-pt="Detalhes das plataformas ↗">Platform details ↗</a></li>
+              <li><a href="https://github.com/bcosta19/youtfast" data-en="Source code ↗" data-pt="Código-fonte ↗">Source code ↗</a></li>
             </ul>
-            <details class="instructions"><summary data-en="Detailed instructions" data-pt="Instruções detalhadas">Detailed instructions</summary>
-            <ol class="steps">
-              <li data-en="Download and run the .exe installer (or paste the PowerShell command above, which checks checksums.txt automatically)." data-pt="Baixe e execute o instalador .exe (ou cole o comando PowerShell acima, que confere o checksums.txt automaticamente).">Download and run the .exe installer (or paste the PowerShell command above, which checks checksums.txt automatically).</li>
-              <li data-en="When Windows SmartScreen asks, choose More info and Run anyway." data-pt="Quando o Windows SmartScreen perguntar, escolha Mais informações e Executar assim mesmo.">When Windows SmartScreen asks, choose More info and Run anyway.</li>
-              <li data-en="If using the portable ZIP instead, install yt-dlp and Deno first and extract all files together." data-pt="Se optar pelo ZIP portátil, instale primeiro o yt-dlp e o Deno e extraia todos os arquivos juntos.">If using the portable ZIP instead, install yt-dlp and Deno first and extract all files together.</li>
-            </ol>
-            <p class="notice" data-en="Windows SmartScreen may warn about new apps without a publisher signature, and YouTFast has none. You can first compare the installer's SHA-256 with checksums.txt." data-pt="O Windows SmartScreen pode alertar sobre aplicativos novos sem assinatura de editor, e o YouTFast não tem uma. Antes, você pode comparar o SHA-256 do instalador com o checksums.txt.">Windows SmartScreen may warn about new apps without a publisher signature, and YouTFast has none. You can first compare the installer's SHA-256 with checksums.txt.</p>
-            </details>
-          </article>
-          <article class="download-card" id="download-macos">
-            <div class="card-head"><h3>macOS</h3><p class="architecture">Apple Silicon · macOS 15+</p><span class="recommended" hidden data-en="Recommended for your system" data-pt="Recomendado para o seu sistema">Recommended for your system</span></div>
-            <a class="button primary platform-download" href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-aarch64-apple-darwin.zip" data-en="Download for macOS (.zip)" data-pt="Baixar para macOS (.zip)">Download for macOS (.zip)</a>
-            <p class="requirement" data-en="For Macs with Apple Silicon on macOS 15 or newer (no Intel Mac support). Install in one command with Homebrew tap (includes yt-dlp and Deno):" data-pt="Para Macs com Apple Silicon e macOS 15 ou mais novo (sem suporte a Mac Intel). Instale em um comando com o tap do Homebrew (inclui yt-dlp e Deno):">For Macs with Apple Silicon on macOS 15 or newer (no Intel Mac support). Install in one command with Homebrew tap (includes yt-dlp and Deno):</p>
-            <pre tabindex="0"><code>brew install --cask bcosta19/tap/youtfast</code></pre>
-            <p class="inline-links"><span data-en="Get tools:" data-pt="Ferramentas:">Get tools:</span> <a href="https://brew.sh/">Homebrew ↗</a> <a href="https://github.com/bcosta19/homebrew-tap">Tap ↗</a> <a href="https://github.com/yt-dlp/yt-dlp/wiki/Installation">yt-dlp ↗</a> <a href="https://deno.com/">Deno ↗</a></p>
-            <details class="instructions"><summary data-en="Detailed instructions (manual ZIP)" data-pt="Instruções detalhadas (ZIP manual)">Detailed instructions (manual ZIP)</summary>
-            <ol class="steps">
-              <li data-en="Or install yt-dlp and Deno manually first (brew install yt-dlp deno)." data-pt="Ou instale primeiro o yt-dlp e o Deno manualmente (brew install yt-dlp deno).">Or install yt-dlp and Deno manually first (brew install yt-dlp deno).</li>
-              <li data-en="Download the ZIP and double-click it to unzip." data-pt="Baixe o ZIP e dê dois cliques para descompactar.">Download the ZIP and double-click it to unzip.</li>
-              <li data-en="Open YouTFast.app. The first time macOS refuses it: open System Settings → Privacy &amp; Security, click Open Anyway and confirm." data-pt="Abra o YouTFast.app. Na primeira vez o macOS recusa: abra Ajustes do Sistema → Privacidade e Segurança, clique em Abrir Mesmo Assim e confirme.">Open YouTFast.app. The first time macOS refuses it: open System Settings → Privacy &amp; Security, click Open Anyway and confirm.</li>
-            </ol>
-            <p class="notice" data-en="The app is ad-hoc signed but not notarized by Apple, which is why manual ZIP downloads ask you to confirm once (Homebrew tap clears the quarantine attribute automatically)." data-pt="O aplicativo tem assinatura ad-hoc, mas não é notarizado pela Apple, por isso o download manual em ZIP pede confirmação na primeira vez (o tap do Homebrew limpa a quarentena automaticamente).">The app is ad-hoc signed but not notarized by Apple, which is why manual ZIP downloads ask you to confirm once (Homebrew tap clears the quarantine attribute automatically).</p>
-            </details>
-          </article>
-          <article class="download-card" id="download-linux">
-            <div class="card-head"><h3>Linux</h3><p class="architecture">x86_64 · Flatpak</p><span class="recommended" hidden data-en="Recommended for your system" data-pt="Recomendado para o seu sistema">Recommended for your system</span></div>
-            <a class="button primary platform-download" href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-x86_64.flatpak" data-en="Download the Flatpak (recommended)" data-pt="Baixar o Flatpak (recomendado)">Download the Flatpak (recommended)</a>
-            <p class="requirement" data-en="Includes everything it needs: libmpv, yt-dlp and Deno. Or run the verified one-command installer (auto-selects Arch pacman or Flatpak):" data-pt="Inclui tudo o que precisa: libmpv, yt-dlp e Deno. Ou rode o instalador verificado de 1 comando (escolhe Arch pacman ou Flatpak automaticamente):">Includes everything it needs: libmpv, yt-dlp and Deno. Or run the verified one-command installer (auto-selects Arch pacman or Flatpak):</p>
-            <pre tabindex="0"><code>curl -fsSL https://youtfast.pages.dev/install.sh | sh</code></pre>
-            <details class="instructions"><summary data-en="Detailed instructions" data-pt="Instruções detalhadas">Detailed instructions</summary>
-            <p class="inline-links"><span data-en="Manual Flatpak install in a terminal:" data-pt="Instalação manual do Flatpak no terminal:">Manual Flatpak install in a terminal:</span></p>
-            <pre tabindex="0"><code>flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user ./youtfast-v{{VERSION}}-x86_64.flatpak
-flatpak run io.github.bcosta19.YouTFast</code></pre>
-            </details>
-            <p class="inline-links"><span data-en="Other options:" data-pt="Outras opções:">Other options:</span></p>
-            <ul class="alt-list">
-              <li><a href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-v{{VERSION}}-x86_64-unknown-linux-gnu.tar.gz" data-en="Native archive (.tar.gz) ↗" data-pt="Arquivo nativo (.tar.gz) ↗">Native archive (.tar.gz) ↗</a> <span data-en="needs glibc 2.39+, libmpv 0.42+ with Lua, yt-dlp and a JS runtime:" data-pt="precisa de glibc 2.39+, libmpv 0.42+ com Lua, yt-dlp e um runtime JS:">needs glibc 2.39+, libmpv 0.42+ with Lua, yt-dlp and a JS runtime:</span> <a href="install.html#install-ubuntu" data-en="Ubuntu/Debian steps" data-pt="passos para Ubuntu/Debian">Ubuntu/Debian steps</a>, <a href="install.html#install-fedora" data-en="Fedora steps" data-pt="passos para Fedora">Fedora steps</a></li>
-              <li><a href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/youtfast-{{VERSION}}-1-x86_64.pkg.tar.zst" data-en="Arch Linux package ↗" data-pt="Pacote para Arch Linux ↗">Arch Linux package ↗</a> <span data-en="install with:" data-pt="instale com:">install with:</span> <code class="inline-code">sudo pacman -U ./youtfast-{{VERSION}}-1-x86_64.pkg.tar.zst</code></li>
-            </ul>
-            <p class="small-status" data-en="Direct bundles, Homebrew tap &amp; verified install scripts (Flathub, AUR &amp; Winget catalogs skipped)." data-pt="Pacotes diretos, tap Homebrew e scripts verificados (sem Flathub, AUR nem catálogo do Winget).">Direct bundles, Homebrew tap &amp; verified install scripts (Flathub, AUR &amp; Winget catalogs skipped).</p>
           </article>
         </div>
-        <p class="checksums"><a href="https://github.com/bcosta19/youtfast/releases/download/v{{VERSION}}/checksums.txt" data-en="checksums.txt (SHA-256) ↗" data-pt="checksums.txt (SHA-256) ↗">checksums.txt (SHA-256) ↗</a> <span data-en="lists the checksum of every download, so you can verify a file." data-pt="lista o checksum de cada download, para você conferir um arquivo.">lists the checksum of every download, so you can verify a file.</span></p>
       </div>
     </section>
 
-    <section class="benchmark wrap section" id="benchmark" aria-labelledby="benchmark-title">
-      <div class="benchmark-overview">
-        <div class="benchmark-copy">
-          <h2 id="benchmark-title" data-en="Over 7× less memory on search, 4.5× less during playback." data-pt="Mais de 7× menos memória na busca e 4,5× menos na reprodução.">Over 7× less memory on search, 4.5× less during playback.</h2>
-          <p data-en="Many “YouTube desktop apps” are the YouTube website inside Electron. On the same search results page, YouTFast 0.13.0 used 87 MiB of memory and an Electron wrapper used 650 MiB; playing 1080p video used 143 MiB and 5.2% CPU against 651 MiB and 15.2%." data-pt="Muitos “apps de YouTube para desktop” são o site do YouTube dentro do Electron. Na mesma página de resultados, o YouTFast 0.13.0 usou 87 MiB de memória e um app Electron usou 650 MiB; reproduzindo vídeo em 1080p, foram 143 MiB e 5,2% de CPU contra 651 MiB e 15,2%.">Many “YouTube desktop apps” are the YouTube website inside Electron. On the same search results page, YouTFast 0.13.0 used 87 MiB of memory and an Electron wrapper used 650 MiB; playing 1080p video used 143 MiB and 5.2% CPU against 651 MiB and 15.2%.</p>
-          <p class="measurement-note" data-en="Measured on YouTFast 0.13.0: median of 5 alternating runs on one Linux desktop (1920×1080, signed out) for search results and 1080p playback of Spring." data-pt="Medido no YouTFast 0.13.0: mediana de 5 execuções alternadas em um desktop Linux (1920×1080, sem conta) para resultados de busca e reprodução em 1080p de Spring.">Measured on YouTFast 0.13.0: median of 5 alternating runs on one Linux desktop (1920×1080, signed out) for search results and 1080p playback of Spring.</p>
-          <a class="text-link" href="https://github.com/bcosta19/youtfast/blob/main/docs/benchmarks.md" data-en="Method and all runs ↗" data-pt="Método e todas as execuções ↗">Method and all runs ↗</a>
+    <section class="section band-tinted" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 id="faq-title" data-en="Common questions" data-pt="Perguntas frequentes">Common questions</h2>
+          </div>
         </div>
-        <div class="measurement">
-          <p class="measurement-label" data-en="Memory on a search results page (lower is better)" data-pt="Memória em uma página de resultados (menor é melhor)">Memory on a search results page (lower is better)</p>
-          <div class="bar-label"><span>YouTFast 0.13.0</span><strong>87 MiB</strong></div>
-          <div class="bar-track"><div class="bar native"></div></div>
-          <div class="bar-label"><span>Electron + youtube.com</span><strong>650 MiB</strong></div>
-          <div class="bar-track"><div class="bar electron"></div></div>
-        </div>
-      </div>
-      <div class="table-scroll">
-        <table class="bench-table">
-          <caption class="sr-only" data-en="Benchmark results, YouTFast 0.13.0 against an Electron wrapper of youtube.com" data-pt="Resultados do benchmark: YouTFast 0.13.0 contra um app Electron com youtube.com">Benchmark results, YouTFast 0.13.0 against an Electron wrapper of youtube.com</caption>
-          <thead><tr><th scope="col" data-en="Metric" data-pt="Métrica">Metric</th><th scope="col">YouTFast 0.13.0</th><th scope="col">Electron + youtube.com</th></tr></thead>
-          <tbody>
-            <tr><th scope="row" data-en="Search: memory, all processes" data-pt="Busca: memória, todos os processos">Search: memory, all processes</th><td class="better">87 MiB</td><td>650 MiB</td></tr>
-            <tr><th scope="row" data-en="Search: CPU while idle" data-pt="Busca: CPU em repouso">Search: CPU while idle</th><td class="better">0.0%</td><td>2.0%</td></tr>
-            <tr><th scope="row" data-en="Playback (1080p): memory" data-pt="Reprodução (1080p): memória">Playback (1080p): memory</th><td class="better">143 MiB</td><td>651 MiB</td></tr>
-            <tr><th scope="row" data-en="Playback (1080p): CPU" data-pt="Reprodução (1080p): CPU">Playback (1080p): CPU</th><td class="better">5.2%</td><td>15.2%</td></tr>
-            <tr><th scope="row" data-en="Processes" data-pt="Processos">Processes</th><td class="better">1</td><td>8</td></tr>
-            <tr><th scope="row" data-en="First window on screen" data-pt="Primeira janela na tela">First window on screen</th><td class="better">0.11 s</td><td>0.30 s</td></tr>
-            <tr><th scope="row" data-en="On disk" data-pt="Em disco">On disk</th><td class="better">34 MB</td><td>319 MB</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="measurement-note" data-en="Bold marks the better value. The disk figure is the YouTFast binary alone, without the system libmpv, yt-dlp and Deno it uses (the Flatpak bundles them), against the Electron 44 runtime alone." data-pt="Negrito indica o melhor valor. O valor em disco é só o binário do YouTFast, sem o libmpv, o yt-dlp e o Deno do sistema que ele usa (o Flatpak os inclui), contra só o runtime do Electron 44.">Bold marks the better value. The disk figure is the YouTFast binary alone, without the system libmpv, yt-dlp and Deno it uses (the Flatpak bundles them), against the Electron 44 runtime alone.</p>
-    </section>
 
-
-    <section class="faq wrap section" id="faq" aria-labelledby="faq-title">
-      <h2 id="faq-title" data-en="Common questions." data-pt="Perguntas frequentes.">Common questions.</h2>
-      <div class="faq-list">
-        <details>
-          <summary data-en="Is it free?" data-pt="É gratuito?">Is it free?</summary>
-          <p data-en="Yes. YouTFast is free software under the GPL-3.0-only license, and its source code is public on GitHub." data-pt="Sim. O YouTFast é software livre sob a licença GPL-3.0-only, e o código-fonte é público no GitHub.">Yes. YouTFast is free software under the GPL-3.0-only license, and its source code is public on GitHub.</p>
-        </details>
-        <details>
-          <summary data-en="Is it safe? What is open source?" data-pt="É seguro? O que é código aberto?">Is it safe? What is open source?</summary>
-          <p data-en="Open source means all of the application's code is public, so anyone can read it. It has no telemetry and no YouTFast server, and each release publishes a checksums.txt. A checksum only detects a corrupted or incomplete download; it cannot show that a release was not tampered with. Release builds come from the public GitHub Actions release workflow, so you can read how they are made. The Windows build has no publisher signature and the macOS build is not notarized, so those systems may ask you to confirm before opening it." data-pt="Código aberto significa que todo o código do aplicativo é público, então qualquer pessoa pode lê-lo. Não há telemetria nem servidor do YouTFast, e cada versão publica um checksums.txt. Um checksum só detecta um download corrompido ou incompleto; ele não prova que a versão não foi adulterada. Os pacotes das versões vêm do workflow público de release do GitHub Actions, então você pode ler como são feitos. O pacote do Windows não tem assinatura de editor e o do macOS não é notarizado, então esses sistemas podem pedir confirmação antes de abrir.">Open source means all of the application's code is public, so anyone can read it. It has no telemetry and no YouTFast server, and each release publishes a checksums.txt. A checksum only detects a corrupted or incomplete download; it cannot show that a release was not tampered with. Release builds come from the public GitHub Actions release workflow, so you can read how they are made. The Windows build has no publisher signature and the macOS build is not notarized, so those systems may ask you to confirm before opening it.</p>
-          <p><a class="text-link" href="https://github.com/bcosta19/youtfast/blob/main/.github/workflows/release.yml" data-en="Release workflow ↗" data-pt="Workflow de release ↗">Release workflow ↗</a></p>
-        </details>
-        <details>
-          <summary data-en="Do I need a Google account?" data-pt="Preciso de uma conta Google?">Do I need a Google account?</summary>
-          <p data-en="No. Using YouTFast signed out is the recommended default: you can search, watch and keep a library on this computer without an account. YouTube has no official sign-in for unofficial apps, and Google may treat an imported browser session as automated access, which can trigger verification, sign-out or account suspension." data-pt="Não. Usar o YouTFast sem conta é o padrão recomendado: você pode buscar, assistir e manter uma biblioteca neste computador sem fazer login. O YouTube não tem login oficial para aplicativos não oficiais, e o Google pode tratar uma sessão importada do navegador como acesso automatizado, o que pode gerar verificação, encerramento de sessão ou suspensão da conta.">No. Using YouTFast signed out is the recommended default: you can search, watch and keep a library on this computer without an account. YouTube has no official sign-in for unofficial apps, and Google may treat an imported browser session as automated access, which can trigger verification, sign-out or account suspension.</p>
-        </details>
-        <details>
-          <summary data-en="How does sign-in work?" data-pt="Como funciona o login?">How does sign-in work?</summary>
-          <p data-en="YouTFast does not ask for your password. It uses the YouTube session your browser already has, read from the browser's login or from a cookies.txt file you export. The session is stored only in your system's credential store, never in a file or a log." data-pt="O YouTFast não pede sua senha. Ele usa a sessão do YouTube que o seu navegador já tem, lida do login do navegador ou de um arquivo cookies.txt que você exporta. A sessão fica somente no cofre de credenciais do sistema, nunca em arquivo ou log.">YouTFast does not ask for your password. It uses the YouTube session your browser already has, read from the browser's login or from a cookies.txt file you export. The session is stored only in your system's credential store, never in a file or a log.</p>
-        </details>
-        <details>
-          <summary data-en="Will it break when YouTube changes?" data-pt="Vai quebrar quando o YouTube mudar?">Will it break when YouTube changes?</summary>
-          <p data-en="It can. YouTFast is an unofficial client, and a YouTube change can stop videos from loading. Often the fix is updating yt-dlp (the Flatpak bundles it, so install the next bundle). If it still fails, please open an issue." data-pt="Pode. O YouTFast é um cliente não oficial, e uma mudança no YouTube pode impedir o carregamento de vídeos. Muitas vezes a solução é atualizar o yt-dlp (o Flatpak o inclui, então instale o próximo pacote). Se continuar falhando, abra uma issue.">It can. YouTFast is an unofficial client, and a YouTube change can stop videos from loading. Often the fix is updating yt-dlp (the Flatpak bundles it, so install the next bundle). If it still fails, please open an issue.</p>
-        </details>
-        <details>
-          <summary data-en="How do I uninstall it?" data-pt="Como desinstalo?">How do I uninstall it?</summary>
-          <p data-en="Flatpak: run flatpak uninstall --user io.github.bcosta19.YouTFast. Arch package: remove youtfast with pacman. Windows: uninstall YouTFast from Windows Settings → Apps (or delete the extracted folder if you used the portable ZIP). macOS: drag YouTFast.app to the Trash. Your library and settings stay in your user folders until you delete them." data-pt="Flatpak: execute flatpak uninstall --user io.github.bcosta19.YouTFast. Pacote Arch: remova o youtfast com o pacman. Windows: desinstale o YouTFast em Configurações do Windows → Aplicativos (ou apague a pasta extraída se usou o ZIP portátil). macOS: arraste o YouTFast.app para o Lixo. Sua biblioteca e suas configurações continuam nas suas pastas de usuário até você apagá-las.">Flatpak: run flatpak uninstall --user io.github.bcosta19.YouTFast. Arch package: remove youtfast with pacman. Windows: uninstall YouTFast from Windows Settings → Apps (or delete the extracted folder if you used the portable ZIP). macOS: drag YouTFast.app to the Trash. Your library and settings stay in your user folders until you delete them.</p>
-        </details>
-        <details>
-          <summary data-en="What if Windows shows a warning?" data-pt="E se o Windows mostrar um aviso?">What if Windows shows a warning?</summary>
-          <p data-en="The Windows build has no publisher signature, so SmartScreen may warn about it. You can compare the file's SHA-256 with checksums.txt on the release page. If it matches and you trust the source, choose More info, then Run anyway." data-pt="O pacote do Windows não tem assinatura de editor, então o SmartScreen pode alertar. Você pode comparar o SHA-256 do arquivo com o checksums.txt na página da versão. Se coincidir e você confiar na origem, escolha Mais informações e depois Executar assim mesmo.">The Windows build has no publisher signature, so SmartScreen may warn about it. You can compare the file's SHA-256 with checksums.txt on the release page. If it matches and you trust the source, choose More info, then Run anyway.</p>
-        </details>
-        <details>
-          <summary data-en="Is this an official YouTube app?" data-pt="Este é um aplicativo oficial do YouTube?">Is this an official YouTube app?</summary>
-          <p data-en="No. YouTFast is independent and unaffiliated with YouTube or Google." data-pt="Não. O YouTFast é independente e não tem vínculo com YouTube ou Google.">No. YouTFast is independent and unaffiliated with YouTube or Google.</p>
-        </details>
-        <details>
-          <summary data-en="Where can I get help?" data-pt="Onde consigo ajuda?">Where can I get help?</summary>
-          <p data-en="Open an issue on GitHub with your version, system and what happened. Portuguese is welcome." data-pt="Abra uma issue no GitHub com a sua versão, o sistema e o que aconteceu. Português é bem-vindo.">Open an issue on GitHub with your version, system and what happened. Portuguese is welcome.</p>
-          <p><a class="text-link" href="https://github.com/bcosta19/youtfast/issues" data-en="YouTFast issues on GitHub ↗" data-pt="Issues do YouTFast no GitHub ↗">YouTFast issues on GitHub ↗</a></p>
-        </details>
-      </div>
-    </section>
-
-    <section class="how wrap section" id="how-it-works" aria-labelledby="how-title">
-      <div class="section-heading">
-        <h2 id="how-title" data-en="How it works." data-pt="Como funciona.">How it works.</h2>
-        <p data-en="For the curious and for developers: where the data comes from, what stays on your computer and what can break." data-pt="Para curiosos e desenvolvedores: de onde vêm os dados, o que fica no seu computador e o que pode quebrar.">For the curious and for developers: where the data comes from, what stays on your computer and what can break.</p>
-      </div>
-      <div class="how-grid">
-        <div>
-          <h3 data-en="Where the data comes from" data-pt="De onde vêm os dados">Where the data comes from</h3>
-          <p data-en="Feeds, search, channels and account data come from YouTube's InnerTube interface through a client developed in this repository. yt-dlp finds the video streams and libmpv plays them. The interface is Rust with egui." data-pt="Feeds, busca, canais e dados da conta vêm da interface InnerTube do YouTube, por um cliente desenvolvido neste repositório. O yt-dlp encontra os fluxos de vídeo e o libmpv os reproduz. A interface é Rust com egui.">Feeds, search, channels and account data come from YouTube's InnerTube interface through a client developed in this repository. yt-dlp finds the video streams and libmpv plays them. The interface is Rust with egui.</p>
-        </div>
-        <div>
-          <h3 data-en="What stays on your computer" data-pt="O que fica no seu computador">What stays on your computer</h3>
-          <p data-en="There is no YouTFast server and no telemetry. Your library and settings are files in your user folders, and the optional account session lives in your system's credential store." data-pt="Não existe servidor do YouTFast nem telemetria. Sua biblioteca e suas configurações são arquivos nas suas pastas de usuário, e a sessão da conta, opcional, fica no cofre de credenciais do sistema.">There is no YouTFast server and no telemetry. Your library and settings are files in your user folders, and the optional account session lives in your system's credential store.</p>
-        </div>
-        <div>
-          <h3 data-en="Network calls it makes" data-pt="Chamadas de rede que faz">Network calls it makes</h3>
-          <p data-en="To YouTube, for data, thumbnails and streams; to SponsorBlock, only if you turn it on; and to GitHub Releases, to check for new versions." data-pt="Para o YouTube, em busca de dados, miniaturas e vídeo; para o SponsorBlock, só se você ativar; e para o GitHub Releases, para verificar novas versões.">To YouTube, for data, thumbnails and streams; to SponsorBlock, only if you turn it on; and to GitHub Releases, to check for new versions.</p>
-        </div>
-        <div>
-          <h3 data-en="When YouTube changes" data-pt="Quando o YouTube muda">When YouTube changes</h3>
-          <p data-en="YouTube can change its responses and break extraction. Native packages keep yt-dlp separate so you can update it on its own; the Flatpak bundles it, so you install the next bundle. Fixes to YouTFast itself arrive in new releases." data-pt="O YouTube pode mudar suas respostas e quebrar a extração. Os pacotes nativos mantêm o yt-dlp separado, para você atualizá-lo por conta própria; o Flatpak o inclui, então você instala o próximo pacote. Correções do próprio YouTFast chegam em novas versões.">YouTube can change its responses and break extraction. Native packages keep yt-dlp separate so you can update it on its own; the Flatpak bundles it, so you install the next bundle. Fixes to YouTFast itself arrive in new releases.</p>
-        </div>
-        <div>
-          <h3 data-en="Accounts" data-pt="Contas">Accounts</h3>
-          <p data-en="YouTube offers no official sign-in for apps like this, so optional sign-in reuses a session from your browser or a cookies.txt file. Google may treat that as automated access, so staying signed out is the safest choice." data-pt="O YouTube não oferece login oficial para aplicativos como este, então o login opcional reaproveita uma sessão do navegador ou um arquivo cookies.txt. O Google pode tratar isso como acesso automatizado, por isso usar sem conta é a escolha mais segura.">YouTube offers no official sign-in for apps like this, so optional sign-in reuses a session from your browser or a cookies.txt file. Google may treat that as automated access, so staying signed out is the safest choice.</p>
-        </div>
-        <div>
-          <h3 data-en="Read more" data-pt="Saiba mais">Read more</h3>
-          <ul class="doc-links">
-            <li><a href="https://github.com/bcosta19/youtfast/blob/main/docs/user-guide.md" data-en="User guide ↗" data-pt="Guia do usuário ↗">User guide ↗</a></li>
-            <li><a href="install.html" data-en="Install guide" data-pt="Guia de instalação">Install guide</a></li>
-            <li><a href="https://github.com/bcosta19/youtfast/blob/main/docs/distribution.md" data-en="Platform details ↗" data-pt="Detalhes das plataformas ↗">Platform details ↗</a></li>
-            <li><a href="https://github.com/bcosta19/youtfast/blob/main/docs/youtube-api-format.md" data-en="YouTube response formats ↗" data-pt="Formatos de resposta do YouTube ↗">YouTube response formats ↗</a></li>
-            <li><a href="https://github.com/bcosta19/youtfast" data-en="Source code ↗" data-pt="Código-fonte ↗">Source code ↗</a></li>
-          </ul>
+        <div class="faq-list">
+          <details>
+            <summary data-en="Do I need a Google account?" data-pt="Preciso de uma conta Google?">Do I need a Google account?</summary>
+            <p data-en="No. Staying signed out is the recommended default: you can search, watch and keep subscriptions, history and Watch later locally. Optional sign-in reuses a browser session or cookies.txt stored in your system's credential store, though Google may treat unofficial access as automated." data-pt="Não. Usar sem conta é o padrão recomendado: você busca, assiste e guarda inscrições, histórico e Assistir mais tarde localmente. O login opcional reutiliza uma sessão do navegador ou cookies.txt no cofre do sistema, mas o Google pode tratar acessos não oficiais como automatizados.">No. Staying signed out is the recommended default: you can search, watch and keep subscriptions, history and Watch later locally. Optional sign-in reuses a browser session or cookies.txt stored in your system's credential store, though Google may treat unofficial access as automated.</p>
+          </details>
+          <details>
+            <summary data-en="Is it free and safe to run?" data-pt="É gratuito e seguro?">Is it free and safe to run?</summary>
+            <p data-en="Yes — YouTFast is free software (GPL-3.0-only) built in public GitHub Actions workflows with published SHA-256 checksums. Because it has no paid Windows publisher certificate or Apple notarization, Windows SmartScreen and macOS Gatekeeper may ask you to confirm on first launch." data-pt="Sim — o YouTFast é software livre (GPL-3.0-only), compilado em workflows públicos do GitHub Actions com checksums SHA-256. Por não ter certificado comercial no Windows nem notarização da Apple, o SmartScreen e o macOS podem pedir confirmação na primeira abertura.">Yes — YouTFast is free software (GPL-3.0-only) built in public GitHub Actions workflows with published SHA-256 checksums. Because it has no paid Windows publisher certificate or Apple notarization, Windows SmartScreen and macOS Gatekeeper may ask you to confirm on first launch.</p>
+          </details>
+          <details>
+            <summary data-en="Will it break when YouTube changes?" data-pt="Pode quebrar quando o YouTube mudar?">Will it break when YouTube changes?</summary>
+            <p data-en="As an unofficial client, yes — a YouTube change can temporarily break playback. Usually updating yt-dlp fixes it (or installing the latest Flatpak bundle). If it still fails, open an issue on GitHub." data-pt="Por ser um cliente não oficial, sim — uma mudança no YouTube pode interromper vídeos temporariamente. Normalmente atualizar o yt-dlp resolve (ou instalar a nova versão do Flatpak). Se continuar falhando, abra uma issue no GitHub.">As an unofficial client, yes — a YouTube change can temporarily break playback. Usually updating yt-dlp fixes it (or installing the latest Flatpak bundle). If it still fails, open an issue on GitHub.</p>
+          </details>
+          <details>
+            <summary data-en="Does it work on phones or support live chat / downloads?" data-pt="Funciona no celular ou tem chat ao vivo e download de vídeos?">Does it work on phones or support live chat / downloads?</summary>
+            <p data-en="YouTFast is built exclusively for desktop computers (Linux x86_64, Windows x86_64, Apple Silicon Mac). Live chat and video downloading are not included." data-pt="O YouTFast é feito exclusivamente para computadores desktop (Linux x86_64, Windows x86_64 e Mac Apple Silicon). Chat ao vivo e download de vídeos não estão incluídos.">YouTFast is built exclusively for desktop computers (Linux x86_64, Windows x86_64, Apple Silicon Mac). Live chat and video downloading are not included.</p>
+          </details>
+          <details>
+            <summary data-en="How do I uninstall it?" data-pt="Como faço para desinstalar?">How do I uninstall it?</summary>
+            <p data-en="Uninstall via flatpak uninstall --user io.github.bcosta19.YouTFast, pacman -R youtfast, Windows Settings → Apps, or dragging YouTFast.app to the Trash. See the install guide for exact user data folders." data-pt="Remova com flatpak uninstall --user io.github.bcosta19.YouTFast, pacman -R youtfast, Configurações do Windows → Aplicativos ou arrastando o YouTFast.app para o Lixo. Veja o guia de instalação para apagar também os dados de usuário.">Uninstall via flatpak uninstall --user io.github.bcosta19.YouTFast, pacman -R youtfast, Windows Settings → Apps, or dragging YouTFast.app to the Trash. See the install guide for exact user data folders.</p>
+          </details>
+          <details>
+            <summary data-en="Where can I report bugs or get help?" data-pt="Onde relato bugs ou consigo ajuda?">Where can I report bugs or get help?</summary>
+            <p data-en="Open an issue on GitHub with your version, operating system and what happened. English and Portuguese are both welcome." data-pt="Abra uma issue no GitHub informando sua versão, sistema operacional e o que aconteceu. Português e inglês são bem-vindos.">Open an issue on GitHub with your version, operating system and what happened. English and Portuguese are both welcome.</p>
+            <p><a class="text-link" href="https://github.com/bcosta19/youtfast/issues" data-en="Open an issue on GitHub ↗" data-pt="Abrir uma issue no GitHub ↗">Open an issue on GitHub ↗</a></p>
+          </details>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="footer wrap">
-    <ul class="status-strip">
-      <li>v{{VERSION}}</li>
-      <li><a href="https://github.com/bcosta19/youtfast/blob/main/LICENSE">GPL-3.0-only</a></li>
-      <li data-en="Single maintainer" data-pt="Mantenedor único">Single maintainer</li>
-      <li><a href="https://github.com/bcosta19/youtfast/blob/main/CHANGELOG.md" data-en="Changelog" data-pt="Histórico de mudanças">Changelog</a></li>
-      <li><a href="https://github.com/bcosta19/youtfast/issues" data-en="Issues" data-pt="Issues">Issues</a></li>
-    </ul>
-    <div class="footer-grid">
-      <div class="footer-intro">
-        <a class="brand" href="#"><img src="assets/youtfast.svg" width="30" height="30" alt=""><span>YouTFast</span></a>
-        <p data-en="An independent, unofficial open-source desktop client for YouTube." data-pt="Um cliente desktop independente, não oficial e de código aberto para YouTube.">An independent, unofficial open-source desktop client for YouTube.</p>
-        <a class="footer-source" href="https://github.com/bcosta19/youtfast" data-en="Source code on GitHub ↗" data-pt="Código-fonte no GitHub ↗">Source code on GitHub ↗</a>
-        <p class="built-by" data-en="Independent, single-maintainer project: code, interface, packaging and this site." data-pt="Projeto independente de um único mantenedor: código, interface, empacotamento e este site.">Independent, single-maintainer project: code, interface, packaging and this site.</p>
-        <a class="footer-source" href="https://github.com/bcosta19" data-en="Author's GitHub profile (other projects) ↗" data-pt="Perfil do autor no GitHub (outros projetos) ↗">Author's GitHub profile (other projects) ↗</a>
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-intro">
+          <a class="brand" href="#"><img src="assets/youtfast.svg" width="28" height="28" alt=""><span>YouTFast</span></a>
+          <p data-en="Independent, unofficial open-source desktop client for YouTube, maintained by one developer." data-pt="Cliente desktop independente, não oficial e de código aberto para o YouTube, mantido por um único desenvolvedor.">Independent, unofficial open-source desktop client for YouTube, maintained by one developer.</p>
+          <div class="footer-links-inline">
+            <a href="https://github.com/bcosta19/youtfast" data-en="Source code ↗" data-pt="Código-fonte ↗">Source code ↗</a>
+            <a href="https://github.com/bcosta19/youtfast/blob/main/CHANGELOG.md" data-en="Changelog ↗" data-pt="Mudanças ↗">Changelog ↗</a>
+            <a href="https://github.com/bcosta19" data-en="Author on GitHub ↗" data-pt="Autor no GitHub ↗">Author on GitHub ↗</a>
+          </div>
+        </div>
+
+        <div>
+          <p class="footer-heading" data-en="On this page" data-pt="Nesta página">On this page</p>
+          <nav aria-label="Project links">
+            <a href="#benchmark">Benchmark</a>
+            <a href="#demo" data-en="Screenshots" data-pt="Capturas de tela">Screenshots</a>
+            <a href="#experience" data-en="Features" data-pt="Recursos">Features</a>
+            <a href="#download" data-en="Download" data-pt="Baixar">Download</a>
+            <a href="#how-it-works" data-en="How it works" data-pt="Como funciona">How it works</a>
+            <a href="#faq" data-en="Common questions" data-pt="Perguntas frequentes">Common questions</a>
+          </nav>
+        </div>
+
+        <div class="footer-facts">
+          <p class="footer-heading" data-en="Project details" data-pt="Detalhes">Project details</p>
+          <dl>
+            <div><dt data-en="Version" data-pt="Versão">Version</dt><dd>v{{VERSION}}</dd></div>
+            <div><dt data-en="License" data-pt="Licença">License</dt><dd><a href="https://github.com/bcosta19/youtfast/blob/main/LICENSE">GPL-3.0-only</a></dd></div>
+            <div><dt data-en="Stack" data-pt="Tecnologia">Stack</dt><dd>Rust · egui · libmpv</dd></div>
+            <div><dt data-en="Telemetry" data-pt="Telemetria">Telemetry</dt><dd data-en="None" data-pt="Nenhuma">None</dd></div>
+          </dl>
+        </div>
       </div>
-      <div class="footer-links">
-        <p class="footer-heading" data-en="On this page" data-pt="Nesta página">On this page</p>
-        <nav aria-label="Project links"><a href="#experience" data-en="Features" data-pt="Recursos">Features</a><a href="#demo" data-en="Screenshots" data-pt="Capturas de tela">Screenshots</a><a href="#download" data-en="Download" data-pt="Baixar">Download</a><a href="#benchmark">Benchmark</a><a href="#how-it-works" data-en="How it works" data-pt="Como funciona">How it works</a><a href="#faq" data-en="Common questions" data-pt="Perguntas frequentes">Common questions</a></nav>
-      </div>
-      <div class="footer-facts">
-        <p class="footer-heading" data-en="Project details" data-pt="Detalhes do projeto">Project details</p>
-        <dl>
-          <div><dt data-en="License" data-pt="Licença">License</dt><dd><a href="https://github.com/bcosta19/youtfast/blob/main/LICENSE">GPL-3.0-only</a></dd></div>
-          <div><dt data-en="Technology" data-pt="Tecnologia">Technology</dt><dd>Rust · egui · libmpv</dd></div>
-          <div><dt data-en="Account" data-pt="Conta">Account</dt><dd data-en="Optional" data-pt="Opcional">Optional</dd></div>
-          <div><dt data-en="Telemetry" data-pt="Telemetria">Telemetry</dt><dd data-en="None" data-pt="Nenhuma">None</dd></div>
-        </dl>
+
+      <div class="footer-bottom">
+        <p class="legal" data-en="YouTube is a trademark of Google LLC. YouTFast is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by YouTube or Google. Using an unofficial client may conflict with YouTube's terms of service; use at your own risk. This website uses no analytics, external fonts or third-party embeds." data-pt="YouTube é marca registrada da Google LLC. O YouTFast é um projeto independente e não oficial, sem vínculo, endosso ou patrocínio do YouTube ou do Google. Usar um cliente não oficial pode conflitar com os termos de serviço do YouTube; use por sua conta e risco. Este site não usa analytics, fontes externas nem embeds de terceiros.">YouTube is a trademark of Google LLC. YouTFast is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by YouTube or Google. Using an unofficial client may conflict with YouTube's terms of service; use at your own risk. This website uses no analytics, external fonts or third-party embeds.</p>
       </div>
     </div>
-    <div class="footer-bottom"><p class="legal" data-en="YouTube is a trademark of Google LLC. YouTFast is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by YouTube or Google. Using an unofficial client may conflict with YouTube's terms of service; use at your own risk. This website uses no analytics, external fonts or third-party embeds." data-pt="YouTube é marca registrada da Google LLC. O YouTFast é um projeto independente e não oficial, sem vínculo, endosso ou patrocínio do YouTube ou do Google. Usar um cliente não oficial pode conflitar com os termos de serviço do YouTube; use por sua conta e risco. Este site não usa analytics, fontes externas nem embeds de terceiros.">YouTube is a trademark of Google LLC. YouTFast is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by YouTube or Google. Using an unofficial client may conflict with YouTube's terms of service; use at your own risk. This website uses no analytics, external fonts or third-party embeds.</p></div>
   </footer>
 </body>
 </html>

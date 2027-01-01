@@ -19,11 +19,11 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory dist/site
 Open `http://127.0.0.1:8765/`, or open `/pt/` for Portuguese; the install
 guide is `/install.html` and `/pt/install.html`. The language
 switch works without storing anything; all content and links remain usable
-in both languages without JavaScript. The theme selector offers System, Light and
-Dark. System follows `prefers-color-scheme`; a manual choice is stored only in
-this browser's local storage. The screenshots below the introduction load
-lazily. The Cinema layout centers the introduction above a large product
-image. Noto Sans is bundled locally as Latin and Latin-Extended WOFF2 subsets (made with `pyftsubset` from fonttools in a throwaway virtual environment), with its SIL Open Font License in
+in both languages without JavaScript. The theme toggle cycles between System, Light and Dark. System follows
+`prefers-color-scheme`; a manual choice is stored only in this browser's local
+storage. The screenshots below the introduction load lazily, and the gallery
+and download platform tabs degrade cleanly to full stacked sections without
+JavaScript. Noto Sans is bundled locally as Latin and Latin-Extended WOFF2 subsets (made with `pyftsubset` from fonttools in a throwaway virtual environment), with its SIL Open Font License in
 `assets/fonts/OFL.txt`; the page makes no font requests to external services.
 Language navigation uses native cross-document View Transitions where supported.
 Section navigation, FAQ answers and buttons have brief motion feedback. All

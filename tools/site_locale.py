@@ -77,8 +77,8 @@ class PortuguesePage(HTMLParser):
             attrs.update(href='../' + ('' if self.page == 'index.html' else self.page), lang='en',
                          **{'aria-label': 'Switch language to English'})
             text = 'EN'
-        if attrs.get('id') == 'theme':
-            attrs['aria-label'] = 'Tema de cores'
+        if attrs.get('id') == 'theme-toggle':
+            attrs['aria-label'] = 'Tema de cores: Sistema'
         attributes = ''.join(' ' + k if v is None else f' {k}="{escape(v, quote=True)}"'
                              for k, v in attrs.items())
         self.output.append(f'<{tag}{attributes}>')
