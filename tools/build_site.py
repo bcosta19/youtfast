@@ -23,7 +23,6 @@ FILES = {
     "index.html": ROOT / "website/index.html",
     "install.html": ROOT / "website/install.html",
     "styles.css": ROOT / "website/styles.css",
-    "cinema.css": ROOT / "website/cinema.css",
     "assets/fonts/NotoSans-Regular.woff2": ROOT / "website/assets/fonts/NotoSans-Regular.woff2",
     "assets/fonts/NotoSans-Bold.woff2": ROOT / "website/assets/fonts/NotoSans-Bold.woff2",
     "assets/fonts/OFL.txt": ROOT / "website/assets/fonts/OFL.txt",
