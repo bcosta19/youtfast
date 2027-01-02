@@ -21,8 +21,9 @@ pub(super) enum Access {
     /// it while it asks the other clients to prove they are not a bot, but
     /// only for videos that allow embedding.
     Embedded,
-    /// Through the configured browser's session.
-    Browser,
+    /// Through the configured browser's session for the given
+    /// `browser_generation`.
+    Browser(u64),
 }
 
 impl Mpv {
@@ -47,7 +48,7 @@ impl Mpv {
 
     /// Whether the active load used the configured browser session.
     pub fn is_signed_in(&self) -> bool {
-        self.access == Access::Browser
+        matches!(self.access, Access::Browser(_))
     }
 
     /// Opens pre-extracted direct stream URLs without invoking `ytdl_hook`.
@@ -72,7 +73,7 @@ impl Mpv {
         signed_in: bool,
     ) -> Result<(), Error> {
         let access = if signed_in && self.has_browser_session() {
-            Access::Browser
+            Access::Browser(self.browser_generation)
         } else {
             Access::SignedOut
         };
@@ -82,17 +83,31 @@ impl Mpv {
     fn load_through(&mut self, url: &str, start: Option<f64>, access: Access) -> Result<(), Error> {
         self.current = Some((url.to_owned(), start));
         self.access = access;
-        match (start, self.access_option()) {
-            (start, Some(option)) => {
-                self.load_with(url, &format!("start={:.3},{option}", start.unwrap_or(0.0)))?
-            }
-            (Some(start), None) => self.load_with(url, &format!("start={start:.3}"))?,
-            (None, None) => self.replace(&["loadfile", url, "replace"])?,
-        }
+        let ytdl = self.load_ytdl_options();
+        let options = match start {
+            Some(start) => format!("start={start:.3},{ytdl}"),
+            None => ytdl,
+        };
+        self.load_with(url, &options)?;
         // Clear after `replace` drains earlier observations, so the previous
         // video's queued aspect cannot be applied to this load.
         self.status.video_aspect = 0.0;
         self.set_paused(false)
+    }
+
+    /// Per-file `ytdl-raw-options` for the current resolution, captions and
+    /// [`Access`]. Passing the base option on every load keeps mpv's
+    /// file-local backup restore (after a previous per-file
+    /// `ytdl-raw-options-append`) from reverting a quality or caption change
+    /// made while that video was playing.
+    fn load_ytdl_options(&self) -> String {
+        let base = raw_options(self.max_resolution, &self.captions);
+        let mut options = format!("ytdl-raw-options=%{}%{base}", base.len());
+        if let Some(extra) = self.access_option() {
+            options.push(',');
+            options.push_str(&extra);
+        }
+        options
     }
 
     /// The per-file option the current [`Access`] needs, if any.
@@ -100,7 +115,7 @@ impl Mpv {
         match self.access {
             Access::SignedOut => None,
             Access::Embedded => Some(ytdl_option(EMBEDDED_CLIENT)),
-            Access::Browser => self.cookies_from_browser.as_deref().map(session_option),
+            Access::Browser(_) => self.cookies_from_browser.as_deref().map(session_option),
         }
     }
 
@@ -135,18 +150,17 @@ impl Mpv {
     /// or through the browser's session.
     pub fn reload(&mut self, url: &str, position: f64, paused: bool) -> Result<(), Error> {
         self.current = Some((url.to_owned(), Some(position)));
-        // The account left since this video opened: from here it is signed out.
-        if self.is_signed_in() && !self.has_browser_session() {
+        // The account left or changed since this video opened: from here it is
+        // signed out.
+        if matches!(self.access, Access::Browser(generation) if generation != self.browser_generation)
+        {
             self.access = Access::SignedOut;
         }
-        let mut options = format!(
-            "start={position:.3},pause={}",
-            if paused { "yes" } else { "no" }
+        let options = format!(
+            "start={position:.3},pause={},{}",
+            if paused { "yes" } else { "no" },
+            self.load_ytdl_options(),
         );
-        if let Some(option) = self.access_option() {
-            options.push(',');
-            options.push_str(&option);
-        }
         self.load_with(url, &options)
     }
 
@@ -160,6 +174,7 @@ impl Mpv {
         self.status.video_aspect = 0.0;
         // Nothing left for a signed-in retry to reload.
         self.current = None;
+        self.access = Access::SignedOut;
         self.status.buffering = false;
         Ok(())
     }
@@ -168,7 +183,10 @@ impl Mpv {
     /// (`browser[+keyring][:profile]`) for a video refused signed out;
     /// `None` forgets it. The session never passes through a file.
     pub fn set_cookies_from_browser(&mut self, browser: Option<String>) {
-        self.cookies_from_browser = browser;
+        if self.cookies_from_browser != browser {
+            self.browser_generation += 1;
+            self.cookies_from_browser = browser;
+        }
     }
 
     fn clear_ytdl_result(&self) {

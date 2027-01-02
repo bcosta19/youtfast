@@ -1,6 +1,6 @@
 use super::super::fallback::{
-    BOT_CHECK_SESSION_WINDOW, BotCheckRecovery, PlaybackSession, load_retry_playback,
-    retry_bot_check, update_playback_cookies,
+    BOT_CHECK_SESSION_WINDOW, BotCheckRecovery, PlaybackCookiesChange, PlaybackSession,
+    load_retry_playback, retry_bot_check, update_playback_cookies,
 };
 use super::super::open::load_in_session;
 use super::super::preload::new_warm_player;
@@ -204,12 +204,19 @@ fn a_video_opened_before_an_account_switch_never_retries_with_the_next_account()
         BotCheckRetry::Embedded
     );
 
-    for next in [None, Some("firefox:account-b".to_owned())] {
+    for (next, change) in [
+        (None, PlaybackCookiesChange::AccountChanged),
+        (
+            Some("firefox:account-b".to_owned()),
+            PlaybackCookiesChange::SessionUpdate,
+        ),
+    ] {
         update_playback_cookies(
             &mut browser,
             &mut recovery,
             Some(&mut request),
             next.clone(),
+            change,
         );
         player.set_cookies_from_browser(next);
     }
@@ -224,6 +231,86 @@ fn a_video_opened_before_an_account_switch_never_retries_with_the_next_account()
         BotCheckRetry::None
     );
     assert!(!player.is_signed_in());
+}
+
+#[test]
+fn a_video_opened_while_signed_out_never_retries_after_signing_in() {
+    let ctx = egui::Context::default();
+    let gate = RequestGate::default();
+    let now = Instant::now();
+    let mut browser = None;
+    let mut recovery = BotCheckRecovery::default();
+    let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+    player.load("memory://synthetic-signed-out", None).unwrap();
+    let permit = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
+    let mut request = PlaybackRequest::new(player.load_id(), permit, now, &ctx);
+    assert_eq!(
+        retry_bot_check(&mut player, &mut request),
+        BotCheckRetry::Embedded
+    );
+
+    // Signing in from signed-out or a cookies.txt account begins with
+    // `browser == None`, then resolves the newly chosen browser session.
+    for (next, change) in [
+        (None, PlaybackCookiesChange::AccountChanged),
+        (
+            Some("firefox:new-account".to_owned()),
+            PlaybackCookiesChange::SessionUpdate,
+        ),
+    ] {
+        update_playback_cookies(
+            &mut browser,
+            &mut recovery,
+            Some(&mut request),
+            next.clone(),
+            change,
+        );
+        player.set_cookies_from_browser(next);
+    }
+
+    assert!(!request.may_use_browser_session());
+    assert_eq!(
+        retry_bot_check(&mut player, &mut request),
+        BotCheckRetry::None
+    );
+    assert!(!player.is_signed_in());
+}
+
+#[test]
+fn startup_session_restore_keeps_browser_retry_for_an_in_flight_load() {
+    let ctx = egui::Context::default();
+    let gate = RequestGate::default();
+    let now = Instant::now();
+    let mut browser = None;
+    let mut recovery = BotCheckRecovery::default();
+    let mut player = Mpv::new(&ctx, 1080, 0.0, Vec::new()).unwrap();
+    player.load("memory://synthetic-startup", None).unwrap();
+    let permit = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
+    let mut request = PlaybackRequest::new(player.load_id(), permit, now, &ctx);
+    assert_eq!(
+        retry_bot_check(&mut player, &mut request),
+        BotCheckRetry::Embedded
+    );
+
+    // Startup restoration confirms the already-active account (`SessionUpdate`)
+    // and then delivers its browser cookies.
+    for next in [None, Some("firefox:restored".to_owned())] {
+        update_playback_cookies(
+            &mut browser,
+            &mut recovery,
+            Some(&mut request),
+            next.clone(),
+            PlaybackCookiesChange::SessionUpdate,
+        );
+        player.set_cookies_from_browser(next);
+    }
+
+    assert!(request.may_use_browser_session());
+    assert_eq!(
+        retry_bot_check(&mut player, &mut request),
+        BotCheckRetry::Browser
+    );
+    assert!(player.is_signed_in());
 }
 
 #[test]
@@ -346,7 +433,10 @@ fn late_loaded_after_account_switch_never_leaks_bot_check_window_to_next_account
         player.load("memory://synthetic-a", None).unwrap();
         let permit = gate.begin_at(RequestIntent::UserInitiated, now).unwrap();
         let mut request = PlaybackRequest::new(player.load_id(), permit, now, &ctx);
-        retry_bot_check(&mut player, &mut request);
+        assert_eq!(
+            retry_bot_check(&mut player, &mut request),
+            BotCheckRetry::Embedded
+        );
         assert_eq!(
             retry_bot_check(&mut player, &mut request),
             BotCheckRetry::Browser
@@ -359,6 +449,7 @@ fn late_loaded_after_account_switch_never_leaks_bot_check_window_to_next_account
             &mut recovery,
             Some(&mut request),
             None,
+            PlaybackCookiesChange::AccountChanged,
         );
         player.set_cookies_from_browser(None);
 
@@ -367,7 +458,13 @@ fn late_loaded_after_account_switch_never_leaks_bot_check_window_to_next_account
                          request: &mut PlaybackRequest,
                          player: &mut Mpv| {
             let b = Some("firefox:account-b".to_owned());
-            update_playback_cookies(playback_browser, recovery, Some(request), b.clone());
+            update_playback_cookies(
+                playback_browser,
+                recovery,
+                Some(request),
+                b.clone(),
+                PlaybackCookiesChange::SessionUpdate,
+            );
             player.set_cookies_from_browser(b);
         };
 

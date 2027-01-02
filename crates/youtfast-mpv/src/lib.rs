@@ -151,6 +151,10 @@ pub struct Mpv {
     /// yt-dlp's `--cookies-from-browser`, when an account's browser is
     /// known: a video YouTube refuses signed out is tried again with it.
     cookies_from_browser: Option<String>,
+    /// Incremented whenever `cookies_from_browser` changes so a later
+    /// [`Mpv::reload`] never reuses a previous account's browser session on
+    /// the next account.
+    browser_generation: u64,
     /// The video loaded last and where it started, for that retry.
     current: Option<(String, Option<f64>)>,
     /// How yt-dlp asked YouTube for the video loaded last.
@@ -351,6 +355,7 @@ impl Mpv {
             max_resolution,
             captions,
             cookies_from_browser: None,
+            browser_generation: 0,
             current: None,
             access: loading::Access::default(),
             at_end: false,

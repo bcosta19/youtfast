@@ -773,12 +773,15 @@ tentativo successivo viene bloccato, usare un'altra rete può aiutare: il limite
 può riguardare un indirizzo IP pubblico condiviso. Cambiare rete non salta il
 conto alla rovescia dell'app.
 
-Quando hai effettuato l'accesso con un account del browser e YouTube richiede
-una verifica anti-bot durante la riproduzione da disconnesso, YouTFast riprova
-quel video una volta con la sessione del browser senza mettere in pausa l'app e
-continua a usarla per la riproduzione per 30 minuti prima di riprovare da
-disconnesso. L'uso da disconnesso e i download non leggono mai i cookie del
-browser.
+Quando YouTube richiede una verifica anti-bot durante la riproduzione da
+disconnesso, YouTFast riprova prima quel video una volta tramite il player
+YouTube incorporato di yt-dlp (`web_embedded`), sempre da disconnesso, per i
+video che consentono l'incorporamento. Se anche questo tentativo fallisce e hai
+effettuato l'accesso con un account del browser, YouTFast riprova il video una
+volta con la sessione del browser senza mettere in pausa l'app e continua a
+usarla per la riproduzione per 30 minuti prima di riprovare da disconnesso.
+L'uso da disconnesso, gli account `cookies.txt` e i download non leggono mai i
+cookie del browser.
 
 YouTube rifiuta i flussi di un video per qualche secondo dopo averli forniti
 (fino al loro orario `available_at`). libmpv 0.42+ (con Lua) attende

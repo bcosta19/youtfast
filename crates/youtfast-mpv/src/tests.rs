@@ -185,10 +185,15 @@ fn the_embedded_player_is_tried_once_and_kept_for_a_quality_change() {
     assert!(retried.contains(embedded), "{retried}");
     assert!(retried.contains("res:1080"), "{retried}");
     assert!(!player.retry_embedded().unwrap());
+    player.set_max_resolution(720).unwrap();
     player.reload(url, 1.0, true).unwrap();
-    assert!(options(&mut player).contains(embedded));
+    let reloaded = options(&mut player);
+    assert!(reloaded.contains(embedded), "{reloaded}");
+    assert!(reloaded.contains("res:720"), "{reloaded}");
     player.load(url, None).unwrap();
-    assert!(!options(&mut player).contains(embedded));
+    let next = options(&mut player);
+    assert!(!next.contains(embedded), "{next}");
+    assert!(next.contains("res:720"), "{next}");
 }
 
 #[test]
@@ -200,9 +205,32 @@ fn a_reload_after_signing_out_is_a_signed_out_load() {
         .load_with_browser_session("memory://synthetic", None, true)
         .unwrap();
     player.set_cookies_from_browser(None);
+    // While the in-flight signed-in load is still current, `is_signed_in` stays
+    // true so its stream URLs are never cached as signed-out.
+    assert!(player.is_signed_in());
     player.reload("memory://synthetic", 1.0, true).unwrap();
     assert!(!player.is_signed_in());
     assert!(player.retry_embedded().unwrap());
+}
+
+#[test]
+fn a_reload_after_switching_browsers_is_a_signed_out_load() {
+    let _turn = instance_turn();
+    let mut player = Mpv::new(&egui::Context::default(), 1080, 0.0, Vec::new()).unwrap();
+    player.set_cookies_from_browser(Some("browser-a".into()));
+    player
+        .load_with_browser_session("memory://synthetic", None, true)
+        .unwrap();
+    assert!(player.is_signed_in());
+
+    player.set_cookies_from_browser(None);
+    player.set_cookies_from_browser(Some("browser-b".into()));
+    player.reload("memory://synthetic", 1.0, true).unwrap();
+    assert!(!player.is_signed_in());
+    assert!(player.retry_embedded().unwrap());
+
+    player.stop().unwrap();
+    assert!(!player.is_signed_in());
 }
 
 #[test]

@@ -130,12 +130,14 @@ impl App {
                     let request = self
                         .playback_request
                         .take_if(|request| request.load == load);
-                    let failure = request.as_ref().map_or(failure, |request| {
+                    let failure = if let Some(request) = &request {
                         if request.bot_check_retry == BotCheckRetry::Embedded {
                             log::info!("the embedded player could not open the video");
                         }
                         request.cause(failure)
-                    });
+                    } else {
+                        failure
+                    };
                     if on_tv {
                         // No local fallback, prompt or automatic retry while
                         // the TV plays. Reload paused on return instead.
