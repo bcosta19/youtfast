@@ -15,6 +15,9 @@
   <url type="bugtracker">https://github.com/bcosta19/youtfast/issues</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.16.0" date="2027-01-02">
+      <description><p>Embedded-player and browser-session bot-check playback recovery, Start on the first button option, Flatpak/reliability fixes, and zbus security updates.</p></description>
+    </release>
     <release version="0.15.0" date="2026-12-25">
       <description><p>Native Google Cast v2 without catt, macOS wgpu/Metal rendering, remembered open video tabs, account watch-progress resume, and playback/API fixes.</p></description>
     </release>

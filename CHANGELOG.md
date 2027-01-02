@@ -8,6 +8,8 @@ are the distribution record.
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-02
+
 ### Added
 
 - Settings → Sidebar → **Start on the first button** opens the first button the
@@ -87,10 +89,11 @@ are the distribution record.
 
 ### Security
 
-- Updated `zbus` to 5.19.2 and `zvariant` to 5.15.2 for
+- Updated `zbus` to 5.19.3 and `zvariant` to 5.15.2 for
   [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724),
-  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) and
-  [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741). On
+  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740),
+  [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741) and
+  [RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752). On
   Linux, another program in the user's session could make YouTFast use up
   memory, stop, or lose its media keys and notifications.
 
@@ -762,7 +765,8 @@ macOS Apple Silicon. Interactive Windows/macOS qualification is still pending.
 These exclusions are scope decisions, not completed features promised for a
 specific next version. See [ROADMAP.md](ROADMAP.md) for follow-up gates.
 
-[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/bcosta19/youtfast/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/bcosta19/youtfast/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/bcosta19/youtfast/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/bcosta19/youtfast/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/bcosta19/youtfast/compare/v0.13.0...v0.13.1
