@@ -12,6 +12,11 @@ are the distribution record.
 
 - Settings → Sidebar → **Start on the first button** opens the first button the
   sidebar shows at launch instead of Home (off by default).
+- When YouTube asks for a bot check on signed-out playback, retry that video
+  once through yt-dlp's embedded YouTube player (`web_embedded`), still signed
+  out, before falling back to a configured browser session or pausing requests.
+  Quality changes keep the client that opened the video; downloads remain
+  unaffected.
 
 ### Fixed
 
@@ -19,12 +24,13 @@ are the distribution record.
   instead of loading signed out first.
 - Subscriptions, History, Watch later and Playlists show as loading while an
   account signs in, instead of suggesting that nothing was saved yet.
-- Retry signed-out playback bot checks once immediately through the active
-  browser account's session without pausing the app, reuse that session for
-  playback for 30 minutes before probing signed out again, keep manual
-  browser-session retries after another request closes the cooldown circuit,
-  and clarify the bot-check player error message. Signed-out usage,
-  `cookies.txt` accounts and downloads remain unaffected.
+- When a signed-out playback bot check still fails after the embedded-player
+  retry, retry once immediately through the active browser account's session
+  without pausing the app, reuse that session for playback for 30 minutes before
+  probing signed out again, keep manual browser-session retries after another
+  request closes the cooldown circuit, and clarify the bot-check player error
+  message. Signed-out usage, `cookies.txt` accounts and downloads remain
+  unaffected.
 - Show ten interface texts that stayed in English in every other language, among
   them **Hide watched**, **On this device**, **Unblock** and **Link TV**.
 - Media keys and the desktop's media controls work again in the Flatpak on

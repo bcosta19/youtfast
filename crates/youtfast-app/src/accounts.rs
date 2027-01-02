@@ -180,6 +180,10 @@ impl State {
 
 impl App {
     pub(super) fn begin_account_change(&mut self) {
+        self.begin_account_transition(watch::PlaybackCookiesChange::AccountChanged);
+    }
+
+    fn begin_account_transition(&mut self, cookies_change: watch::PlaybackCookiesChange) {
         self.playback_report.cancel();
         self.playing_generation += 1;
         self.back.clear();
@@ -199,7 +203,7 @@ impl App {
         for snapshot in self.state.video_tabs.contexts_mut() {
             snapshot.clear_account_data();
         }
-        self.set_playback_cookies(None);
+        self.set_playback_cookies(None, cookies_change);
         self.state.forget_account_data(self.backend.context());
         self.revoke_topic_search();
         self.for_you_refresh = loading::ForYouRefresh::default();
@@ -359,8 +363,17 @@ impl App {
     /// Makes a signed-in account the source of the account pages and
     /// reloads them.
     pub(super) fn on_signed_in(&mut self, id: u32) {
-        // The browser for playback follows once it is known.
-        self.begin_account_change();
+        // The browser for playback follows once it is known. Startup
+        // restoration confirms the account that was already active; every
+        // other sign-in or switch invalidates any in-flight video's retry.
+        let cookies_change = if self.state.account == AccountState::SigningIn
+            && self.state.library.active_account == Some(id)
+        {
+            watch::PlaybackCookiesChange::SessionUpdate
+        } else {
+            watch::PlaybackCookiesChange::AccountChanged
+        };
+        self.begin_account_transition(cookies_change);
         self.state.account = AccountState::SignedIn(id);
         self.state.library.active_account = Some(id);
         self.save_library();

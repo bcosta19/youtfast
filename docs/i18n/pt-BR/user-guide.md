@@ -764,11 +764,14 @@ tentativa ainda for bloqueada, usar outra rede pode ajudar: o limite pode se
 aplicar a um endereço IP público compartilhado. Mudar de rede não pula a
 contagem regressiva do aplicativo.
 
-Quando você está conectado com uma conta do navegador e o YouTube pede uma
-verificação anti-robô na reprodução desconectada, o YouTFast tenta reproduzir
-esse vídeo uma vez com a sessão do navegador sem pausar o aplicativo e continua
-usando essa sessão para reprodução por 30 minutos antes de tentar desconectado
-novamente. O uso desconectado e os downloads nunca leem cookies do navegador.
+Quando o YouTube pede uma verificação anti-robô na reprodução desconectada, o
+YouTFast primeiro tenta reproduzir esse vídeo uma vez pelo player embarcado do
+YouTube do yt-dlp (`web_embedded`), ainda desconectado, para vídeos que
+permitem incorporação. Se isso também falhar e você estiver conectado com uma
+conta do navegador, o YouTFast tenta reproduzir o vídeo uma vez com a sessão do
+navegador sem pausar o aplicativo e continua usando essa sessão para reprodução
+por 30 minutos antes de tentar desconectado novamente. O uso desconectado, as
+contas `cookies.txt` e os downloads nunca leem cookies do navegador.
 
 O YouTube recusa os streams de um vídeo por alguns segundos depois de
 entregá-los (até o horário `available_at` deles). A libmpv 0.42+ (com Lua)

@@ -151,10 +151,14 @@ pub struct Mpv {
     /// yt-dlp's `--cookies-from-browser`, when an account's browser is
     /// known: a video YouTube refuses signed out is tried again with it.
     cookies_from_browser: Option<String>,
+    /// Incremented whenever `cookies_from_browser` changes so a later
+    /// [`Mpv::reload`] never reuses a previous account's browser session on
+    /// the next account.
+    browser_generation: u64,
     /// The video loaded last and where it started, for that retry.
     current: Option<(String, Option<f64>)>,
-    /// The video loaded last went through the browser's session.
-    signed_in: bool,
+    /// How yt-dlp asked YouTube for the video loaded last.
+    access: loading::Access,
     /// mpv sits at the end of the video (`eof-reached`).
     at_end: bool,
     /// Only audio streams are requested and decoded.
@@ -351,8 +355,9 @@ impl Mpv {
             max_resolution,
             captions,
             cookies_from_browser: None,
+            browser_generation: 0,
             current: None,
-            signed_in: false,
+            access: loading::Access::default(),
             at_end: false,
             audio_only: false,
             pip_open: false,

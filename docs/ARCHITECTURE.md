@@ -146,7 +146,11 @@ flowchart TB
     Extract --> Result{Extraction accepted?}
     Result -->|Yes| Wait[Wait for format available_at:<br/>mpv 0.42 hook, or ffmpeg retrying 403]
     Result -->|HTTP 429| Cooldown[Pause new YouTube requests]
-    Result -->|Bot check, age restriction, or unavailable| Account{Browser account available?}
+    Result -->|Bot check| Embedded[Retry once via web_embedded<br/>signed out]
+    Embedded --> EmbeddedResult{Embedded accepted?}
+    EmbeddedResult -->|Yes| Wait
+    EmbeddedResult -->|No| Account{Browser account available?}
+    Result -->|Age restriction or unavailable| Account
     Account -->|Yes, once| Retry[Retry via cookies-from-browser]
     Account -->|No, or cookies.txt account| Error[Controlled playback error<br/>and pause circuit on bot check]
     Retry --> RetryResult{Retry accepted?}
@@ -159,13 +163,21 @@ flowchart TB
 
 A failed retry also ends in the playback error (and opens the request pause if
 the retry still hits a bot check or HTTP 429). HTTP 429 rate limits never
-trigger the signed-in fallback. When a signed-out load hits a bot check and the
-active account has a browser session, YouTFast retries that video once
-immediately through `cookies-from-browser` under the same playback permit and
-probe deadline without pausing the circuit; once that fallback loads,
-subsequent videos reuse the browser session for 30 minutes in memory before
-probing signed out again (cleared on sign-out, account switch, or a signed-in
-limit). Signed-out and `cookies.txt` usage never touch browser cookies.
+trigger either fallback. When a signed-out load hits a bot check, YouTFast first
+retries that video once through yt-dlp's `web_embedded` client, still signed
+out, under the same playback permit and probe deadline. If the embedded player
+cannot open the video (for example when embedding is disabled), the error stays
+a bot check rather than "unavailable" (while age restrictions and rate limits
+keep their own errors); when the active account has a browser session from the
+same session that opened the video, YouTFast then retries once immediately
+through `cookies-from-browser` under the same permit and deadline without
+pausing the circuit. Once that browser-session fallback loads, subsequent videos
+reuse the browser session for 30 minutes in memory before probing signed out
+again (cleared on sign-out, account switch, or a signed-in limit). Quality
+reloads keep the access mode that opened the video (`SignedOut`, `Embedded`, or
+`Browser`), downgrading a browser-session load to signed out if the browser
+session was removed or changed. Signed-out and `cookies.txt` usage never touch
+browser cookies.
 `account::ytdl_browser` supplies the browser/profile and Linux keyring
 selection; normal extraction still starts signed out. Updating yt-dlp can fix
 extraction without an application release. On the matching `Loaded` event, the
@@ -323,8 +335,8 @@ a backend feature. Account epochs still gate private results. InnerTube POSTs an
 RSS, timed text and watch metadata) acquire permits before sending; new mpv
 loads, reloads and signed-in fallbacks use the same gate synchronously through
 `Backend`. A YouTube HTTP 429, InnerTube bot check, Google `/sorry` redirect,
-an mpv `RateLimited`, or an mpv `BotCheck` without a succeeding browser-session
-fallback opens it. Existing requests can finish, but their
+an mpv `RateLimited`, or an mpv `BotCheck` without a succeeding embedded-player
+or browser-session fallback opens it. Existing requests can finish, but their
 successes do not clear the pause. The delay doubles from 2 to 4, 8, 16 and 32
 minutes, then caps the local backoff at 60 minutes; a longer `Retry-After`
 header wins.
@@ -340,10 +352,12 @@ A successful probe closes the circuit; an inconclusive or cancelled probe
 releases the slot for another deliberate attempt, not for background traffic.
 A playback probe cancels its own mpv load after 45 seconds without a terminal
 result. A probe that hits the limit opens the circuit for the longer delay. When
-a signed-out playback load hits a bot check and the active account has a browser
-session, the load retries once immediately with that session under the same
-permit and probe deadline, and on success remembers in memory to reuse the
-browser session for 30 minutes before probing signed out again. After a playback
+a signed-out playback load hits a bot check, the load first retries once through
+`web_embedded` (still signed out) and, if that fails and the same active account
+has a browser session, retries once immediately with that session — both under
+the same permit and probe deadline. On a browser-session recovery, playback
+remembers in memory to reuse the browser session for 30 minutes before probing
+signed out again. After a playback
 bot check that did pause the circuit, the next manual retry of that video still
 uses the configured browser session if available, even if another request closed
 the circuit first. A recognized age restriction proves the probe

@@ -785,11 +785,14 @@ intento sigue bloqueado, usar otra red puede ayudar: el límite puede afectar a
 una dirección IP pública compartida. Cambiar de red no salta la cuenta atrás
 de la aplicación.
 
-Cuando has iniciado sesión con una cuenta del navegador y YouTube pide una
-comprobación antibot en la reproducción sin sesión, YouTFast reintenta ese vídeo
-una vez con la sesión de tu navegador sin pausar la aplicación y sigue usándola
-para la reproducción durante 30 minutos antes de volver a intentarlo sin sesión.
-El uso sin sesión y las descargas nunca leen cookies del navegador.
+Cuando YouTube pide una comprobación antibot en la reproducción sin sesión,
+YouTFast primero reintenta ese vídeo una vez mediante el reproductor integrado
+de YouTube de yt-dlp (`web_embedded`), todavía sin sesión, para vídeos que
+permiten la inserción. Si eso también falla y has iniciado sesión con una
+cuenta del navegador, YouTFast reintenta el vídeo una vez con la sesión de tu
+navegador sin pausar la aplicación y sigue usándola para la reproducción
+durante 30 minutos antes de volver a intentarlo sin sesión. El uso sin sesión,
+las cuentas `cookies.txt` y las descargas nunca leen cookies del navegador.
 
 YouTube rechaza los streams de un vídeo durante unos segundos después de
 entregarlos (hasta su hora `available_at`). libmpv 0.42+ (con Lua) espera esa

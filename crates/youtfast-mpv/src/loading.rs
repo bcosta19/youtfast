@@ -11,6 +11,21 @@ pub struct DirectLoad<'a> {
     pub paused: bool,
 }
 
+/// How yt-dlp asks YouTube for a video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Access {
+    /// Signed out, with yt-dlp's own choice of clients.
+    #[default]
+    SignedOut,
+    /// Signed out, as the player embedded in other sites. YouTube can accept
+    /// it while it asks the other clients to prove they are not a bot, but
+    /// only for videos that allow embedding.
+    Embedded,
+    /// Through the configured browser's session for the given
+    /// `browser_generation`.
+    Browser(u64),
+}
+
 impl Mpv {
     /// Opens a YouTube link (or anything else mpv plays) in place of the
     /// current video, from `start` seconds when given (where it was left).
@@ -33,7 +48,7 @@ impl Mpv {
 
     /// Whether the active load used the configured browser session.
     pub fn is_signed_in(&self) -> bool {
-        self.signed_in
+        matches!(self.access, Access::Browser(_))
     }
 
     /// Opens pre-extracted direct stream URLs without invoking `ytdl_hook`.
@@ -41,7 +56,7 @@ impl Mpv {
     /// the previous video's metadata after this load finishes.
     pub fn load_direct(&mut self, spec: &DirectLoad<'_>) -> Result<(), Error> {
         self.current = None;
-        self.signed_in = false;
+        self.access = Access::SignedOut;
         self.clear_ytdl_result();
         let options = direct_load_options(spec);
         self.load_with(spec.primary_url, &options)?;
@@ -57,29 +72,62 @@ impl Mpv {
         start: Option<f64>,
         signed_in: bool,
     ) -> Result<(), Error> {
+        let access = if signed_in && self.has_browser_session() {
+            Access::Browser(self.browser_generation)
+        } else {
+            Access::SignedOut
+        };
+        self.load_through(url, start, access)
+    }
+
+    fn load_through(&mut self, url: &str, start: Option<f64>, access: Access) -> Result<(), Error> {
         self.current = Some((url.to_owned(), start));
-        self.signed_in = signed_in && self.has_browser_session();
-        match (
-            start,
-            self.cookies_from_browser
-                .as_deref()
-                .filter(|_| self.signed_in),
-        ) {
-            (start, Some(browser)) => self.load_with(
-                url,
-                &format!(
-                    "start={:.3},{}",
-                    start.unwrap_or(0.0),
-                    session_option(browser)
-                ),
-            )?,
-            (Some(start), None) => self.load_with(url, &format!("start={start:.3}"))?,
-            (None, None) => self.replace(&["loadfile", url, "replace"])?,
-        }
+        self.access = access;
+        let ytdl = self.load_ytdl_options();
+        let options = match start {
+            Some(start) => format!("start={start:.3},{ytdl}"),
+            None => ytdl,
+        };
+        self.load_with(url, &options)?;
         // Clear after `replace` drains earlier observations, so the previous
         // video's queued aspect cannot be applied to this load.
         self.status.video_aspect = 0.0;
         self.set_paused(false)
+    }
+
+    /// Per-file `ytdl-raw-options` for the current resolution, captions and
+    /// [`Access`]. Passing the base option on every load keeps mpv's
+    /// file-local backup restore (after a previous per-file
+    /// `ytdl-raw-options-append`) from reverting a quality or caption change
+    /// made while that video was playing.
+    fn load_ytdl_options(&self) -> String {
+        let base = raw_options(self.max_resolution, &self.captions);
+        let mut options = format!("ytdl-raw-options=%{}%{base}", base.len());
+        if let Some(extra) = self.access_option() {
+            options.push(',');
+            options.push_str(&extra);
+        }
+        options
+    }
+
+    /// The per-file option the current [`Access`] needs, if any.
+    fn access_option(&self) -> Option<String> {
+        match self.access {
+            Access::SignedOut => None,
+            Access::Embedded => Some(ytdl_option(EMBEDDED_CLIENT)),
+            Access::Browser(_) => self.cookies_from_browser.as_deref().map(session_option),
+        }
+    }
+
+    /// Loads the last video again as YouTube's embedded player, still signed
+    /// out, once, after YouTube asked for a bot check. False when that load
+    /// was not a plain signed-out one.
+    pub fn retry_embedded(&mut self) -> Result<bool, Error> {
+        let (Access::SignedOut, Some((url, start))) = (self.access, self.current.clone()) else {
+            return Ok(false);
+        };
+        self.load_through(&url, start, Access::Embedded)?;
+        Ok(true)
     }
 
     /// Loads the last video again through the browser's session, once,
@@ -88,7 +136,7 @@ impl Mpv {
         let (true, Some((url, start)), false) = (
             self.has_browser_session(),
             self.current.clone(),
-            self.signed_in,
+            self.is_signed_in(),
         ) else {
             return Ok(false);
         };
@@ -98,19 +146,21 @@ impl Mpv {
 
     /// Opens `url` again at `position`, keeping it paused or playing: how a
     /// new quality takes effect. mpv asks yt-dlp for the streams again,
-    /// through the session when the video needed it.
+    /// the way that worked for this video: signed out, as the embedded player
+    /// or through the browser's session.
     pub fn reload(&mut self, url: &str, position: f64, paused: bool) -> Result<(), Error> {
         self.current = Some((url.to_owned(), Some(position)));
-        let mut options = format!(
-            "start={position:.3},pause={}",
-            if paused { "yes" } else { "no" }
-        );
-        if self.signed_in
-            && let Some(browser) = &self.cookies_from_browser
+        // The account left or changed since this video opened: from here it is
+        // signed out.
+        if matches!(self.access, Access::Browser(generation) if generation != self.browser_generation)
         {
-            options.push(',');
-            options.push_str(&session_option(browser));
+            self.access = Access::SignedOut;
         }
+        let options = format!(
+            "start={position:.3},pause={},{}",
+            if paused { "yes" } else { "no" },
+            self.load_ytdl_options(),
+        );
         self.load_with(url, &options)
     }
 
@@ -124,6 +174,7 @@ impl Mpv {
         self.status.video_aspect = 0.0;
         // Nothing left for a signed-in retry to reload.
         self.current = None;
+        self.access = Access::SignedOut;
         self.status.buffering = false;
         Ok(())
     }
@@ -132,7 +183,10 @@ impl Mpv {
     /// (`browser[+keyring][:profile]`) for a video refused signed out;
     /// `None` forgets it. The session never passes through a file.
     pub fn set_cookies_from_browser(&mut self, browser: Option<String>) {
-        self.cookies_from_browser = browser;
+        if self.cookies_from_browser != browser {
+            self.browser_generation += 1;
+            self.cookies_from_browser = browser;
+        }
     }
 
     fn clear_ytdl_result(&self) {
@@ -181,13 +235,20 @@ pub(super) fn raw_options(resolution: u32, captions: &[String]) -> String {
     )
 }
 
+/// yt-dlp's option that asks as the embedded player only.
+const EMBEDDED_CLIENT: &str = "extractor-args=youtube:player_client=web_embedded";
+
 /// The per-file option that adds the browser's session to yt-dlp's
-/// options for one load. The value goes as `%length%value`, mpv's quoting
-/// in a `loadfile` option list, so a comma in a profile's name cannot
-/// split it.
+/// options for one load.
 fn session_option(browser: &str) -> String {
-    let value = format!("cookies-from-browser={browser}");
-    format!("ytdl-raw-options-append=%{}%{value}", value.len())
+    ytdl_option(&format!("cookies-from-browser={browser}"))
+}
+
+/// Adds one `name=value` to yt-dlp's options for one load. It goes as
+/// `%length%value`, mpv's quoting in a `loadfile` option list, so a comma in
+/// it (a browser profile's name) cannot split it.
+fn ytdl_option(option: &str) -> String {
+    format!("ytdl-raw-options-append=%{}%{option}", option.len())
 }
 
 /// Formats per-file `loadfile` options for a direct stream load, length-quoting

@@ -120,7 +120,10 @@ impl App {
             }
             Event::PlaybackCookies { account, browser } => {
                 if self.state.account == AccountState::SignedIn(account) {
-                    self.set_playback_cookies(Some(browser));
+                    self.set_playback_cookies(
+                        Some(browser),
+                        crate::watch::PlaybackCookiesChange::SessionUpdate,
+                    );
                 }
             }
             Event::SessionExpired(error) => {
